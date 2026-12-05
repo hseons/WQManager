@@ -8,6 +8,10 @@
 #import "WQAccess.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppModel.h"
+#import "WQMDataRefresh.h"
+#import "WQMNextSteps.h"
+#import "WQMOperationStore.h"
 
 #import <math.h>
 
@@ -334,9 +338,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 - (void)cleanButtonTapped
 {
     [self controlTouchEnded:_cleanButton];
-    UIImpactFeedbackGenerator *feedback =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleMedium];
     if (self.cleanHandler) self.cleanHandler();
 }
 
@@ -1040,6 +1042,11 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     BOOL _cleaning;
     NSUInteger _scanGeneration;
     NSMutableSet<NSString *> *_expandedKeys;
+    NSString *_focusedBundleIdentifier;
+    NSString *_focusedDisplayName;
+    NSUInteger _operationRefreshToken;
+    BOOL _needsOperationRefresh;
+    BOOL _allowsCompactSummary;
 }
 
 - (instancetype)init
@@ -1047,10 +1054,27 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     return [super initWithStyle:UITableViewStylePlain];
 }
 
+- (instancetype)initWithApp:(WQMAppModel *)app
+{
+    self = [super initWithStyle:UITableViewStylePlain];
+    if (self) {
+        _focusedBundleIdentifier = [app.bundleIdentifier copy];
+        _focusedDisplayName = [app.displayName copy];
+    }
+    return self;
+}
+
+// 从某个 App 进来时标题带上它，用户一眼知道这是「这个 App 的缓存」。
+- (NSString *)cleanerTitle
+{
+    if (!_focusedDisplayName.length) return WQML(@"TAB_CLEAN", @"清理");
+    return [NSString stringWithFormat:WQML(@"CLEAN_FOCUS_TITLE", @"清理 · %@"), _focusedDisplayName];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQML(@"TAB_CLEAN", @"清理");
+    self.title = [self cleanerTitle];
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.tableView.backgroundColor = WQMTheme.canvasColor;
@@ -1078,21 +1102,29 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
         [self confirmClean];
     };
     _compactSummaryView = [WQMCleanerCompactSummaryView new];
+    _compactSummaryView.accessibilityIdentifier = @"cleaner.compact-summary";
     _compactSummaryView.userInteractionEnabled = NO;
     _compactSummaryView.isAccessibilityElement = YES;
     self.tableView.tableHeaderView = _summaryView;
+    self.tableView.contentInset = [WQMTheme tabContentInset];
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(scan) forControlEvents:UIControlEventValueChanged];
     [self updateNavigation];
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(appIconDidResolve:)
                                                name:WQMAppIconDidResolveNotification
                                              object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification
+                                             object:nil];
     [self scan];
 }
 
 - (void)dealloc
 {
+    [_compactSummaryView removeFromSuperview];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [WQMAppIconService cancelPendingRequests];
 }
@@ -1100,17 +1132,20 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
-    if (!_scanning && !_items.count) [self scan];
+    _allowsCompactSummary = YES;
+    self.navigationItem.title = [self cleanerTitle];
+    if (!_scanning && !_cleaning && (!_items.count || _needsOperationRefresh)) [self scan];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    _allowsCompactSummary = NO;
     _compactSummaryView.hidden = YES;
     _compactSummaryView.alpha = 0;
     [_compactSummaryView removeFromSuperview];
-    self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
+    self.navigationItem.title = [self cleanerTitle];
+    if (_scanning) _needsOperationRefresh = YES;
     [_scanCancellation cancel];
     [_cleanCancellation cancel];
 }
@@ -1181,7 +1216,13 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 
 - (void)updateCompactSummaryForScrollView
 {
-    if (!_summaryView || !_compactSummaryView || self.view.window == nil) return;
+    if (!_allowsCompactSummary || self.navigationController.topViewController != self ||
+        self.viewIfLoaded.window == nil) {
+        _compactSummaryView.hidden = YES;
+        [_compactSummaryView removeFromSuperview];
+        return;
+    }
+    if (!_summaryView || !_compactSummaryView) return;
     UINavigationController *navigationController = self.navigationController;
     UINavigationBar *navigationBar = navigationController.navigationBar;
     UIView *hostView = navigationController.view;
@@ -1211,7 +1252,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     } else if (!shouldShow && installed) {
         _compactSummaryView.alpha = 0;
         _compactSummaryView.hidden = YES;
-        self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
+        self.navigationItem.title = [self cleanerTitle];
         return;
     }
     if (!shouldShow) return;
@@ -1248,6 +1289,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 
 - (void)scan
 {
+    _needsOperationRefresh = NO;
     [_scanCancellation cancel];
     WQScanCancellation *cancellation = [WQScanCancellation new];
     _scanCancellation = cancellation;
@@ -1269,16 +1311,46 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
         if (!self || generation != self->_scanGeneration) return;
         self->_scanCancellation = nil;
         self->_scanning = NO;
+        if (cancellation.isCancelled) {
+            self->_needsOperationRefresh = YES;
+            [self.refreshControl endRefreshing];
+            [self updateNavigation];
+            [self refreshAfterOperationIfNeeded];
+            return;
+        }
         self->_items = items;
         self->_expandedKeys = [NSMutableSet new];
-        for (WQMCleanItem *item in items) {
-            if (item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
+        if (self->_focusedBundleIdentifier.length) {
+            for (WQMCleanItem *item in items) {
+                if ([item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier]) {
+                    [self->_expandedKeys addObject:item.bundleIdentifier];
+                }
+            }
+        } else {
+            for (WQMCleanItem *item in items) {
+                if (item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
+            }
         }
+        if (self->_focusedBundleIdentifier.length) {
+            // 从某个 App 进来时，默认只勾选它自己：否则用户看到「清理 · 微信」，
+            // 实际会把所有 App 的缓存一起删掉。
+            for (WQMCleanItem *item in items) {
+                item.selected = item.eligible &&
+                    [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
+            }
+        }
+#if DEBUG
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
+            self.tableView.accessibilityValue = [NSString stringWithFormat:@"scan:%lu", (unsigned long)generation];
+        }
+#endif
         self->_status = status;
         [self.refreshControl endRefreshing];
         [self updateSummary];
         [self updateNavigation];
         [self.tableView reloadData];
+        [self scrollToFocusedAppIfNeeded];
+        [self refreshAfterOperationIfNeeded];
 #if DEBUG
         NSString *fixtureOffset =
             NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_SCROLL_OFFSET"];
@@ -1480,6 +1552,111 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+// 从应用详情「缓存」入口进来时，直接滚到那个 App，别让用户在长列表里找。
+- (void)scrollToFocusedAppIfNeeded
+{
+    if (!_focusedBundleIdentifier.length || !_items.count) return;
+    NSUInteger row = NSNotFound;
+    for (NSUInteger index = 0; index < _items.count; index++) {
+        if ([_items[index].bundleIdentifier isEqualToString:_focusedBundleIdentifier]) {
+            row = index;
+            break;
+        }
+    }
+    if (row == NSNotFound) return;
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ((NSUInteger)indexPath.row >= self->_items.count) return;
+        // 已经在屏幕上就别动列表：强制滚动会把顶部汇总卡推到导航栏下面，
+        // 看起来像文字压在标题上。只有看不到这个 App 时才滚。
+        [self.tableView layoutIfNeeded];
+        CGRect rowRect = [self.tableView rectForRowAtIndexPath:indexPath];
+        if (CGRectGetMinY(rowRect) >= self.tableView.contentOffset.y + self.tableView.adjustedContentInset.top &&
+            CGRectGetMaxY(rowRect) <= CGRectGetMaxY(self.tableView.bounds) - self.tableView.adjustedContentInset.bottom) {
+            return;
+        }
+        [self.tableView scrollToRowAtIndexPath:indexPath
+                              atScrollPosition:UITableViewScrollPositionMiddle
+                                      animated:NO];
+    });
+}
+
+// 别的页面动了这个 App 的数据（删除、还原、恢复）后，缓存体积也会变，跟着重扫一次。
+// 忙碌或隐藏时保留待刷新标记，等可见且空闲后重扫。
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    NSArray<WQMOperationRecord *> *records = notification.userInfo[WQMOperationStoreRecordKey]
+        ? @[notification.userInfo[WQMOperationStoreRecordKey]] : nil;
+    WQMDataRefreshPlan *plan = records ? [WQMDataRefreshPlan planForRecords:records]
+                                       : [WQMDataRefreshPlan planForRecord:nil];
+    if (!(plan.scope & WQMDataRefreshScopeAppData)) return;
+    if (_focusedBundleIdentifier.length &&
+        ![plan affectsAppWithBundleIdentifier:_focusedBundleIdentifier]) return;
+    _needsOperationRefresh = YES;
+    NSUInteger token = ++_operationRefreshToken;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || token != self->_operationRefreshToken) return;
+        [self refreshAfterOperationIfNeeded];
+    });
+}
+
+- (void)refreshAfterOperationIfNeeded
+{
+    if (!_needsOperationRefresh || _scanning || _cleaning || !self.viewIfLoaded.window) return;
+    [self scan];
+}
+
+- (void)showAppsTab
+{
+    UITabBarController *tabs = self.tabBarController;
+    if (!tabs || tabs.viewControllers.count < 4) return;
+    tabs.selectedIndex = 0;
+}
+
+- (void)showHistoryTab
+{
+    UITabBarController *tabs = self.tabBarController;
+    if (!tabs || tabs.viewControllers.count < 4) return;
+    tabs.selectedIndex = 3;
+}
+
+- (void)showCleanResultWithFreed:(unsigned long long)freed
+                    cleanedCount:(NSUInteger)cleanedCount
+                     failedCount:(NSUInteger)failedCount
+                       cancelled:(BOOL)cancelled
+{
+    BOOL pushed = self.navigationController.viewControllers.count > 1;
+    NSString *primaryTitle = pushed ? WQML(@"BACK_TO_APP_LIST", @"返回应用列表")
+                                    : WQML(@"VIEW_APP_USAGE", @"查看应用占用");
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *result = [WQMNextSteps
+        alertWithTitle:cancelled ? WQML(@"CLEAN_STOPPED_TITLE", @"清理已停止")
+                                 : WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成")
+              message:[NSString stringWithFormat:
+                       WQML(@"CLEAN_RESULT_MESSAGE", @"已释放约 %@。\n成功 %lu 个，失败 %lu 个。"),
+                       WQMFormatBytes(freed),
+                       (unsigned long)cleanedCount, (unsigned long)failedCount]
+         primaryTitle:primaryTitle
+       primaryHandler:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (pushed) {
+            [self.navigationController popToRootViewControllerAnimated:YES];
+        } else {
+            [self showAppsTab];
+        }
+    }
+       secondaryTitle:WQML(@"VIEW_HISTORY", @"查看记录")
+     secondaryHandler:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        [self showHistoryTab];
+    }];
+    [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
+}
+
 - (void)cleanItems:(NSArray<WQMCleanItem *> *)items
 {
     WQScanCancellation *cancellation = [WQScanCancellation new];
@@ -1508,19 +1685,10 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
             [strongSelf scan];
-            UIAlertController *result = [UIAlertController
-                alertControllerWithTitle:cancelled
-                    ? WQML(@"CLEAN_STOPPED_TITLE", @"清理已停止")
-                    : WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成")
-                                 message:[NSString stringWithFormat:
-                                          WQML(@"CLEAN_RESULT_MESSAGE",
-                                               @"已释放约 %@。\n成功 %lu 个，失败 %lu 个。"),
-                                          WQMFormatBytes(freed),
-                                          (unsigned long)cleanedCount, (unsigned long)failedCount]
-                          preferredStyle:UIAlertControllerStyleAlert];
-            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault handler:nil]];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
+            [strongSelf showCleanResultWithFreed:freed
+                                    cleanedCount:cleanedCount
+                                     failedCount:failedCount
+                                       cancelled:cancelled];
         }];
     }];
 }

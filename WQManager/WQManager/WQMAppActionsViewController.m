@@ -1,6 +1,8 @@
 #import "WQMAppActionsViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
+#import "WQMAppOverviewView.h"
+#import "WQMAppPanelSummary.h"
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
 
@@ -28,6 +30,10 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     UIButton *_moreToolsButton;
     NSUInteger _advancedActionCount;
     BOOL _moreToolsExpanded;
+    WQMAppCompactOverviewView *_overviewView;
+    UIStackView *_contentStack;
+    CGFloat _fittingContentHeight;
+    WQMAppPanelSummaryLoader *_summaryLoader;
 }
 
 - (instancetype)initWithApp:(WQMAppModel *)app
@@ -78,10 +84,34 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     nameStack.axis = UILayoutConstraintAxisVertical;
     nameStack.spacing = 4;
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[icon, nameStack]];
+    _overviewView = [WQMAppCompactOverviewView new];
+    [_overviewView.widthAnchor constraintEqualToConstant:150].active = YES;
+    __weak typeof(self) weakSelf = self;
+    _overviewView.routeHandler = ^(WQMAppPanelRoute route) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        void (^handler)(NSInteger) = self.overviewHandler;
+        [self dismissViewControllerAnimated:YES completion:^{
+            [self notifyDismissal];
+            if (handler) handler((NSInteger)route);
+        }];
+    };
+    // 概览放在名字右边（不再单独占一行），下面的备份/恢复按钮回到原来的位置。
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[icon, nameStack, _overviewView]];
     header.axis = UILayoutConstraintAxisHorizontal;
     header.alignment = UIStackViewAlignmentCenter;
     header.spacing = 14;
+    [nameStack setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                               forAxis:UILayoutConstraintAxisHorizontal];
+
+    _summaryLoader = [WQMAppPanelSummaryLoader new];
+    [_summaryLoader loadForApp:_app progress:^(WQMAppPanelSummary *summary) {
+        __strong typeof(weakSelf) self = weakSelf;
+        [self->_overviewView updateWithSummary:summary];
+    } completion:^(WQMAppPanelSummary *summary) {
+        __strong typeof(weakSelf) self = weakSelf;
+        [self->_overviewView updateWithSummary:summary];
+    }];
 
     UIButton *quick = [self actionButtonWithTitle:WQML(@"QUICK_BACKUP", @"快速备份")
                                          subtitle:WQML(@"QUICK_BACKUP_SUB", @"Documents 和 Library")
@@ -156,11 +186,15 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 10;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [stack setCustomSpacing:20 afterView:header];
+    [stack setCustomSpacing:18 afterView:header];
+    _contentStack = stack;
     UIScrollView *scroll = [UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.showsVerticalScrollIndicator = YES;
     scroll.alwaysBounceVertical = YES;
+    // 卡片不要贴着 sheet 底边，滚到底时最后一项下面也留出空间。
+    scroll.contentInset = UIEdgeInsetsMake(0, 0, 12, 0);
+    scroll.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 12, 0);
     _scrollView = scroll;
     [self.view addSubview:scroll];
     [scroll addSubview:stack];
@@ -171,7 +205,7 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
         [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-36],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-18],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-2],
     ]];
     UILayoutGuide *guide = scroll.contentLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -189,6 +223,51 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
         [button.heightAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
     }
     [WQMTheme animateEntrance:stack delay:0.02];
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    [self updateFittingDetentIfNeeded];
+#if DEBUG
+    static BOOL expandedForFixture;
+    if (!expandedForFixture &&
+        [NSProcessInfo.processInfo.environment[@"WQM_UI_PANEL_EXPAND"] boolValue] &&
+        self.view.window) {
+        expandedForFixture = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ [self toggleMoreTools:self->_moreToolsButton]; });
+    }
+#endif
+}
+
+/// medium detent 比内容矮，最后一张卡会被 sheet 边缘切掉。
+/// 这里按内容实际高度申请一个自定义 detent：能放下就全部显示，
+/// 放不下（内容超过屏幕）时仍然可滚动，并保留 large 供展开。
+- (void)updateFittingDetentIfNeeded
+{
+    UISheetPresentationController *sheet = self.sheetPresentationController;
+    if (!sheet || !_contentStack) return;
+    CGFloat width = CGRectGetWidth(self.view.bounds);
+    if (width <= 0) return;
+
+    CGSize fitted = [_contentStack systemLayoutSizeFittingSize:CGSizeMake(width - 36, CGFLOAT_MAX)
+                       withHorizontalFittingPriority:UILayoutPriorityRequired
+                             verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    // 上内边距 18 + 下贴齐安全区 2；其余留白交给底部安全区，不能再额外加。
+    CGFloat height = ceil(fitted.height) + 18 + 2;
+    if (fabs(height - _fittingContentHeight) < 1.0 && sheet.detents.count) return;
+    _fittingContentHeight = height;
+
+    UISheetPresentationControllerDetent *fit =
+        [UISheetPresentationControllerDetent customDetentWithIdentifier:@"wqm.content"
+                                                               resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+            return MIN(context.maximumDetentValue, height);
+        }];
+    sheet.detents = @[fit, UISheetPresentationControllerDetent.largeDetent];
+    // 展开「更多工具」时页面主动停在 large，这里不要把它抢回来。
+    if (!_moreToolsExpanded) sheet.selectedDetentIdentifier = fit.identifier;
+    sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
 }
 
 - (UIButton *)actionButtonWithTitle:(NSString *)title
@@ -238,8 +317,7 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
 
 - (void)toggleMoreTools:(UIButton *)sender
 {
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
     _moreToolsExpanded = !_moreToolsExpanded;
     UISheetPresentationController *sheet = self.sheetPresentationController;
 
@@ -287,13 +365,32 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     }];
 }
 
+- (void)dealloc
+{
+    [_summaryLoader cancel];
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed || !self.presentingViewController) [self notifyDismissal];
+}
+
+- (void)notifyDismissal
+{
+    [_summaryLoader cancel];
+    dispatch_block_t handler = self.dismissalHandler;
+    self.dismissalHandler = nil;
+    if (handler) handler();
+}
+
 - (void)actionTapped:(UIButton *)sender
 {
     WQMAppAction action = (WQMAppAction)sender.tag;
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
     void (^handler)(WQMAppAction) = self.actionHandler;
     [self dismissViewControllerAnimated:YES completion:^{
+        [self notifyDismissal];
         if (handler) handler(action);
     }];
 }

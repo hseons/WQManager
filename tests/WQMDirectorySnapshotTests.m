@@ -53,6 +53,8 @@ int main(void) { @autoreleasepool {
     Check([directories[0][@"Path"] isEqual:@"Documents"] && [directories[0][@"Delta"] longLongValue] == 1800,
           @"directory deltas are aggregated and sorted by magnitude");
     Check([DictRowForPath(directories, @"Library")[@"Delta"] longLongValue] == -500, @"shrinking directories keep a negative delta");
+    Check(![DictRowForPath(directories, @"Library")[@"ExistsAfter"] boolValue],
+          @"a removed folder aggregate is not a jump target");
     Check([DictRowForPath(directories, @"Documents")[@"FilesAfter"] unsignedIntegerValue] == 4,
           @"file counts accompany directory deltas");
     Check([comparison[@"FilesComplete"] boolValue], @"file changes are complete for untruncated acquisitions");
@@ -93,16 +95,34 @@ int main(void) { @autoreleasepool {
     Check(partial != nil && !partial.isComplete, @"an unreadable root is captured as incomplete");
     Check([WQMDirectorySnapshot compareOlder:older newer:partial] == nil, @"incomplete acquisitions never yield a conclusion");
 
-    WQMDirectorySnapshot *truncatedOlder = Capture(root, @"com.example.app");
-    [WQMDirectorySnapshot setEntryLimitsForTesting:2 directories:1];
-    WQMDirectorySnapshot *truncated = Capture(root, @"com.example.app");
+    NSString *cappedRoot = [base stringByAppendingPathComponent:@"capped"];
+    WriteBytes(cappedRoot, @"Main/big.bin", 4000);
+    WriteBytes(cappedRoot, @"Small/old.bin", 10);
+    WQMDirectorySnapshot *truncatedOlder = Capture(cappedRoot, @"com.example.capped");
+    WriteBytes(cappedRoot, @"Main/big.bin", 5000);
+    WriteBytes(cappedRoot, @"New/small.bin", 20);
+    [WQMDirectorySnapshot setEntryLimitsForTesting:2 directories:2];
+    WQMDirectorySnapshot *truncated = Capture(cappedRoot, @"com.example.capped");
     [WQMDirectorySnapshot resetEntryLimits];
     Check(truncated.truncatedFiles && truncated.files.count == 2, @"file rows respect the entry cap");
-    Check(truncated.truncatedDirectories && truncated.directories.count == 1, @"directory rows respect the entry cap");
-    Check([WQMDirectorySnapshot compareOlder:truncatedOlder newer:truncated] == nil,
-          @"a truncated directory index refuses comparison");
-    Check([WQMDirectorySnapshot compareOlder:truncated newer:truncatedOlder] == nil,
-          @"a truncated directory index refuses comparison in either direction");
+    Check(truncated.truncatedDirectories && truncated.directories.count == 2, @"directory rows respect the entry cap");
+    NSDictionary *truncatedComparison = [WQMDirectorySnapshot compareOlder:truncatedOlder newer:truncated];
+    Check(truncatedComparison && ![truncatedComparison[@"DirectoriesComplete"] boolValue] &&
+          [truncatedComparison[@"TotalDelta"] longLongValue] == 1020,
+          @"a truncated folder index preserves exact totals and identifies partial folder coverage");
+    NSArray *truncatedRows = truncatedComparison[@"Directories"];
+    Check([DictRowForPath(truncatedRows, @"Main")[@"Delta"] longLongValue] == 1000 &&
+          !DictRowForPath(truncatedRows, @"Small"), @"compare known folders without reporting false removal");
+    NSDictionary *reverseComparison = [WQMDirectorySnapshot compareOlder:truncated newer:truncatedOlder];
+    Check([reverseComparison[@"TotalDelta"] longLongValue] == -1020 &&
+          !DictRowForPath(reverseComparison[@"Directories"], @"Small"), @"an omitted folder never becomes a false addition");
+
+    WQMDirectorySnapshot *beforeEmptyFile = Capture(cappedRoot, @"com.example.capped");
+    WriteBytes(cappedRoot, @"Main/empty.bin", 0);
+    NSDictionary *unchangedBytes = [WQMDirectorySnapshot compareOlder:beforeEmptyFile newer:Capture(cappedRoot, @"com.example.capped")];
+    NSDictionary *countChange = DictRowForPath(unchangedBytes[@"Directories"], @"Main");
+    Check(countChange && [countChange[@"Delta"] longLongValue] == 0 &&
+          [countChange[@"FilesAfter"] unsignedIntegerValue] == 2, @"zero-byte additions change the folder file count");
 
     WQMFileCatalogCancellation *cancelled = [WQMFileCatalogCancellation new];
     [cancelled cancel];
@@ -112,18 +132,16 @@ int main(void) { @autoreleasepool {
 
     NSString *store = [base stringByAppendingPathComponent:@"store"];
     [WQMDirectorySnapshotStore setStorageDirectoryForTesting:store];
-    [WQMDirectorySnapshotStore setLimitsForTesting:2 maxApps:2];
-    BOOL savedAll = YES;
-    for (NSUInteger index = 0; index < 3; index++) {
+    dispatch_apply(8, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t index) {
         WQMDirectorySnapshot *snapshot = Capture(root, @"com.example.app");
-        savedAll = [WQMDirectorySnapshotStore saveSnapshot:snapshot] && savedAll;
-        [NSThread sleepForTimeInterval:0.02];
-    }
-    Check(savedAll, @"complete snapshots persist");
+        snapshot.capturedAt = [NSDate dateWithTimeIntervalSinceReferenceDate:index];
+        BOOL saved = [WQMDirectorySnapshotStore saveSnapshot:snapshot];
+        @synchronized (NSFileManager.defaultManager) { Check(saved, @"complete snapshots persist"); }
+    });
     NSArray<WQMDirectorySnapshot *> *stored = [WQMDirectorySnapshotStore snapshotsForBundleIdentifier:@"com.example.app"];
-    Check(stored.count == 2, @"per-app retention keeps the configured number of snapshots");
-    Check([stored.lastObject.capturedAt compare:stored.firstObject.capturedAt] != NSOrderedAscending,
-          @"retained snapshots stay in chronological order");
+    Check(stored.count == 6 && stored.firstObject.capturedAt.timeIntervalSinceReferenceDate == 2 &&
+          stored.lastObject.capturedAt.timeIntervalSinceReferenceDate == 7,
+          @"overlapping saves retain the newest six records in chronological order");
     Check([WQMDirectorySnapshotStore latestForBundleIdentifier:@"com.example.app"].fileCount == 5,
           @"a persisted snapshot round-trips its metadata");
     Check([ArrayRowForPath([WQMDirectorySnapshotStore latestForBundleIdentifier:@"com.example.app"].directories, @"Documents")[0]
@@ -134,12 +152,27 @@ int main(void) { @autoreleasepool {
           && [(NSNumber *)persistedDocuments[2] unsignedIntegerValue] == 4,
           @"persisted rows keep directory aggregation intact");
 
+    Check([WQMDirectorySnapshotStore saveSnapshot:truncated], @"a complete walk with a capped index persists");
+    WQMDirectorySnapshot *retained = [WQMDirectorySnapshotStore latestForBundleIdentifier:@"com.example.capped"];
+    Check(retained.truncatedDirectories && retained.totalBytes == 5030, @"capped snapshots round-trip totals and coverage");
+
+    NSString *bundlePath = [store stringByAppendingPathComponent:@"com.example.app.plist"];
+    NSArray *validRecords = [NSArray arrayWithContentsOfURL:[NSURL fileURLWithPath:bundlePath] error:nil];
+    NSMutableDictionary *badRecord = [validRecords.firstObject mutableCopy];
+    badRecord[@"TotalBytes"] = @{};
+    NSMutableDictionary *wrongApp = [validRecords.lastObject mutableCopy];
+    wrongApp[@"BundleIdentifier"] = @"com.example.other";
+    [@[badRecord, validRecords[1], wrongApp] writeToURL:[NSURL fileURLWithPath:bundlePath] error:nil];
+    Check([WQMDirectorySnapshotStore snapshotsForBundleIdentifier:@"com.example.app"].count == 1,
+          @"malformed numbers and mismatched apps are skipped without losing neighboring records");
+
     WQMDirectorySnapshot *empty = [[WQMDirectorySnapshot alloc] init];
     empty.bundleIdentifier = @"com.example.incomplete";
     Check(![WQMDirectorySnapshotStore saveSnapshot:empty], @"incomplete or empty snapshots are not persisted");
     Check([WQMDirectorySnapshotStore snapshotsForBundleIdentifier:@"com.example.incomplete"].count == 0,
           @"refused snapshots leave no file behind");
 
+    [WQMDirectorySnapshotStore setLimitsForTesting:6 maxApps:2];
     [WQMDirectorySnapshotStore saveSnapshot:Capture(root, @"com.example.b")];
     [WQMDirectorySnapshotStore saveSnapshot:Capture(root, @"com.example.c")];
     NSArray<NSString *> *files = [NSFileManager.defaultManager contentsOfDirectoryAtPath:store error:nil];
@@ -149,7 +182,6 @@ int main(void) { @autoreleasepool {
     Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:store error:nil] containsObject:@"com.example.c.plist"],
           @"the most recent app survives pruning");
 
-    NSString *bundlePath = [store stringByAppendingPathComponent:@"com.example.app.plist"];
     [@"not a property list" writeToFile:bundlePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
     Check([WQMDirectorySnapshotStore snapshotsForBundleIdentifier:@"com.example.app"].count == 0,
           @"a damaged store file reads as empty instead of crashing");

@@ -2,6 +2,7 @@
 #import "WQMLanguageManager.h"
 
 NSNotificationName const WQMOperationStoreDidChangeNotification = @"WQMOperationStoreDidChangeNotification";
+NSString *const WQMOperationStoreRecordKey = @"record";
 
 static NSString *const kWQMOperationsFile = @"Operations.plist";
 static const NSUInteger kWQMMaxOperationRecords = 300;
@@ -16,6 +17,26 @@ static NSLock *WQMOperationLock(void)
         gOperationLock = [NSLock new];
     });
     return gOperationLock;
+}
+
+BOOL WQMOperationWritesContainer(WQMOperationKind kind)
+{
+    switch (kind) {
+        case WQMOperationKindRestore:
+        case WQMOperationKindRollback:
+        case WQMOperationKindRecovery:
+        case WQMOperationKindCleanCache:
+        case WQMOperationKindDeleteFiles:
+        case WQMOperationKindRestoreFiles:
+            return YES;
+        case WQMOperationKindBackup:
+        case WQMOperationKindSafetyBackup:
+        case WQMOperationKindExport:
+        case WQMOperationKindImport:
+        case WQMOperationKindDeleteBackup:
+            return NO;
+    }
+    return NO;
 }
 
 @implementation WQMOperationRecord
@@ -33,6 +54,7 @@ static NSLock *WQMOperationLock(void)
         case WQMOperationKindDeleteBackup: return WQML(@"OPERATION_DELETE_BACKUP", @"删除备份");
         case WQMOperationKindCleanCache: return WQML(@"OPERATION_CLEAN_CACHE", @"清理缓存");
         case WQMOperationKindDeleteFiles: return WQML(@"OPERATION_DELETE_FILES", @"删除文件");
+        case WQMOperationKindRestoreFiles: return WQML(@"OPERATION_RESTORE_FILES", @"还原文件");
     }
     return WQML(@"OPERATION", @"操作");
 }
@@ -120,7 +142,7 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
 
 @interface WQMOperationStore ()
 + (void)loadRecordsIfNeededLocked;
-+ (void)writeRecordsLocked:(NSArray<NSDictionary *> *)records;
++ (BOOL)writeRecordsLocked:(NSArray<NSDictionary *> *)records error:(NSError **)error;
 + (void)persistLocked;
 + (void)addRecord:(WQMOperationRecord *)record;
 @end
@@ -148,22 +170,22 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     if (changed) {
         NSMutableArray *saved = [NSMutableArray new];
         for (WQMOperationRecord *record in gOperationRecords) [saved addObject:WQMOperationDictionary(record)];
-        [self writeRecordsLocked:saved];
+        [self writeRecordsLocked:saved error:nil];
     }
 }
 
-+ (void)writeRecordsLocked:(NSArray<NSDictionary *> *)records
++ (BOOL)writeRecordsLocked:(NSArray<NSDictionary *> *)records error:(NSError **)error
 {
     NSString *root = WQMOperationCurrentRoot();
-    [NSFileManager.defaultManager createDirectoryAtPath:root
+    if (![NSFileManager.defaultManager createDirectoryAtPath:root
                             withIntermediateDirectories:YES
                                              attributes:nil
-                                                  error:nil];
+                                                  error:error]) return NO;
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{
         @"Format": @1,
         @"Operations": records,
-    } format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
-    [data writeToFile:WQMOperationFile() options:NSDataWritingAtomic error:nil];
+    } format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
+    return data && [data writeToFile:WQMOperationFile() options:NSDataWritingAtomic error:error];
 }
 
 + (void)persistLocked
@@ -173,7 +195,7 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     }
     NSMutableArray *items = [NSMutableArray new];
     for (WQMOperationRecord *record in gOperationRecords) [items addObject:WQMOperationDictionary(record)];
-    [self writeRecordsLocked:items];
+    [self writeRecordsLocked:items error:nil];
 }
 
 + (WQMOperationRecord *)beginOperation:(WQMOperationKind)kind
@@ -200,7 +222,9 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     [self persistLocked];
     [lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification
+                                                            object:nil
+                                                          userInfo:@{WQMOperationStoreRecordKey: record}];
     });
 }
 
@@ -219,7 +243,9 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     [self persistLocked];
     [lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification
+                                                            object:nil
+                                                          userInfo:@{WQMOperationStoreRecordKey: record}];
     });
 }
 
@@ -233,6 +259,35 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     return [records sortedArrayUsingComparator:^NSComparisonResult(WQMOperationRecord *a, WQMOperationRecord *b) {
         return [b.startedAt compare:a.startedAt];
     }];
+}
+
++ (BOOL)removeRecordWithIdentifier:(NSString *)identifier error:(NSError **)error
+{
+    NSLock *lock = WQMOperationLock();
+    [lock lock];
+    [self loadRecordsIfNeededLocked];
+    NSUInteger index = [gOperationRecords indexOfObjectPassingTest:
+        ^BOOL(WQMOperationRecord *record, NSUInteger idx, BOOL *stop) {
+            return [record.identifier isEqualToString:identifier];
+        }];
+    if (index == NSNotFound || gOperationRecords[index].status == WQMOperationStatusRunning) {
+        [lock unlock];
+        if (error) *error = [NSError errorWithDomain:@"WQMOperationStore" code:1 userInfo:@{
+            NSLocalizedDescriptionKey: WQML(@"HISTORY_DELETE_UNAVAILABLE", @"记录不存在或操作仍在进行中，请刷新后重试。")
+        }];
+        return NO;
+    }
+    NSMutableArray<WQMOperationRecord *> *remaining = [gOperationRecords mutableCopy];
+    [remaining removeObjectAtIndex:index];
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray new];
+    for (WQMOperationRecord *record in remaining) [items addObject:WQMOperationDictionary(record)];
+    BOOL saved = [self writeRecordsLocked:items error:error];
+    if (saved) gOperationRecords = remaining;
+    [lock unlock];
+    if (saved) dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification object:nil];
+    });
+    return saved;
 }
 
 + (void)clear

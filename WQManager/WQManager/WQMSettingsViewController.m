@@ -373,6 +373,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
             : WQML(@"SETTINGS_TRASH_SUB_EMPTY", @"还没有删除过文件");
         content.image = [UIImage systemImageNamed:@"trash"];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.accessibilityIdentifier = @"settings.trash";
     } else if (indexPath.section == 3 && indexPath.row == 0) {
         content.text = WQML(@"TELEGRAM_CHANNEL", @"Telegram 频道");
         content.secondaryText = WQML(@"TELEGRAM_CHANNEL_SUB", @"@TheBallnow · t.me/TheBallnow");

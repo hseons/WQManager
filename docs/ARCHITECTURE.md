@@ -231,6 +231,16 @@ On-disk layout:
 - `Parts` (`Documents`, `Library`, `tmp`), `PartHashes` (content signatures)
 - `Created`, `SystemVersion`, optional `Reason`
 
+The list distinguishes three states instead of one "verified" word:
+`recordAtPath:` passing means the manifest and directory shape are readable
+(清单检查通过); `+contentVerifiedAtForPath:` reports the last full content hash
+check for that directory; `+anomalousBackups` lists directories that
+`recordAtPath:` rejected, so a damaged backup shows up under「异常备份」with its
+reason instead of silently disappearing from the list. The verification stamp
+lives outside the backup unit (`<BackupRoot>/.verification/<bundle>/<dir>.plist`,
+key `VerifiedAt`) because `WQMBackupSelection` treats any unregistered file in
+the payload as corruption.
+
 Writing is staged: copy to a temporary directory, hash, then atomically move into
 the store. A backup is only visible once `Complete` is true and every part hash
 matches. Identity, shape and byte total come from one tree walk, so a backup
@@ -291,18 +301,24 @@ container through the same grant, identity check and long-operation gate as the
 other read-only directory tools, then drops the grant.
 
 `WQMDirectorySnapshotStore` writes one binary plist per app under
-`Application Support/WQManager/DirectorySnapshots`, keeps the newest two records
-per app, and retains at most ten apps by file modification date. Snapshots are
-only saved when the walk completed and the directory index was not truncated.
+`Application Support/WQManager/DirectorySnapshots`, keeps the newest six records
+per app, and retains at most ten apps by file modification date. A snapshot is
+saved only after the catalog walk completes.
 
-Comparison requires two complete records with the same non-zero device/inode and
-no truncated folder index. It returns total and per-folder deltas sorted by
-magnitude (500 rows), plus added/removed/resized files (200 rows each) when the
-file list was not truncated. A partial read, a reached entry limit or a changed
-container yields no comparison, so the UI shows "not comparable" rather than a
-half conclusion. The entry point is the "Folders" action on an app's storage
-detail; folder and file rows open Space Lens at that relative path. Growth stays
-a locator, never a deletion rule.
+The screen opens with a live usage section instead of an empty record prompt:
+`wq_measure_children` lists the container's largest folders (up to 8, sorted by
+bytes, with `Library` expanded one level so its children can be reached in one
+tap) under a 20-second budget, and the section footer says when the measurement
+was partial. Recording lives only in the navigation bar, so no action is
+duplicated as a row; history appears as its own section once a record exists.
+
+Comparison uses two complete records from the current device/inode. It defaults
+to the previous record and lets the user select an older baseline. Total deltas
+use the entire scan. With a capped directory index, only folders whose values
+are known on both sides contribute to folder deltas. The results show up to 500
+changed folders by magnitude and up to 200 added, removed or resized files per
+category when both file indexes are complete. The "Folders" action opens the
+screen from the app's storage detail. Result rows link into Space Lens.
 
 New directory readers use the long-operation gate so they do not release a
 container token during a conflicting mutation. `WQMBackupQueue` is main-thread
@@ -620,6 +636,64 @@ count, total and latest time. A record still marked Running when the store is
 loaded from disk is converted to Interrupted with a finish time and an
 explanatory message, so a crash or force-quit never leaves a permanent spinner
 in history.
+
+`WQMOperationWritesContainer` is the single list of kinds that change what a
+container holds (restore, rollback, recovery, clean cache, delete files,
+restore from the bin). Adding a new write kind without updating that function
+is the way the stale-size bug comes back.
+
+## Cross-screen refresh
+
+`WQMDataRefresh` turns one finished operation record into a plan:
+`WQMDataRefreshPlan` names the affected bundle identifiers and the scopes
+(`AppData`, `Backups`, `Trash`, `Storage`) that must reload. Only `Success`
+records trigger anything; a failed or rolled-back record only invalidates the
+backup list. The mapping lives in `+planForRecord:` and is covered by
+`tests/WQMDataRefreshTests.m`.
+
+`WQMOperationStore` attaches the finished record to
+`WQMOperationStoreDidChangeNotification` under `WQMOperationStoreRecordKey`
+(`nil` userInfo means "reload everything").
+
+The Apps tab never rescans on this notification. It coalesces plans for 0.45s,
+then calls `-[WQMAppScanner refreshApp:cancellation:completion:]` once per
+affected app and replaces only those models, so a cleaned app drops its size
+without touching the other rows or the scan history. A refresh requested while
+a full scan is running is deferred to the scan's completion instead of
+competing with it. Backups, the bin, storage and the focused cleaner each
+reload their own scope.
+
+## App overview panel
+
+`WQMAppActionsViewController` puts `WQMAppCompactOverviewView` on the right of
+the app header, as a 2×2 grid of small tiles, so the quick actions stay where
+they were instead of being pushed down by a full-width card. The tiles are
+routes (`WQMAppPanelRoute`), not new features: growth opens the directory
+changes screen, backups filters the backups tab by bundle ID, cache pushes the
+cleaner already focused on that app, and the fourth tile is the bin when it has
+content or the data size (space lens) when it does not.
+`WQMAppPanelSummaryLoader` fills the card in two passes: the cheap plist data
+first, then a budgeted `wq_measure_tree` walk for `Library/Caches` and `tmp`, so
+opening the panel never blocks on a full cache scan.
+
+## Record detail
+
+`WQMHistoryDetailViewController` replaces the old text alert. It renders status,
+summary, locations and then a "what you can do next" card whose actions are
+derived by the pure function `WQMHistoryDetailActionsForRecord(record,
+backupAvailable, safetyBackupAvailable)`. A backup that has since been deleted
+reports「备份已删除」instead of offering a dead entry, and a full disk error
+surfaces the access-capability entry.
+
+## Next-step prompts
+
+`WQMNextSteps` is the single helper for "the operation succeeded, now what":
+one primary action plus at most one secondary, so a success dialog never
+becomes a second navigation problem. Backup success offers the restore
+workbench with that backup pre-selected; import success opens the workbench;
+restore success points at the record and the app; a cache clean returns to the
+app it came from; files moved to the bin offer the bin and state that the space
+is still occupied until it is emptied.
 
 ## Localization and theming
 

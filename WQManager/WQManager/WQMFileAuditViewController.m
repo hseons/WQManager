@@ -58,6 +58,7 @@ static const unsigned long long WQMDuplicateMinimum = 1ULL * 1024ULL * 1024ULL;
     [_segments addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
     self.navigationItem.titleView = _segments;
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(loadAudit) forControlEvents:UIControlEventValueChanged];
     [self configureHeader];
     [self loadAudit];

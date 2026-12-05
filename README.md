@@ -172,10 +172,10 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 - History keeps at most 60 snapshots; a changed container or a missing
   measurement starts a new series. Growth is not reclaimable space.
 - The detail screen's "Folders" action records a metadata-only directory
-  snapshot (relative paths, sizes and modification times) and compares folder
-  sizes and file additions/removals between the newest two records, linking into
-  Space Lens. Two records per app; incomplete reads, exceeded caps or a changed
-  container produce no conclusion, and changes are not cleanup suggestions.
+  snapshot (relative paths, sizes and modification times). Each app keeps six
+  records. Choose an older snapshot from the current container as the baseline,
+  compare folder and file changes, and open matching folders in Space Lens.
+  A complete scan preserves exact totals even when a stored index is capped.
 
 ### History
 
@@ -193,10 +193,11 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 ## New in 0.6.2
 
-- **Restore Center** opens from an app in **Apps** and lists its backups newest
-  first. It verifies the package before showing what restoring would add,
-  replace or clear, so the decision is made on evidence rather than on a
-  filename.
+- **Restore Center** opens from an app in **Apps**, or straight from a backup
+  in **Backups**. Both routes verify the package, show what restoring would add,
+  replace or clear, and can run the restore through the same two confirmations.
+  The Backups entry looks the app up by bundle identifier first; when there is
+  no writable container it stays read-only and says why.
 - **Wi-Fi Share** sends a single file version from **Find Files** to another
   device on the same network, by QR code or link. The session ends after 15
   minutes or as soon as you leave the screen.
@@ -223,7 +224,8 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 - Shared containers: read-only overview of App Group and extension containers,
   one row per container identity, with the evidence behind every owner and an
   explicit "unknown" section.
-- Directory snapshots: compare the newest two per app to locate folder growth.
+- Folder usage: the directory screen lists the largest folders right away; record
+  two snapshots to compare them and locate folder growth.
 - The Apps scan keeps running when you leave the tab, and its progress banner no
   longer follows you to other screens.
 

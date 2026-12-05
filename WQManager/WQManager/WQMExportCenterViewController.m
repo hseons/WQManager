@@ -65,6 +65,7 @@ static void WQMRemoveExportRoot(NSString *root)
     self.tableView.allowsMultipleSelection = NO;
     _selectedKeys = [NSMutableSet new];
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(loadFiles) forControlEvents:UIControlEventValueChanged];
     [self configureHeader];
     [self configureActionBar];

@@ -5,10 +5,27 @@
 
 #import "WQMTrashViewController.h"
 #import "WQMTrashStore.h"
+#import "WQMAppCache.h"
+#import "WQMAppModel.h"
+#import "WQMOperationStore.h"
+#import "WQMDataRefresh.h"
 #import "WQMTheme.h"
 #import "WQMLanguageManager.h"
 #import "WQAccess.h"
 #import "WQAccessSafety.h"
+
+// 历史页按「还原文件 · App 名」展示，回收站只存了 Bundle ID，
+// 所以这里用索引缓存把显示名补回来；缓存里没有就退回 Bundle ID。
+static NSString *WQMTrashAppName(NSString *bundleIdentifier)
+{
+    if (!bundleIdentifier.length) return @"";
+    for (WQMAppModel *app in [WQMAppCache load].apps) {
+        if ([app.bundleIdentifier isEqualToString:bundleIdentifier] && app.displayName.length) {
+            return app.displayName;
+        }
+    }
+    return bundleIdentifier;
+}
 
 #import <sys/stat.h>
 #import <unistd.h>
@@ -48,6 +65,28 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
                target:self
                action:@selector(clearTapped)];
     [self buildEmptyView];
+    // 别的页面（空间透镜删除、记录页还原）也会改回收站，跟着通知刷新，
+    // 不要等用户切走再切回来才看到新内容。
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification
+                                             object:nil];
+    [self reloadTrash];
+}
+
+- (void)dealloc
+{
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    if (!self.viewIfLoaded.window) return;
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record]
+        : [WQMDataRefreshPlan planForRecord:nil];
+    if (!(plan.scope & WQMDataRefreshScopeTrash)) return;
     [self reloadTrash];
 }
 
@@ -161,6 +200,8 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
         ? [UIColor colorWithRed:0.16 green:0.62 blue:1.0 alpha:1.0]
         : WQMTheme.textSecondaryColor;
     cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.accessibilityIdentifier = [NSString stringWithFormat:@"trash.item.%ld.%ld",
+                                     (long)indexPath.section, (long)indexPath.row];
     return cell;
 }
 
@@ -172,11 +213,13 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     BOOL canRestore = item.originalPath.length > 0;
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_TRASH_RESTORE", @"还原")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
+    UIAlertAction *restore = [UIAlertAction actionWithTitle:WQML(@"LENS_TRASH_RESTORE", @"还原")
+                                                      style:UIAlertActionStyleDefault
+                                                    handler:^(__unused UIAlertAction *action) {
         [self restoreItem:item];
-    }]];
+    }];
+    restore.accessibilityIdentifier = @"trash.restore";
+    [sheet addAction:restore];
     if (!canRestore) {
         sheet.actions.firstObject.enabled = NO;
     }
@@ -215,16 +258,33 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
         }
     }
     NSError *error = nil;
+    // 还原就是把文件写回容器，和「删除文件」一样要留一条历史记录：
+    // 用户能在记录页看到自己还原了什么，应用页的体积也会因此重扫。
+    WQMOperationRecord *operation = [WQMOperationStore
+        beginOperation:WQMOperationKindRestoreFiles
+               appName:WQMTrashAppName(item.bundleIdentifier)
+      bundleIdentifier:(item.bundleIdentifier ?: @"")];
+    operation.scope = (item.originalPath.length ? item.originalPath : item.path);
+    operation.safetyBackupPath = item.path;
+    operation.bytes = item.bytes;
     BOOL ok = [WQMTrashStore restoreItem:item error:&error];
     if (item.containerPath.length) wq_drop_grant(item.containerPath);
     [self reloadTrash];
     if (ok) {
+        operation.status = WQMOperationStatusSuccess;
+        operation.message = WQML(@"LENS_TRASH_RESTORED", @"已还原");
+        operation.finishedAt = NSDate.date;
+        [WQMOperationStore updateRecord:operation];
         [self presentMessage:WQML(@"LENS_TRASH_RESTORED", @"已还原") body:item.name];
         return;
     }
     NSString *reason = [error.userInfo[NSLocalizedDescriptionKey] isEqualToString:@"destination exists"]
         ? WQML(@"LENS_TRASH_RESTORE_CONFLICT", @"原位置已有同名文件，未覆盖。")
         : WQML(@"LENS_TRASH_RESTORE_FAILED", @"无法还原这个项目。");
+    operation.status = WQMOperationStatusFailure;
+    operation.errorMessage = reason;
+    operation.finishedAt = NSDate.date;
+    [WQMOperationStore updateRecord:operation];
     [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败") body:reason];
 }
 

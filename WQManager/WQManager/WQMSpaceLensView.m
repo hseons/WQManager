@@ -721,8 +721,7 @@ static UIImage *WQMBubbleGrainImage(void)
 {
     NSInteger index = sender.tag;
     if (index < 0 || index >= (NSInteger)_visibleItems.count) return;
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
     if (self.selectionHandler) self.selectionHandler(_visibleItems[(NSUInteger)index]);
 }
 
