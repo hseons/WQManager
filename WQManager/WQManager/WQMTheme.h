@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIColor *)canvasColor;
 + (UIColor *)surfaceColor;
 + (UIColor *)raisedSurfaceColor;
+/// Fill of the white card at the top of a page; one step above the soft rows in dark.
++ (UIColor *)heroCardColor;
 + (UIColor *)textPrimaryColor;
 + (UIColor *)textSecondaryColor;
 + (UIColor *)separatorColor;
@@ -37,6 +39,35 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+#pragma mark - Motion
+
+/// The curve of the app's moves: quick off the mark, a long soft landing.
+FOUNDATION_EXPORT UICubicTimingParameters *WQMMotionEaseOut(void);
+FOUNDATION_EXPORT CAMediaTimingFunction *WQMMotionEaseOutFunction(void);
+/// Runs `changes` on that curve. Does not look at Reduce Motion: the caller decides.
+FOUNDATION_EXPORT void WQMMotionAnimate(NSTimeInterval duration, NSTimeInterval delay,
+                                        void (^changes)(void), void (^_Nullable completion)(void));
+/// Fades a view in while it rises into place. Nothing happens under Reduce Motion.
+FOUNDATION_EXPORT void WQMMotionRiseIn(UIView *_Nullable view, NSTimeInterval duration, NSTimeInterval delay);
+/// Pops a view in from `scale`, a little past its size and back.
+FOUNDATION_EXPORT void WQMMotionPopIn(UIView *_Nullable view, CGFloat scale, NSTimeInterval delay);
+/// Changes a label's text: the old text slides up and out, the new one comes up from below.
+FOUNDATION_EXPORT void WQMMotionSwapText(UILabel *label, void (^update)(void));
+/// Uncovers a view from its leading edge: a bar that grows to its length.
+FOUNDATION_EXPORT void WQMMotionReveal(UIView *view, NSTimeInterval duration, NSTimeInterval delay);
+/// A press on a card: down to 96.5%, and back with a small bounce.
+FOUNDATION_EXPORT void WQMMotionPress(UIView *_Nullable view, BOOL pressed);
+/// The same font with digits of one width, so a figure that is counting does not push its neighbours about.
+FOUNDATION_EXPORT UIFont *WQMMotionTabularFont(UIFont *font);
+
+/// Counts a figure from one value to another, a frame at a time.
+@interface WQMMotionCounter : NSObject
+@property (nonatomic, readonly) BOOL running;
+- (void)countFrom:(double)from to:(double)to duration:(NSTimeInterval)duration
+           update:(void (^)(double value, BOOL finished))update;
+- (void)stop;
+@end
+
 @interface WQMSoftSurfaceView : UIView
 
 @property (nonatomic, getter=isElevated) BOOL elevated;
@@ -45,6 +76,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFrame:(CGRect)frame NS_UNAVAILABLE;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
+@end
+
+/// The card at the top of a page: white with a hairline and a barely visible
+/// shadow, so it reads as the overview above the soft grey rows. Set the
+/// corner radius on its layer; it does not clip its subviews.
+@interface WQMHeroCardView : UIView
 @end
 
 NS_ASSUME_NONNULL_END

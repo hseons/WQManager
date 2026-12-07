@@ -1,5 +1,6 @@
 #import "WQMTheme.h"
 #import "WQMLanguageManager.h"
+#import <CoreText/CoreText.h>
 
 static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 {
@@ -20,6 +21,12 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 {
     return WQMDynamicColor(UIColor.whiteColor,
                            [UIColor colorWithWhite:0.095 alpha:1.0]);
+}
+
++ (UIColor *)heroCardColor
+{
+    return WQMDynamicColor(UIColor.whiteColor,
+                           [UIColor colorWithRed:0.11 green:0.11 blue:0.118 alpha:1.0]);
 }
 
 + (UIColor *)raisedSurfaceColor
@@ -304,3 +311,232 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 
 @end
 
+#pragma mark - Hero card
+
+@implementation WQMHeroCardView
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = WQMTheme.heroCardColor;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.borderWidth = 1;
+        self.layer.shadowColor = UIColor.blackColor.CGColor;
+        self.layer.shadowOffset = CGSizeMake(0, 2);
+        self.layer.shadowRadius = 5;
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(WQMHeroCardView *card, __unused UITraitCollection *previous) {
+            [card updateAppearance];
+        }];
+        [self updateAppearance];
+    }
+    return self;
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds
+                                                      cornerRadius:self.layer.cornerRadius].CGPath;
+}
+
+- (void)updateAppearance
+{
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    self.layer.borderColor = [UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.12 : 0.08].CGColor;
+    // The shadow stays at the lightest step; in dark the hairline carries the edge alone.
+    self.layer.shadowOpacity = dark ? 0 : 0.04;
+}
+
+@end
+
+#pragma mark - Motion
+
+/// The curve of the app's moves: quick off the mark, a long soft landing.
+UICubicTimingParameters *WQMMotionEaseOut(void)
+{
+    return [[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(0.22, 1) controlPoint2:CGPointMake(0.36, 1)];
+}
+
+CAMediaTimingFunction *WQMMotionEaseOutFunction(void)
+{
+    return [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
+}
+
+void WQMMotionAnimate(NSTimeInterval duration, NSTimeInterval delay, void (^changes)(void), void (^completion)(void))
+{
+    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:duration timingParameters:WQMMotionEaseOut()];
+    [animator addAnimations:changes];
+    if (completion) [animator addCompletion:^(__unused UIViewAnimatingPosition position) { completion(); }];
+    [animator startAnimationAfterDelay:delay];
+}
+
+/// Fades a view in while it rises into place.
+void WQMMotionRiseIn(UIView *view, NSTimeInterval duration, NSTimeInterval delay)
+{
+    if (!view || WQMTheme.shouldReduceMotion) return;
+    // The starting state is set at once, even inside someone else's animation.
+    [UIView performWithoutAnimation:^{
+        view.alpha = 0;
+        view.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, 16), 0.985, 0.985);
+    }];
+    WQMMotionAnimate(duration, delay, ^{
+        view.alpha = 1;
+        view.transform = CGAffineTransformIdentity;
+    }, nil);
+}
+
+/// Pops a view in from a smaller size, a little past its size and back.
+void WQMMotionPopIn(UIView *view, CGFloat scale, NSTimeInterval delay)
+{
+    if (!view || WQMTheme.shouldReduceMotion) return;
+    [UIView performWithoutAnimation:^{
+        view.alpha = 0;
+        view.transform = CGAffineTransformMakeScale(scale, scale);
+    }];
+    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.42 dampingRatio:0.62 animations:^{
+        view.alpha = 1;
+        view.transform = CGAffineTransformIdentity;
+    }];
+    [animator startAnimationAfterDelay:delay];
+}
+
+/// Changes a label's text: the old text slides up and out, the new one comes up from below.
+void WQMMotionSwapText(UILabel *label, void (^update)(void))
+{
+    UIView *host = label.superview;
+    if (!host || !label.window || label.isHidden || WQMTheme.shouldReduceMotion) {
+        update();
+        return;
+    }
+    UIView *ghost = [label snapshotViewAfterScreenUpdates:NO];
+    update();
+    if (!ghost) return;
+    ghost.frame = label.frame;
+    ghost.userInteractionEnabled = NO;
+    ghost.isAccessibilityElement = NO;
+    [host addSubview:ghost];
+    [UIView performWithoutAnimation:^{
+        label.alpha = 0;
+        label.transform = CGAffineTransformMakeTranslation(0, 7);
+    }];
+    [UIView animateWithDuration:0.2 delay:0
+                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        ghost.alpha = 0;
+        ghost.transform = CGAffineTransformMakeTranslation(0, -7);
+    } completion:^(__unused BOOL finished) { [ghost removeFromSuperview]; }];
+    WQMMotionAnimate(0.26, 0.07, ^{
+        label.alpha = 1;
+        label.transform = CGAffineTransformIdentity;
+    }, nil);
+}
+
+/// Uncovers a view from its leading edge: a bar that grows to its length.
+void WQMMotionReveal(UIView *view, NSTimeInterval duration, NSTimeInterval delay)
+{
+    if (!view.window || WQMTheme.shouldReduceMotion) return;
+    [view layoutIfNeeded];
+    CGRect bounds = view.bounds;
+    if (bounds.size.width <= 0) return;
+    BOOL rightToLeft = view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CALayer *mask = [CALayer layer];
+    mask.backgroundColor = UIColor.blackColor.CGColor;
+    mask.anchorPoint = CGPointMake(rightToLeft ? 1 : 0, 0.5);
+    mask.position = CGPointMake(rightToLeft ? CGRectGetMaxX(bounds) : 0, CGRectGetMidY(bounds));
+    mask.bounds = bounds;
+    view.layer.mask = mask;
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ if (view.layer.mask == mask) view.layer.mask = nil; }];
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"bounds.size.width"];
+    grow.fromValue = @0;
+    grow.toValue = @(bounds.size.width);
+    grow.duration = duration;
+    grow.beginTime = CACurrentMediaTime() + delay;
+    grow.fillMode = kCAFillModeBackwards;
+    grow.timingFunction = WQMMotionEaseOutFunction();
+    [mask addAnimation:grow forKey:@"reveal"];
+    [CATransaction commit];
+}
+
+/// The same font with digits of one width, so a figure that is counting does not push its neighbours about.
+UIFont *WQMMotionTabularFont(UIFont *font)
+{
+    UIFontDescriptor *descriptor = [font.fontDescriptor fontDescriptorByAddingAttributes:@{
+        UIFontDescriptorFeatureSettingsAttribute: @[@{UIFontFeatureTypeIdentifierKey: @(kNumberSpacingType),
+                                                     UIFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector)}]}];
+    return [UIFont fontWithDescriptor:descriptor size:font.pointSize];
+}
+
+void WQMMotionPress(UIView *view, BOOL pressed)
+{
+    if (!view) return;
+    if (WQMTheme.shouldReduceMotion) {
+        [WQMTheme animatePress:view pressed:pressed];
+        return;
+    }
+    UIViewAnimationOptions options = UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState;
+    if (pressed) {
+        [UIView animateWithDuration:0.12 delay:0 options:options | UIViewAnimationOptionCurveEaseOut animations:^{
+            view.transform = CGAffineTransformMakeScale(0.965, 0.965);
+            view.alpha = 0.9;
+        } completion:nil];
+        return;
+    }
+    // Let go: back to size with a small bounce.
+    [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0 options:options animations:^{
+        view.transform = CGAffineTransformIdentity;
+        view.alpha = 1;
+    } completion:nil];
+}
+
+@implementation WQMMotionCounter {
+    CADisplayLink *_link;
+    CFTimeInterval _start;
+    NSTimeInterval _duration;
+    double _from;
+    double _to;
+    void (^_update)(double, BOOL);
+}
+
+- (BOOL)running
+{
+    return _link != nil;
+}
+
+- (void)countFrom:(double)from to:(double)to duration:(NSTimeInterval)duration
+           update:(void (^)(double value, BOOL finished))update
+{
+    [self stop];
+    _from = from;
+    _to = to;
+    _duration = MAX(duration, 0.01);
+    _update = [update copy];
+    _start = CACurrentMediaTime();
+    // The link holds the counter until the count ends, so it finishes even if its owner lets go.
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+- (void)tick
+{
+    double progress = MIN(1, (CACurrentMediaTime() - _start) / _duration);
+    void (^update)(double, BOOL) = _update;
+    if (progress >= 1) {
+        double to = _to;
+        [self stop];
+        if (update) update(to, YES);
+        return;
+    }
+    if (update) update(_from + (_to - _from) * (1 - pow(1 - progress, 4)), NO);
+}
+
+- (void)stop
+{
+    [_link invalidate];
+    _link = nil;
+    _update = nil;
+}
+
+@end
