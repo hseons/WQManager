@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface WQMHistoryViewController : UITableViewController <UISearchBarDelegate, UIGestureRecognizerDelegate>
+@interface WQMHistoryViewController : UITableViewController <UITextFieldDelegate, UIGestureRecognizerDelegate>
 @end
 
 NS_ASSUME_NONNULL_END
