@@ -145,6 +145,10 @@ clang \
 
 "$OUTPUT_DIR/WQMAppSortTests"
 
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$ROOT/tests/WQMDeviceStorageTests.m" -o "$OUTPUT_DIR/WQMDeviceStorageTests"
+"$OUTPUT_DIR/WQMDeviceStorageTests"
+
 clang \
   -fobjc-arc \
   -fblocks \
@@ -182,6 +186,12 @@ clang \
   -o "$OUTPUT_DIR/WQMTrashStoreTests"
 
 "$OUTPUT_DIR/WQMTrashStoreTests"
+
+# Moving into the bin: identity, link, change and running checks before a rename.
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMSafeTrashMover.m" \
+  "$ROOT/tests/WQMSafeTrashMoverTests.m" -o "$OUTPUT_DIR/WQMSafeTrashMoverTests"
+"$OUTPUT_DIR/WQMSafeTrashMoverTests"
 
 clang \
   -fobjc-arc \
