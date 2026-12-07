@@ -33,11 +33,19 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
     WQMBackupFileVersion *_previewVersion;
     NSURL *_exportFile;
     WQMBackupFileVersion *_exportVersion;
+    NSString *_initialQuery;
 }
 
 - (instancetype)init
 {
     return [super initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (instancetype)initWithQuery:(NSString *)query
+{
+    self = [self init];
+    if (self) _initialQuery = [query copy];
+    return self;
 }
 
 - (instancetype)initWithVersions:(NSArray<WQMBackupFileVersion *> *)versions
@@ -73,6 +81,7 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
     _search.searchResultsUpdater = self;
     _search.searchBar.placeholder = WQML(@"BACKUP_RECOVERY_SEARCH", @"搜索文件名、路径或 App");
     _search.searchBar.searchTextField.accessibilityIdentifier = @"backup.recovery.search";
+    _search.searchBar.text = _initialQuery;
     self.navigationItem.searchController = _search;
     self.navigationItem.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementStacked;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;

@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface WQMBackupsViewController : UITableViewController <UIDocumentPickerDelegate, UISearchBarDelegate>
+@interface WQMBackupsViewController : UITableViewController <UIDocumentPickerDelegate>
 @property (nonatomic, copy, nullable) UIViewController *(^migrationPreviewProvider)(WQMBackupRecord *backup);
 - (void)importBackupAtURL:(NSURL *)url;
 - (void)presentImportPicker;
