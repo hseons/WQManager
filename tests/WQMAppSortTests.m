@@ -46,6 +46,17 @@ int main(void)
         WQMAssert([WQMNames(bySize) isEqualToArray:(@[@"beta", @"Alpha", @"Gamma"])],
                   @"size order should be descending with unknown sizes last");
 
+        NSArray<WQMAppModel *> *byNameDescending = [WQMAppModel apps:apps sortedByOrder:WQMAppSortOrderNameDescending];
+        WQMAssert([WQMNames(byNameDescending) isEqualToArray:(@[@"Gamma", @"beta", @"Alpha"])],
+                  @"reverse name order should be Z to A");
+
+        NSArray<WQMAppModel *> *bySizeAscending = [WQMAppModel apps:apps sortedByOrder:WQMAppSortOrderSizeAscending];
+        WQMAssert([WQMNames(bySizeAscending) isEqualToArray:(@[@"Alpha", @"beta", @"Gamma"])],
+                  @"smallest first should still keep unknown sizes last");
+
+        WQMAssert(WQMAppSortOrderName == 1 && WQMAppSortOrderSizeDescending == 2,
+                  @"stored sort values from earlier versions must keep their meaning");
+
         NSArray<WQMAppModel *> *single = [WQMAppModel apps:@[small] sortedByOrder:WQMAppSortOrderSizeDescending];
         WQMAssert(single.count == 1 && single.firstObject == small, @"a single app should pass through");
 
@@ -57,6 +68,10 @@ int main(void)
                   @"equal sizes should fall back to the bundle identifier");
         WQMAssert([ties.firstObject.bundleIdentifier isEqualToString:@"com.example.alpha"],
                   @"tie breaker should be deterministic");
+        NSArray<WQMAppModel *> *reverseTies = [WQMAppModel apps:@[twinB, twinA]
+                                                   sortedByOrder:WQMAppSortOrderNameDescending];
+        WQMAssert([reverseTies.firstObject.bundleIdentifier isEqualToString:@"com.example.alpha"],
+                  @"tie breaker should not flip with the name direction");
     }
 
     if (gFailures) {

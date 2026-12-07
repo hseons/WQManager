@@ -21,13 +21,134 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     return @"app.action.unknown";
 }
 
+/// The soft grey of the home screen's cards, shared by the panel's rows and tiles.
+static UIColor *WQMActionsSoftColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+static UIColor *WQMActionsHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12] : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+static UIFont *WQMActionsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+/// A symbol on a white disc, as the home screen draws app icons.
+static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
+{
+    UIView *disc = [UIView new];
+    disc.backgroundColor = UIColor.systemBackgroundColor;
+    disc.layer.cornerRadius = side / 2;
+    disc.userInteractionEnabled = NO;
+    disc.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:side * 0.38 weight:UIImageSymbolWeightMedium]]];
+    image.tintColor = UIColor.labelColor;
+    image.translatesAutoresizingMaskIntoConstraints = NO;
+    [disc addSubview:image];
+    [NSLayoutConstraint activateConstraints:@[
+        [disc.widthAnchor constraintEqualToConstant:side],
+        [disc.heightAnchor constraintEqualToConstant:side],
+        [image.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
+        [image.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
+    ]];
+    return disc;
+}
+
+/// A tappable grey card holding one action: a row (title and explanation
+/// beside the disc) or a tile (title under the disc).
+@interface WQMActionCard : UIControl
+- (instancetype)initWithTitle:(NSString *)title subtitle:(nullable NSString *)subtitle
+                       symbol:(NSString *)symbol tile:(BOOL)tile;
+@end
+
+@implementation WQMActionCard
+
+- (instancetype)initWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol tile:(BOOL)tile
+{
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.backgroundColor = WQMActionsSoftColor();
+        self.layer.cornerRadius = tile ? 22 : 28;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        self.accessibilityLabel = title;
+        self.accessibilityHint = subtitle;
+
+        UIView *disc = WQMActionsDisc(symbol, tile ? 42 : 44);
+        UILabel *titleLabel = [UILabel new];
+        titleLabel.text = title;
+        titleLabel.textColor = UIColor.labelColor;
+        titleLabel.numberOfLines = 0;
+        titleLabel.font = tile ? WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
+                               : WQMActionsFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
+        titleLabel.textAlignment = tile ? NSTextAlignmentCenter : NSTextAlignmentNatural;
+
+        UIStackView *stack;
+        if (tile) {
+            stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, titleLabel]];
+            stack.axis = UILayoutConstraintAxisVertical;
+            stack.alignment = UIStackViewAlignmentCenter;
+            stack.spacing = 10;
+        } else {
+            UILabel *subtitleLabel = [UILabel new];
+            subtitleLabel.text = subtitle;
+            subtitleLabel.textColor = UIColor.secondaryLabelColor;
+            subtitleLabel.numberOfLines = 0;
+            subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+            subtitleLabel.adjustsFontForContentSizeCategory = YES;
+            UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+            texts.axis = UILayoutConstraintAxisVertical;
+            texts.spacing = 2;
+            UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"
+                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]]];
+            chevron.tintColor = UIColor.tertiaryLabelColor;
+            [chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, texts, chevron]];
+            stack.alignment = UIStackViewAlignmentCenter;
+            stack.spacing = 14;
+        }
+        stack.userInteractionEnabled = NO;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:stack];
+        CGFloat inset = tile ? 16 : 12;
+        [NSLayoutConstraint activateConstraints:@[
+            [stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:inset],
+            [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:tile ? 8 : 12],
+            [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:tile ? -8 : -18],
+            [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-inset],
+        ]];
+    }
+    return self;
+}
+
+- (void)setHighlighted:(BOOL)highlighted
+{
+    [super setHighlighted:highlighted];
+    [WQMTheme animatePress:self pressed:highlighted];
+}
+
+@end
+
 @implementation WQMAppActionsViewController {
     WQMAppModel *_app;
     UIScrollView *_scrollView;
-    UIStackView *_advancedStack;
-    UIButton *_moreToolsButton;
-    NSUInteger _advancedActionCount;
-    BOOL _moreToolsExpanded;
+    UIStackView *_stack;
+    BOOL _didEnter;
+    CFTimeInterval _enteredAt;
 }
 
 - (instancetype)initWithApp:(WQMAppModel *)app
@@ -42,7 +163,7 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = WQMTheme.canvasColor;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
     self.modalPresentationStyle = UIModalPresentationPageSheet;
     self.sheetPresentationController.detents = @[
         UISheetPresentationControllerDetent.mediumDetent,
@@ -52,242 +173,392 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     self.sheetPresentationController.preferredCornerRadius = WQMTheme.largeRadius;
     self.sheetPresentationController.prefersScrollingExpandsWhenScrolledToEdge = YES;
 
-    UIImageView *icon = [UIImageView new];
-    icon.image = [WQMAppIconService iconForBundleIdentifier:_app.bundleIdentifier
-                                                 displayName:_app.displayName];
-    icon.tintColor = WQMTheme.textPrimaryColor;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.layer.cornerRadius = 15;
-    icon.layer.cornerCurve = kCACornerCurveContinuous;
-    icon.clipsToBounds = YES;
-    [icon.widthAnchor constraintEqualToConstant:58].active = YES;
-    [icon.heightAnchor constraintEqualToConstant:58].active = YES;
-
-    UILabel *name = [UILabel new];
-    name.text = _app.displayName;
-    name.font = [WQMTheme titleFont];
-    name.textColor = WQMTheme.textPrimaryColor;
-
-    UILabel *detail = [UILabel new];
-    detail.text = [NSString stringWithFormat:@"%@\n%@", _app.formattedSize, _app.bundleIdentifier];
-    detail.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-    detail.textColor = WQMTheme.textSecondaryColor;
-    detail.numberOfLines = 2;
-
-    UIStackView *nameStack = [[UIStackView alloc] initWithArrangedSubviews:@[name, detail]];
-    nameStack.axis = UILayoutConstraintAxisVertical;
-    nameStack.spacing = 4;
-
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[icon, nameStack]];
-    header.axis = UILayoutConstraintAxisHorizontal;
-    header.alignment = UIStackViewAlignmentCenter;
-    header.spacing = 14;
-
-    UIButton *quick = [self actionButtonWithTitle:WQML(@"QUICK_BACKUP", @"快速备份")
-                                         subtitle:WQML(@"QUICK_BACKUP_SUB", @"Documents 和 Library")
-                                           symbol:@"arrow.up.doc.fill"
-                                          primary:YES
-                                           action:WQMAppActionQuickBackup];
-    UIButton *full = [self actionButtonWithTitle:WQML(@"FULL_BACKUP", @"完整备份")
-                                        subtitle:WQML(@"FULL_BACKUP_SUB", @"额外包含 tmp")
-                                          symbol:@"externaldrive.fill.badge.plus"
-                                         primary:NO
-                                          action:WQMAppActionFullBackup];
-    UIButton *restore = [self actionButtonWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台")
-                                           subtitle:WQML(@"WORKBENCH_ACTION_SUB", @"校验备份并预览恢复范围")
-                                             symbol:@"arrow.triangle.2.circlepath"
-                                            primary:NO
-                                             action:WQMAppActionRestore];
-    UIButton *space = [self actionButtonWithTitle:WQML(@"LENS_TITLE", @"空间透镜")
-                                         subtitle:WQML(@"LENS_SUB", @"查看容器里谁占空间")
-                                           symbol:@"circle.grid.2x2"
-                                          primary:NO
-                                           action:WQMAppActionInspectSpace];
-    UIButton *find = [self actionButtonWithTitle:WQML(@"FILE_FINDER", @"文件查找")
-                                        subtitle:WQML(@"FILE_FINDER_SUBTITLE", @"大文件、搜索与类型筛选")
-                                          symbol:@"doc.text.magnifyingglass" primary:NO action:WQMAppActionFindFiles];
-    UIButton *custom = [self actionButtonWithTitle:WQML(@"CUSTOM_BACKUP", @"自定义备份")
-                                          subtitle:WQML(@"CUSTOM_BACKUP_SUBTITLE", @"选择需要保留的目录")
-                                            symbol:@"folder.badge.gearshape" primary:NO action:WQMAppActionCustomBackup];
-    UIButton *export = [self actionButtonWithTitle:WQML(@"EXPORT_CENTER_TITLE", @"数据导出")
-                                          subtitle:WQML(@"EXPORT_CENTER_SUBTITLE", @"按类型选择并批量导出文件")
-                                            symbol:@"square.and.arrow.up.on.square" primary:NO action:WQMAppActionExportCenter];
-    UIButton *copy = [self actionButtonWithTitle:WQML(@"COPY_BUNDLE", @"复制 Bundle ID")
-                                        subtitle:_app.bundleIdentifier
-                                          symbol:@"doc.on.doc"
-                                         primary:NO
-                                          action:WQMAppActionCopyBundleID];
-
-    UIButton *refresh = [self actionButtonWithTitle:WQML(@"APP_REFRESH_ONE", @"刷新这个 App") subtitle:WQML(@"APP_REFRESH_ONE_SUB", @"重新核对身份与统计大小") symbol:@"arrow.clockwise" primary:NO action:WQMAppActionRefresh];
-    UIButton *diagnose = [self actionButtonWithTitle:WQML(@"ACCESS_TITLE", @"访问能力") subtitle:WQML(@"ACCESS_SETTINGS_SUB", @"检查受限原因与导出脱敏报告") symbol:@"stethoscope" primary:NO action:WQMAppActionDiagnose];
-    NSArray<UIButton *> *advancedButtons = @[custom, find, export, refresh, diagnose, copy];
-    _advancedActionCount = advancedButtons.count;
-
-    UILabel *advancedTitle = [UILabel new];
-    advancedTitle.text = WQML(@"APP_ACTIONS_MORE_TITLE", @"更多工具");
-    advancedTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    advancedTitle.textColor = WQMTheme.textSecondaryColor;
-    advancedTitle.accessibilityIdentifier = @"app.action.moreTitle";
-
-    UIStackView *advancedStack = [[UIStackView alloc] initWithArrangedSubviews:
-        [@[advancedTitle] arrayByAddingObjectsFromArray:advancedButtons]];
-    advancedStack.axis = UILayoutConstraintAxisVertical;
-    advancedStack.spacing = 10;
-    advancedStack.hidden = YES;
-    advancedStack.alpha = 0;
-    _advancedStack = advancedStack;
-
-    NSString *moreSubtitle = [NSString stringWithFormat:
-        WQML(@"APP_ACTIONS_MORE_SUBTITLE", @"自定义备份、文件查找、访问能力等 %lu 项"),
-        (unsigned long)_advancedActionCount];
-    UIButton *more = [self configuredButtonWithTitle:WQML(@"APP_ACTIONS_MORE_TITLE", @"更多工具")
-                                            subtitle:moreSubtitle
-                                              symbol:@"ellipsis.circle"
-                                             primary:NO];
-    more.accessibilityIdentifier = @"app.action.more";
-    more.accessibilityLabel = [NSString stringWithFormat:
-        WQML(@"APP_ACTIONS_MORE_A11Y", @"更多工具，共 %lu 项"), (unsigned long)_advancedActionCount];
-    [more addTarget:self action:@selector(toggleMoreTools:) forControlEvents:UIControlEventTouchUpInside];
-    _moreToolsButton = more;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-        header, quick, full, restore, space, more, advancedStack
-    ]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 10;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [stack setCustomSpacing:20 afterView:header];
-    UIScrollView *scroll = [UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    scroll.showsVerticalScrollIndicator = YES;
-    scroll.alwaysBounceVertical = YES;
-    _scrollView = scroll;
-    [self.view addSubview:scroll];
-    [scroll addSubview:stack];
+    _stack = [UIStackView new];
+    _stack.axis = UILayoutConstraintAxisVertical;
+    _stack.spacing = 10;
+    _stack.translatesAutoresizingMaskIntoConstraints = NO;
+    _scrollView = [UIScrollView new];
+    _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    _scrollView.alwaysBounceVertical = YES;
+    [self.view addSubview:_scrollView];
+    [_scrollView addSubview:_stack];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *content = _scrollView.contentLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-36],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-18],
+        [_scrollView.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [_scrollView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [_scrollView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [_scrollView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [_stack.topAnchor constraintEqualToAnchor:content.topAnchor constant:28],
+        [_stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20],
+        [_stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
+        [_stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-32],
+        [_stack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-40],
     ]];
-    UILayoutGuide *guide = scroll.contentLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:guide.topAnchor constant:18],
-        [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:18],
-        [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-18],
-        [quick.heightAnchor constraintGreaterThanOrEqualToConstant:60],
-        [full.heightAnchor constraintGreaterThanOrEqualToConstant:60],
-        [restore.heightAnchor constraintGreaterThanOrEqualToConstant:60],
-        [space.heightAnchor constraintGreaterThanOrEqualToConstant:60],
-        [more.heightAnchor constraintGreaterThanOrEqualToConstant:60],
-        [copy.heightAnchor constraintGreaterThanOrEqualToConstant:56],
-    ]];
-    for (UIButton *button in advancedButtons) {
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
-    }
-    [WQMTheme animateEntrance:stack delay:0.02];
+    [self buildContent];
+    // The tiles change from three to two columns at accessibility text sizes.
+    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
+                       withTarget:self
+                           action:@selector(buildContent)];
 }
 
-- (UIButton *)actionButtonWithTitle:(NSString *)title
-                           subtitle:(NSString *)subtitle
-                             symbol:(NSString *)symbol
-                            primary:(BOOL)primary
-                             action:(WQMAppAction)action
+- (void)viewIsAppearing:(BOOL)animated
 {
-    UIButton *button = [self configuredButtonWithTitle:title
-                                               subtitle:subtitle
-                                                 symbol:symbol
-                                                primary:primary];
+    [super viewIsAppearing:animated];
+    if (_didEnter) return;
+    _didEnter = YES;
+    _enteredAt = CACurrentMediaTime();
+    [self playEntrance];
+}
+
+/// As the panel comes up its blocks rise into place one after another, and the app's icon pops.
+/// Layer animations, not view ones: the panel is not on screen yet when this runs,
+/// and a view animation started that early ends at once.
+- (void)playEntrance
+{
+    if (WQMTheme.shouldReduceMotion) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
+    NSArray<UIView *> *blocks = _stack.arrangedSubviews;
+    [blocks enumerateObjectsUsingBlock:^(UIView *block, NSUInteger index, __unused BOOL *stop) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @0;
+        fade.toValue = @1;
+        CABasicAnimation *rise = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+        rise.fromValue = @20;
+        rise.toValue = @0;
+        CAAnimationGroup *enter = [CAAnimationGroup animation];
+        enter.animations = @[fade, rise];
+        enter.duration = 0.5;
+        // Late enough that the sheet has uncovered a block before it comes in.
+        enter.beginTime = now + 0.16 + index * 0.055;
+        enter.fillMode = kCAFillModeBackwards;
+        enter.timingFunction = ease;
+        [block.layer addAnimation:enter forKey:@"wqm.enter"];
+    }];
+    UIView *header = blocks.firstObject;
+    UIView *disc = [header isKindOfClass:UIStackView.class] ? ((UIStackView *)header).arrangedSubviews.firstObject : nil;
+    if (!disc) return;
+    CASpringAnimation *pop = [CASpringAnimation animationWithKeyPath:@"transform.scale"];
+    pop.fromValue = @0.6;
+    pop.toValue = @1;
+    pop.mass = 1;
+    pop.stiffness = 260;
+    pop.damping = 17;
+    pop.duration = pop.settlingDuration;
+    pop.beginTime = now + 0.18;
+    pop.fillMode = kCAFillModeBackwards;
+    [disc.layer addAnimation:pop forKey:@"wqm.pop"];
+}
+
+- (BOOL)usesAccessibilityTextSize
+{
+    return UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+}
+
+- (void)buildContent
+{
+    for (UIView *view in _stack.arrangedSubviews.copy) [view removeFromSuperview];
+    BOOL large = [self usesAccessibilityTextSize];
+
+    UIView *header = [self headerView];
+    UIView *chips = [self chipsView];
+    UIStackView *pills = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self pillWithTitle:WQML(@"QUICK_BACKUP", @"快速备份") subtitle:WQML(@"QUICK_BACKUP_SUB", @"Documents 和 Library")
+                     symbol:@"arrow.down.doc" primary:YES action:WQMAppActionQuickBackup],
+        [self pillWithTitle:WQML(@"FULL_BACKUP", @"完整备份") subtitle:WQML(@"FULL_BACKUP_SUB", @"额外包含 tmp")
+                     symbol:@"externaldrive.badge.plus" primary:NO action:WQMAppActionFullBackup],
+    ]];
+    pills.spacing = 12;
+    pills.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    pills.distribution = large ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
+
+    UIView *restore = [self cardWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") subtitle:WQML(@"WORKBENCH_ACTION_SUB", @"校验备份并预览恢复范围")
+                                   symbol:@"arrow.triangle.2.circlepath" tile:NO action:WQMAppActionRestore];
+    UIView *space = [self cardWithTitle:WQML(@"LENS_TITLE", @"空间透镜") subtitle:WQML(@"LENS_SUB", @"查看容器里谁占空间")
+                                 symbol:@"circle.grid.2x2" tile:NO action:WQMAppActionInspectSpace];
+
+    NSArray<UIView *> *tiles = @[
+        [self cardWithTitle:WQML(@"CUSTOM_BACKUP", @"自定义备份") subtitle:WQML(@"CUSTOM_BACKUP_SUBTITLE", @"选择需要保留的目录")
+                     symbol:@"folder.badge.gearshape" tile:YES action:WQMAppActionCustomBackup],
+        [self cardWithTitle:WQML(@"FILE_FINDER", @"文件查找") subtitle:WQML(@"FILE_FINDER_SUBTITLE", @"大文件、搜索与类型筛选")
+                     symbol:@"doc.text.magnifyingglass" tile:YES action:WQMAppActionFindFiles],
+        [self cardWithTitle:WQML(@"EXPORT_CENTER_TITLE", @"数据导出") subtitle:WQML(@"EXPORT_CENTER_SUBTITLE", @"按类型选择并批量导出文件")
+                     symbol:@"square.and.arrow.up.on.square" tile:YES action:WQMAppActionExportCenter],
+        [self cardWithTitle:WQML(@"COPY_BUNDLE", @"复制 Bundle ID") subtitle:_app.bundleIdentifier
+                     symbol:@"doc.on.doc" tile:YES action:WQMAppActionCopyBundleID],
+        [self cardWithTitle:WQML(@"APP_REFRESH_ONE", @"刷新这个 App") subtitle:WQML(@"APP_REFRESH_ONE_SUB", @"重新核对身份与统计大小")
+                     symbol:@"arrow.clockwise" tile:YES action:WQMAppActionRefresh],
+        [self cardWithTitle:WQML(@"ACCESS_TITLE", @"访问能力") subtitle:WQML(@"ACCESS_SETTINGS_SUB", @"检查受限原因与导出脱敏报告")
+                     symbol:@"stethoscope" tile:YES action:WQMAppActionDiagnose],
+    ];
+    UIView *grid = [self gridWithViews:tiles columns:large ? 2 : 3];
+
+    for (UIView *view in @[header, chips, pills,
+                           [self sectionLabel:WQML(@"APP_ACTIONS_RESTORE_SECTION", @"恢复与查看")], restore, space,
+                           [self sectionLabel:WQML(@"APP_ACTIONS_MORE_SECTION", @"更多")], grid]) {
+        [_stack addArrangedSubview:view];
+    }
+    [_stack setCustomSpacing:18 afterView:header];
+    [_stack setCustomSpacing:22 afterView:chips];
+    // Rebuilt while the panel is still coming up: the new blocks make the entrance too.
+    if (_didEnter && CACurrentMediaTime() - _enteredAt < 0.3) [self playEntrance];
+}
+
+#pragma mark Pieces
+
+- (UIView *)headerView
+{
+    UIView *disc = [UIView new];
+    disc.backgroundColor = WQMActionsSoftColor();
+    disc.layer.cornerRadius = 32;
+    disc.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:
+        [WQMAppIconService iconForBundleIdentifier:_app.bundleIdentifier displayName:_app.displayName]];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.layer.cornerRadius = 11;
+    icon.layer.cornerCurve = kCACornerCurveContinuous;
+    icon.clipsToBounds = YES;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    [disc addSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[
+        [disc.widthAnchor constraintEqualToConstant:64],
+        [disc.heightAnchor constraintEqualToConstant:64],
+        [icon.widthAnchor constraintEqualToConstant:44],
+        [icon.heightAnchor constraintEqualToConstant:44],
+        [icon.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
+        [icon.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
+    ]];
+
+    UILabel *name = [UILabel new];
+    name.text = _app.displayName ?: _app.bundleIdentifier;
+    name.font = WQMActionsFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
+    name.textColor = UIColor.labelColor;
+    name.numberOfLines = 0;
+    name.accessibilityTraits = UIAccessibilityTraitHeader;
+
+    UILabel *bundle = [UILabel new];
+    bundle.text = _app.bundleIdentifier.length ? _app.bundleIdentifier : WQML(@"NO_BUNDLE_ID", @"无 Bundle ID");
+    bundle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
+        scaledFontForFont:[UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightRegular] maximumPointSize:22];
+    bundle.textColor = UIColor.secondaryLabelColor;
+    // One line with "复制" beside it; long identifiers lose their middle.
+    // At accessibility sizes it wraps instead, with "复制" on the next line.
+    BOOL wraps = [self usesAccessibilityTextSize];
+    bundle.numberOfLines = wraps ? 0 : 1;
+    bundle.lineBreakMode = wraps ? NSLineBreakByCharWrapping : NSLineBreakByTruncatingMiddle;
+    [bundle setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh - 1
+                                            forAxis:UILayoutConstraintAxisHorizontal];
+    NSMutableArray<UIView *> *bundleRow = [@[bundle] mutableCopy];
+    if (_app.bundleIdentifier.length) {
+        UIButtonConfiguration *copy = [UIButtonConfiguration plainButtonConfiguration];
+        copy.title = WQML(@"APP_ACTIONS_COPY_SHORT", @"复制");
+        copy.baseForegroundColor = UIColor.labelColor;
+        copy.background.backgroundColor = WQMActionsSoftColor();
+        copy.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        copy.contentInsets = NSDirectionalEdgeInsetsMake(3, 9, 3, 9);
+        copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+            NSMutableDictionary *attributes = [incoming mutableCopy];
+            attributes[NSFontAttributeName] = WQMActionsFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
+            return attributes;
+        };
+        UIButton *copyButton = [UIButton buttonWithConfiguration:copy primaryAction:nil];
+        copyButton.tag = WQMAppActionCopyBundleID;
+        copyButton.accessibilityIdentifier = @"app.action.copyBundleID.inline";
+        copyButton.accessibilityLabel = WQML(@"COPY_BUNDLE", @"复制 Bundle ID");
+        [copyButton addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [copyButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [copyButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [bundleRow addObject:copyButton];
+    }
+    // "复制" right after the identifier, not pushed to the far edge.
+    [bundle setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    if (![self usesAccessibilityTextSize]) [bundleRow addObject:[UIView new]];
+    UIStackView *bundleStack = [[UIStackView alloc] initWithArrangedSubviews:bundleRow];
+    bundleStack.spacing = 8;
+    bundleStack.alignment = UIStackViewAlignmentCenter;
+    if ([self usesAccessibilityTextSize]) {
+        bundleStack.axis = UILayoutConstraintAxisVertical;
+        bundleStack.alignment = UIStackViewAlignmentLeading;
+    }
+    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[name, bundleStack]];
+    texts.axis = UILayoutConstraintAxisVertical;
+    texts.spacing = 4;
+
+    UIButtonConfiguration *close = [UIButtonConfiguration plainButtonConfiguration];
+    close.image = [UIImage systemImageNamed:@"xmark"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
+    close.baseForegroundColor = UIColor.secondaryLabelColor;
+    close.background.backgroundColor = WQMActionsSoftColor();
+    close.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    UIButton *closeButton = [UIButton buttonWithConfiguration:close primaryAction:nil];
+    closeButton.accessibilityIdentifier = @"app.action.close";
+    closeButton.accessibilityLabel = WQML(@"CLOSE", @"关闭");
+    [closeButton addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [closeButton.widthAnchor constraintEqualToConstant:44],
+        [closeButton.heightAnchor constraintEqualToConstant:44],
+    ]];
+
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[disc, texts, closeButton]];
+    header.spacing = 14;
+    header.alignment = UIStackViewAlignmentTop;
+    [texts setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+    return header;
+}
+
+/// Size, growth, source and access as small capsules under the header.
+- (UIView *)chipsView
+{
+    NSMutableArray<UIView *> *chips = [NSMutableArray new];
+    [chips addObject:[self chipWithText:_app.formattedSize color:UIColor.labelColor]];
+    if (self.growth > 0) {
+        [chips addObject:[self chipWithText:[@"↑ +" stringByAppendingString:WQMFormatBytes((unsigned long long)self.growth)]
+                                      color:UIColor.systemRedColor]];
+    }
+    [chips addObject:[self chipWithText:self.systemApp ? WQML(@"APP_SOURCE_SYSTEM", @"系统")
+                                                       : WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方")
+                                  color:UIColor.labelColor]];
+    if (!_app.accessAvailable) {
+        [chips addObject:[self chipWithText:[@"! " stringByAppendingString:WQML(@"APP_LEGEND_LIMITED", @"访问受限")]
+                                      color:UIColor.systemOrangeColor]];
+    }
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:chips];
+    row.spacing = 8;
+    if ([self usesAccessibilityTextSize]) {
+        row.axis = UILayoutConstraintAxisVertical;
+        row.alignment = UIStackViewAlignmentLeading;
+        return row;
+    }
+    // Keep the capsules at their own width, flush left.
+    [row addArrangedSubview:[UIView new]];
+    row.accessibilityIdentifier = @"app.action.chips";
+    return row;
+}
+
+- (UIView *)chipWithText:(NSString *)text color:(UIColor *)color
+{
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.textColor = color;
+    label.font = WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *chip = [UIView new];
+    chip.backgroundColor = WQMActionsSoftColor();
+    chip.layer.cornerRadius = 14;
+    chip.layer.cornerCurve = kCACornerCurveContinuous;
+    [chip addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.topAnchor constraintEqualToAnchor:chip.topAnchor constant:7],
+        [label.bottomAnchor constraintEqualToAnchor:chip.bottomAnchor constant:-7],
+        [label.leadingAnchor constraintEqualToAnchor:chip.leadingAnchor constant:12],
+        [label.trailingAnchor constraintEqualToAnchor:chip.trailingAnchor constant:-12],
+    ]];
+    [chip setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [label setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    return chip;
+}
+
+- (UIButton *)pillWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol
+                    primary:(BOOL)primary action:(WQMAppAction)action
+{
+    // The primary pill is Liquid Glass; the other is plain with our own colours
+    // (the filled style recolours its text inside a sheet).
+    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
+                                          : [UIButtonConfiguration plainButtonConfiguration];
+    pill.title = title;
+    pill.subtitle = subtitle;
+    pill.image = [UIImage systemImageNamed:symbol];
+    pill.imagePadding = 8;
+    pill.titlePadding = 1;
+    pill.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+    pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    pill.contentInsets = NSDirectionalEdgeInsetsMake(14, 14, 14, 14);
+    pill.baseForegroundColor = UIColor.labelColor;
+    if (!primary) {
+        pill.background.backgroundColor = UIColor.systemBackgroundColor;
+        pill.background.strokeColor = WQMActionsHairlineColor();
+        pill.background.strokeWidth = 1;
+    }
+    pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMActionsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        return attributes;
+    };
+    pill.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMActionsFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
+        return attributes;
+    };
+    UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
     button.tag = action;
     button.accessibilityIdentifier = WQMAppActionAccessibilityIdentifier(action);
     [button addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:62].active = YES;
     return button;
 }
 
-- (UIButton *)configuredButtonWithTitle:(NSString *)title
-                               subtitle:(NSString *)subtitle
-                                 symbol:(NSString *)symbol
-                                primary:(BOOL)primary
+- (UIView *)cardWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol
+                     tile:(BOOL)tile action:(WQMAppAction)action
 {
-    UIButtonConfiguration *configuration = primary
-        ? [UIButtonConfiguration filledButtonConfiguration]
-        : [UIButtonConfiguration grayButtonConfiguration];
-    configuration.title = title;
-    configuration.subtitle = subtitle;
-    configuration.image = [UIImage systemImageNamed:symbol];
-    configuration.imagePlacement = NSDirectionalRectEdgeLeading;
-    configuration.imagePadding = 12;
-    configuration.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleLarge;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(10, 14, 10, 14);
-    configuration.baseBackgroundColor = primary ? WQMTheme.inverseSurfaceColor : WQMTheme.surfaceColor;
-    configuration.baseForegroundColor = primary ? WQMTheme.inverseTextColor : WQMTheme.textPrimaryColor;
-    configuration.titleTextAttributesTransformer =
-        ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
-        NSMutableDictionary *updated = [attributes mutableCopy];
-        updated[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-        return updated;
-    };
-    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-    return button;
+    WQMActionCard *card = [[WQMActionCard alloc] initWithTitle:title subtitle:subtitle symbol:symbol tile:tile];
+    card.tag = action;
+    card.accessibilityIdentifier = WQMAppActionAccessibilityIdentifier(action);
+    [card addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
+    return card;
 }
 
-- (void)toggleMoreTools:(UIButton *)sender
+- (UIView *)gridWithViews:(NSArray<UIView *> *)views columns:(NSUInteger)columns
 {
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
-    _moreToolsExpanded = !_moreToolsExpanded;
-    UISheetPresentationController *sheet = self.sheetPresentationController;
-
-    if (_moreToolsExpanded) {
-        UIButtonConfiguration *configuration = _moreToolsButton.configuration;
-        configuration.title = WQML(@"APP_ACTIONS_LESS_TITLE", @"收起工具");
-        configuration.subtitle = WQML(@"APP_ACTIONS_LESS_SUBTITLE", @"返回常用操作");
-        configuration.image = [UIImage systemImageNamed:@"chevron.up.circle"];
-        _moreToolsButton.configuration = configuration;
-        _moreToolsButton.accessibilityLabel = WQML(@"APP_ACTIONS_LESS_A11Y", @"收起更多工具");
-
-        _advancedStack.hidden = NO;
-        _advancedStack.alpha = 0;
-        [sheet animateChanges:^{
-            sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierLarge;
-        }];
-        [UIView animateWithDuration:0.28 delay:0.08 options:UIViewAnimationOptionCurveEaseOut animations:^{
-            self->_advancedStack.alpha = 1;
-        } completion:^(__unused BOOL finished) {
-            UIView *first = self->_advancedStack.arrangedSubviews.firstObject;
-            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, first);
-            CGRect target = [self->_scrollView convertRect:first.bounds fromView:first];
-            [self->_scrollView scrollRectToVisible:target animated:YES];
-        }];
-        return;
+    UIStackView *grid = [UIStackView new];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 10;
+    for (NSUInteger start = 0; start < views.count; start += columns) {
+        NSMutableArray<UIView *> *row = [[views subarrayWithRange:NSMakeRange(start, MIN(columns, views.count - start))] mutableCopy];
+        // Keep a short last row in the same columns.
+        while (row.count < columns) [row addObject:[UIView new]];
+        UIStackView *line = [[UIStackView alloc] initWithArrangedSubviews:row];
+        line.spacing = 10;
+        line.distribution = UIStackViewDistributionFillEqually;
+        line.alignment = UIStackViewAlignmentFill;
+        [grid addArrangedSubview:line];
     }
-
-    UIButtonConfiguration *configuration = _moreToolsButton.configuration;
-    configuration.title = WQML(@"APP_ACTIONS_MORE_TITLE", @"更多工具");
-    configuration.subtitle = [NSString stringWithFormat:
-        WQML(@"APP_ACTIONS_MORE_SUBTITLE", @"自定义备份、文件查找、访问能力等 %lu 项"),
-        (unsigned long)_advancedActionCount];
-    configuration.image = [UIImage systemImageNamed:@"ellipsis.circle"];
-    _moreToolsButton.configuration = configuration;
-    _moreToolsButton.accessibilityLabel = [NSString stringWithFormat:
-        WQML(@"APP_ACTIONS_MORE_A11Y", @"更多工具，共 %lu 项"), (unsigned long)_advancedActionCount];
-    [UIView animateWithDuration:0.18 animations:^{
-        self->_advancedStack.alpha = 0;
-    } completion:^(__unused BOOL finished) {
-        self->_advancedStack.hidden = YES;
-        [sheet animateChanges:^{
-            sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
-        }];
-        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self->_moreToolsButton);
-    }];
+    return grid;
 }
 
-- (void)actionTapped:(UIButton *)sender
+- (UIView *)sectionLabel:(NSString *)text
+{
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = UIColor.secondaryLabelColor;
+    label.accessibilityTraits = UIAccessibilityTraitHeader;
+    // Room above the section, then the label sits close to its cards.
+    UIView *holder = [UIView new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [holder addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.topAnchor constraintEqualToAnchor:holder.topAnchor constant:24],
+        [label.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
+        [label.leadingAnchor constraintEqualToAnchor:holder.leadingAnchor constant:4],
+        [label.trailingAnchor constraintEqualToAnchor:holder.trailingAnchor],
+    ]];
+    return holder;
+}
+
+#pragma mark Actions
+
+- (void)closeTapped
+{
+    dispatch_block_t closed = self.closeHandler;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (closed) closed();
+    }];
+    if (self.willDismissHandler) self.willDismissHandler(self.transitionCoordinator);
+}
+
+- (void)actionTapped:(UIControl *)sender
 {
     WQMAppAction action = (WQMAppAction)sender.tag;
     UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
@@ -296,7 +567,7 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     [self dismissViewControllerAnimated:YES completion:^{
         if (handler) handler(action);
     }];
+    if (self.willDismissHandler) self.willDismissHandler(self.transitionCoordinator);
 }
 
 @end
-

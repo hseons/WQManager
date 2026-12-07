@@ -7,6 +7,7 @@
 #import "WQMFileAuditViewController.h"
 #import "WQMGlobalFileSearchViewController.h"
 #import "WQMContainersViewController.h"
+#import "WQMToolsViewController.h"
 #import "WQMAppsViewController.h"
 #import "WQMAppModel.h"
 #import "WQMAppScanner.h"
@@ -28,6 +29,8 @@
 #import "WQMSafetyPolicy.h"
 #import "WQMTheme.h"
 #import "WQAccess.h"
+#import "WQMDeviceStorage.h"
+#import "WQMSegmentBarView.h"
 
 static dispatch_queue_t WQMIndexSaveQueue(void)
 {
@@ -108,7 +111,7 @@ static WQMAppSortOrder WQMAppStoredSortOrder(void)
     id value = [NSUserDefaults.standardUserDefaults objectForKey:kWQMAppSortOrderKey];
     if (![value isKindOfClass:NSNumber.class]) return WQMAppSortOrderDefault;
     NSInteger raw = [value integerValue];
-    if (raw < WQMAppSortOrderDefault || raw > WQMAppSortOrderSizeDescending) return WQMAppSortOrderDefault;
+    if (raw < WQMAppSortOrderDefault || raw > WQMAppSortOrderSizeAscending) return WQMAppSortOrderDefault;
     return (WQMAppSortOrder)raw;
 }
 
@@ -130,244 +133,1029 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     return WQMAppSizeFilterSmall;
 }
 
+static const CGFloat kWQMFilterTouchHeight = 44;
+
+static UIColor *WQMFilterTint(void)
+{
+    return UIColor.systemBlueColor;
+}
+
+/// Sort orders come in pairs: choosing the chosen one again flips its direction.
+static NSString *WQMAppSortDirectionText(WQMAppSortOrder order)
+{
+    switch (order) {
+        case WQMAppSortOrderName: return WQML(@"APP_SORT_NAME_ASC", @"A → Z");
+        case WQMAppSortOrderNameDescending: return WQML(@"APP_SORT_NAME_DESC", @"Z → A");
+        case WQMAppSortOrderSizeDescending: return WQML(@"APP_SORT_SIZE_DESC", @"大 → 小");
+        case WQMAppSortOrderSizeAscending: return WQML(@"APP_SORT_SIZE_ASC", @"小 → 大");
+        case WQMAppSortOrderDefault:
+        default: return nil;
+    }
+}
+
+/// "占用大小 · 大 → 小", or just "扫描顺序".
+static NSString *WQMAppSortSummary(WQMAppSortOrder order)
+{
+    NSString *kind = (order == WQMAppSortOrderName || order == WQMAppSortOrderNameDescending)
+        ? WQML(@"APP_SORT_NAME", @"名称")
+        : (order == WQMAppSortOrderSizeDescending || order == WQMAppSortOrderSizeAscending)
+        ? WQML(@"APP_SORT_SIZE", @"占用大小")
+        : WQML(@"APP_SORT_DEFAULT", @"扫描顺序");
+    NSString *direction = WQMAppSortDirectionText(order);
+    return direction ? [NSString stringWithFormat:@"%@ · %@", kind, direction] : kind;
+}
+
+/// A black capsule above the list for one active filter; tapping it clears
+/// that filter. Drawn about 34 pt tall, it answers touches over 44 pt.
+@interface WQMAppsFilterToken : UIButton
++ (instancetype)tokenWithTitle:(NSString *)title showsCross:(BOOL)showsCross;
+@end
+
+@implementation WQMAppsFilterToken
+
++ (instancetype)tokenWithTitle:(NSString *)title showsCross:(BOOL)showsCross
+{
+    UIButtonConfiguration *config = showsCross ? [UIButtonConfiguration filledButtonConfiguration]
+                                               : [UIButtonConfiguration plainButtonConfiguration];
+    config.title = title;
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    config.baseForegroundColor = showsCross ? UIColor.systemBackgroundColor : UIColor.labelColor;
+    config.baseBackgroundColor = UIColor.labelColor;
+    config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+            scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]];
+        return attributes;
+    };
+    config.contentInsets = NSDirectionalEdgeInsetsMake(7, 12, 7, showsCross ? 8 : 6);
+    if (showsCross) {
+        config.image = [UIImage systemImageNamed:@"xmark.circle.fill"];
+        config.imagePlacement = NSDirectionalRectEdgeTrailing;
+        config.imagePadding = 6;
+        // Sized from the text size now rather than by text style: tokens are
+        // rebuilt on every change, so a text size change gets fresh ones.
+        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:
+            [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledValueForValue:15]];
+    }
+    // One line at its natural width; the row scrolls when it runs out of room.
+    config.titleLineBreakMode = NSLineBreakByClipping;
+    WQMAppsFilterToken *token = [self buttonWithConfiguration:config primaryAction:nil];
+    token.titleLabel.numberOfLines = 1;
+    [token setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    return token;
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
+{
+    CGFloat slop = MAX(0, (kWQMFilterTouchHeight - self.bounds.size.height) / 2);
+    return CGRectContainsPoint(CGRectInset(self.bounds, 0, -slop), point);
+}
+
+@end
+
+/// Hairline around cards.
+static UIColor *WQMAppsHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+/// The soft grey of the list rows and of the small parts inside the storage card.
+static UIColor *WQMAppsSoftColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+static UIFont *WQMAppsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+/// Colours of the bar segments: the three largest apps, the other apps, and
+/// everything else in use.
+static NSArray<UIColor *> *WQMAppsSegmentColors(void)
+{
+    return @[
+        [UIColor colorWithRed:1.00 green:0.35 blue:0.12 alpha:1],
+        [UIColor colorWithRed:0.69 green:0.29 blue:1.00 alpha:1],
+        [UIColor colorWithRed:0.24 green:0.55 blue:1.00 alpha:1],
+        [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+                ? [UIColor colorWithWhite:0.78 alpha:1] : [UIColor colorWithWhite:0.17 alpha:1];
+        }],
+        UIColor.systemGray3Color,
+    ];
+}
+
+/// "39.44 GB" as a bold number and a grey unit.
+static NSAttributedString *WQMAppsSizeText(NSString *formatted, UIFont *numberFont, UIFont *unitFont)
+{
+    NSRange space = [formatted rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
+    NSMutableAttributedString *text = [NSMutableAttributedString new];
+    NSString *number = space.location == NSNotFound ? formatted : [formatted substringToIndex:space.location];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:number attributes:@{
+        NSFontAttributeName: numberFont, NSForegroundColorAttributeName: UIColor.labelColor,
+        NSKernAttributeName: @(-0.6)}]];
+    if (space.location != NSNotFound) {
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:[formatted substringFromIndex:NSMaxRange(space)]]
+            attributes:@{NSFontAttributeName: unitFont, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+    }
+    return text;
+}
+
+/// What a row is known by, across reloads.
+static NSString *WQMAppsRowKey(WQMAppModel *app)
+{
+    return app.bundleIdentifier.length ? app.bundleIdentifier : (app.containerPath ?: @"");
+}
+
+/// "440.29 / 994.66 GB": the unit once when both share it.
+static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long total)
+{
+    NSString *usedText = WQMFormatBytes(used), *totalText = WQMFormatBytes(total);
+    NSRange usedSpace = [usedText rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
+    NSRange totalSpace = [totalText rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
+    if (usedSpace.location != NSNotFound && totalSpace.location != NSNotFound &&
+        [[usedText substringFromIndex:usedSpace.location] isEqualToString:[totalText substringFromIndex:totalSpace.location]]) {
+        usedText = [usedText substringToIndex:usedSpace.location];
+    }
+    return [NSString stringWithFormat:@"%@ / %@", usedText, totalText];
+}
+
+/// A tappable card in the Tools row.
+@interface WQMAppsTile : UIControl
+/// The figure or headline, e.g. "+104.86 MB" or "185 份备份".
+@property (nonatomic, strong, readonly) UILabel *titleLabel;
+/// What it is, e.g. "空间变化 · 微信最多".
+@property (nonatomic, strong, readonly) UILabel *detailLabel;
+- (instancetype)initWithSymbol:(NSString *)symbol tinted:(BOOL)tinted;
+- (void)updateFonts;
+@end
+
+/// A tappable chip in the Tools row: an icon on a disc, a headline and a line
+/// under it. The backup chip carries a light gradient instead of the plain surface.
+@implementation WQMAppsTile {
+    BOOL _tinted;
+    UIImageView *_disc;
+    CAGradientLayer *_peach;
+    CAGradientLayer *_lavender;
+}
+
+- (instancetype)initWithSymbol:(NSString *)symbol tinted:(BOOL)tinted
+{
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        _tinted = tinted;
+        self.layer.cornerRadius = 20;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.borderWidth = 1;
+        self.clipsToBounds = YES;
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+
+        if (tinted) {
+            _peach = [CAGradientLayer layer];
+            _peach.type = kCAGradientLayerRadial;
+            _peach.startPoint = CGPointMake(0.0, 1.0);
+            _peach.endPoint = CGPointMake(0.9, 0.0);
+            _lavender = [CAGradientLayer layer];
+            _lavender.type = kCAGradientLayerRadial;
+            _lavender.startPoint = CGPointMake(1.0, 0.0);
+            _lavender.endPoint = CGPointMake(0.2, 1.0);
+            [self.layer insertSublayer:_peach atIndex:0];
+            [self.layer insertSublayer:_lavender atIndex:1];
+        }
+
+        _disc = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold]]];
+        _disc.tintColor = UIColor.labelColor;
+        _disc.contentMode = UIViewContentModeCenter;
+        _disc.layer.cornerRadius = 18;
+        _disc.translatesAutoresizingMaskIntoConstraints = NO;
+        [NSLayoutConstraint activateConstraints:@[[_disc.widthAnchor constraintEqualToConstant:36],
+                                                  [_disc.heightAnchor constraintEqualToConstant:36]]];
+        [_disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_disc setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        _titleLabel = [UILabel new];
+        _titleLabel.textColor = UIColor.labelColor;
+        _titleLabel.adjustsFontSizeToFitWidth = YES;
+        _titleLabel.minimumScaleFactor = 0.7;
+        _detailLabel = [UILabel new];
+        _detailLabel.textColor = UIColor.secondaryLabelColor;
+        _detailLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 1;
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, texts]];
+        row.spacing = 10;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.userInteractionEnabled = NO;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[
+            [row.topAnchor constraintEqualToAnchor:self.topAnchor constant:10],
+            [row.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:10],
+            [row.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+            [row.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-10],
+            [self.heightAnchor constraintGreaterThanOrEqualToConstant:56],
+        ]];
+        [self updateFonts];
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(WQMAppsTile *tile, __unused UITraitCollection *previous) { [tile updateColors]; }];
+        [self updateColors];
+    }
+    return self;
+}
+
+- (void)updateFonts
+{
+    _titleLabel.font = WQMMotionTabularFont(WQMAppsFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24));
+    _detailLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+}
+
+- (void)updateColors
+{
+    UITraitCollection *traits = self.traitCollection;
+    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    self.layer.borderColor = [WQMAppsHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
+    if (!_tinted) {
+        self.backgroundColor = UIColor.systemBackgroundColor;
+        _disc.backgroundColor = WQMAppsSoftColor();
+        return;
+    }
+    _disc.backgroundColor = UIColor.systemBackgroundColor;
+    self.backgroundColor = dark ? [UIColor colorWithRed:0.11 green:0.106 blue:0.125 alpha:1]
+                                : [UIColor colorWithRed:0.969 green:0.961 blue:0.98 alpha:1];
+    UIColor *peach = dark ? [UIColor colorWithRed:0.23 green:0.165 blue:0.14 alpha:1]
+                          : [UIColor colorWithRed:1.0 green:0.88 blue:0.81 alpha:1];
+    UIColor *lavender = dark ? [UIColor colorWithRed:0.17 green:0.145 blue:0.25 alpha:1]
+                             : [UIColor colorWithRed:0.914 green:0.867 blue:1.0 alpha:1];
+    _peach.colors = @[(id)peach.CGColor, (id)[peach colorWithAlphaComponent:0].CGColor];
+    _lavender.colors = @[(id)lavender.CGColor, (id)[lavender colorWithAlphaComponent:0].CGColor];
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    _peach.frame = self.bounds;
+    _lavender.frame = self.bounds;
+}
+
+- (void)setHighlighted:(BOOL)highlighted
+{
+    [super setHighlighted:highlighted];
+    [WQMTheme animatePress:self pressed:highlighted];
+}
+
+@end
+
+/// Everything above the list: the App data card, the Tools row and the list's
+/// own header (title, sort, legend, active filters).
 @interface WQMAppsSummaryView : UIView
 
-@property (nonatomic, strong) UILabel *totalLabel;
-@property (nonatomic, strong) UILabel *countLabel;
-@property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UISearchBar *searchBar;
-@property (nonatomic, strong) UIButton *growthButton;
+@property (nonatomic, strong, readonly) UIButton *rescanButton;
+@property (nonatomic, strong, readonly) UIButton *batchButton;
+/// The small round button after the two chips: opens the page of every tool.
+@property (nonatomic, strong, readonly) UIButton *allToolsButton;
+/// The Storage changes chip.
+@property (nonatomic, strong, readonly) WQMAppsTile *changesTile;
+@property (nonatomic, strong, readonly) WQMAppsTile *backupTile;
+/// "⇅ 占用大小": opens the sort menu.
+@property (nonatomic, strong, readonly) UIButton *sortButton;
 
-- (void)setGrowthApp:(nullable WQMAppModel *)app change:(long long)change comparable:(BOOL)comparable;
-- (void)setApps:(NSArray<WQMAppModel *> *)apps
-         status:(NSString *)status
-       scanning:(BOOL)scanning
-          stale:(BOOL)stale;
+- (void)setStorage:(WQMStorageSplit)split
+         fractions:(NSArray<NSNumber *> *)fractions
+            status:(nullable NSString *)status
+          scanning:(BOOL)scanning
+             stale:(BOOL)stale;
+/// All measured app data and how many apps it covers, for the top card.
+- (void)setAppData:(unsigned long long)total appCount:(NSUInteger)count;
+/// The Storage changes card. `delta` is the change of all measured app data
+/// since the last comparable scan, nil when there is nothing to compare with;
+/// `samples` are the recent totals, oldest first; `grownApp` is the app that
+/// grew most, if any did.
+- (void)setChange:(nullable NSNumber *)delta
+          samples:(NSArray<NSNumber *> *)samples
+         grownApp:(nullable NSString *)grownApp;
+/// The latest backup, or nil when there is none.
+- (void)setLatestBackup:(nullable WQMBackupRecord *)backup count:(NSUInteger)count;
+- (void)setListTitle:(NSString *)title sortSummary:(nullable NSString *)sortSummary;
+- (void)setLegendShowsGrowth:(BOOL)growth limited:(BOOL)limited;
+- (void)setFilterTokens:(NSArray<UIButton *> *)tokens;
+/// Stacks the Tools chips and the list header at accessibility text sizes.
+- (void)updateForContentSize;
+/// While a scan runs the rescan arrow turns and a glint crosses the storage
+/// bar. Off, the button shows the system spinner instead.
+@property (nonatomic, assign) BOOL continuousScanMotion;
+/// The first appearance: the cards rise in one after another, the figures
+/// count up and the bars grow. Does nothing the second time.
+- (void)playEntrance;
 
 @end
 
 @implementation WQMAppsSummaryView {
-    WQMSoftSurfaceView *_card;
-    UIStackView *_growthRow;
-    BOOL _playedEntrance;
+    UIStackView *_outer;
+    UIView *_card;
+    UILabel *_captionLabel;
+    UILabel *_usedLabel;
+    WQMSegmentBarView *_storageBar;
+    UILabel *_statusLabel;
+    NSString *_deviceText;
+    UIStackView *_figureRow;
+    UIStackView *_tiles;
+    UIStackView *_listRow;
+    UILabel *_listTitleLabel;
+    UILabel *_legendLabel;
+    UIScrollView *_tokenBar;
+    UIStackView *_tokens;
+    WQMStorageSplit _split;
+    BOOL _entered;
+    WQMMotionCounter *_usedCounter;
+    double _usedShown;
+    double _usedTarget;
+    unsigned long long _appDataTotal;
+    NSUInteger _appCount;
+    CFTimeInterval _statusSwappedAt;
+    BOOL _scanMotion;
+    CAGradientLayer *_glint;
+    NSUInteger _glintGeneration;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
     self = [super initWithFrame:frame];
     if (self) {
-        _searchBar = [[UISearchBar alloc] init];
-        _searchBar.searchBarStyle = UISearchBarStyleMinimal;
-        _searchBar.placeholder = WQML(@"SEARCH_APPS", @"搜索 App");
-        _searchBar.translatesAutoresizingMaskIntoConstraints = NO;
-        _searchBar.searchTextField.backgroundColor = WQMTheme.surfaceColor;
-        _searchBar.searchTextField.layer.cornerRadius = 17;
-        _searchBar.searchTextField.layer.cornerCurve = kCACornerCurveContinuous;
-        _searchBar.searchTextField.clipsToBounds = YES;
+        _continuousScanMotion = YES;
+        _usedCounter = [WQMMotionCounter new];
+        _usedTarget = -1;
+        [self buildStorageCard];
+        [self buildTools];
+        [self buildListHeader];
 
-        _card = [[WQMSoftSurfaceView alloc] initWithElevated:YES];
-        _card.translatesAutoresizingMaskIntoConstraints = NO;
-
-        UILabel *caption = [UILabel new];
-        caption.text = WQML(@"APP_TOTAL_COUNT", @"应用数量");
-        caption.font = [WQMTheme sectionTitleFont];
-        caption.textColor = WQMTheme.textSecondaryColor;
-
-        _totalLabel = [UILabel new];
-        _totalLabel.text = @"—";
-        _totalLabel.font = [WQMTheme displayNumberFont];
-        _totalLabel.textColor = WQMTheme.textPrimaryColor;
-        _totalLabel.adjustsFontForContentSizeCategory = YES;
-
-        _countLabel = [UILabel new];
-        _countLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        _countLabel.textColor = WQMTheme.textSecondaryColor;
-        _countLabel.textAlignment = NSTextAlignmentRight;
-
-        _statusLabel = [UILabel new];
-        _statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        _statusLabel.textColor = WQMTheme.textSecondaryColor;
-        _statusLabel.numberOfLines = 2;
-
-        UIView *rule = [UIView new];
-        rule.backgroundColor = WQMTheme.separatorColor;
-        rule.translatesAutoresizingMaskIntoConstraints = NO;
-
-        UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[caption, _countLabel]];
-        top.axis = UILayoutConstraintAxisHorizontal;
-        top.alignment = UIStackViewAlignmentCenter;
-        top.spacing = 12;
-
-        UIView *growthRule = [UIView new];
-        growthRule.backgroundColor = WQMTheme.separatorColor;
-
-        UIButtonConfiguration *growth = [UIButtonConfiguration plainButtonConfiguration];
-        growth.image = [UIImage systemImageNamed:@"chart.line.uptrend.xyaxis"];
-        growth.imagePadding = 11;
-        growth.titlePadding = 3;
-        growth.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
-        growth.contentInsets = NSDirectionalEdgeInsetsMake(5, 1, 3, 22);
-        growth.preferredSymbolConfigurationForImage =
-            [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline];
-        growth.baseForegroundColor = WQMTheme.highlightColor;
-        _growthButton = [UIButton buttonWithConfiguration:growth primaryAction:nil];
-        _growthButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-        _growthButton.accessibilityIdentifier = @"apps.recent-growth";
-
-        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"
-            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]]];
-        chevron.tintColor = WQMTheme.textSecondaryColor;
-        chevron.translatesAutoresizingMaskIntoConstraints = NO;
-        chevron.isAccessibilityElement = NO;
-        [_growthButton addSubview:chevron];
-
-        _growthRow = [[UIStackView alloc] initWithArrangedSubviews:@[growthRule, _growthButton]];
-        _growthRow.axis = UILayoutConstraintAxisVertical;
-        _growthRow.spacing = 5;
-        _growthRow.hidden = YES;
-
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _totalLabel, rule, _statusLabel, _growthRow]];
-        stack.axis = UILayoutConstraintAxisVertical;
-        stack.alignment = UIStackViewAlignmentFill;
-        stack.spacing = 9;
-        stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [stack setCustomSpacing:3 afterView:top];
-        [stack setCustomSpacing:13 afterView:_totalLabel];
-        [_card addSubview:stack];
-        UIStackView *outer = [[UIStackView alloc] initWithArrangedSubviews:@[_searchBar, _card]];
-        outer.axis = UILayoutConstraintAxisVertical;
-        outer.spacing = 8;
-        outer.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:outer];
-
-        NSLayoutConstraint *headerFill = [outer.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-24];
-        headerFill.priority = 999;
-        NSLayoutConstraint *growthHeight = [_growthButton.heightAnchor constraintGreaterThanOrEqualToConstant:44];
-        growthHeight.priority = 999;
+        _outer = [[UIStackView alloc] initWithArrangedSubviews:@[_card, _tiles, _listRow, _legendLabel, _tokenBar]];
+        _outer.axis = UILayoutConstraintAxisVertical;
+        _outer.spacing = 12;
+        [_outer setCustomSpacing:12 afterView:_card];
+        [_outer setCustomSpacing:22 afterView:_tiles];
+        [_outer setCustomSpacing:6 afterView:_listRow];
+        [_outer setCustomSpacing:8 afterView:_legendLabel];
+        _outer.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_outer];
+        NSLayoutConstraint *fill = [_outer.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-32];
+        fill.priority = 999;
         [NSLayoutConstraint activateConstraints:@[
-            [_searchBar.heightAnchor constraintGreaterThanOrEqualToConstant:48],
-            [_statusLabel.heightAnchor constraintGreaterThanOrEqualToConstant:34],
-            [rule.heightAnchor constraintEqualToConstant:1],
-            [growthRule.heightAnchor constraintEqualToConstant:1],
-            growthHeight,
-            [chevron.trailingAnchor constraintEqualToAnchor:_growthButton.trailingAnchor constant:-2],
-            [chevron.centerYAnchor constraintEqualToAnchor:_growthButton.centerYAnchor],
-            [stack.topAnchor constraintEqualToAnchor:_card.topAnchor constant:20],
-            [stack.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:20],
-            [stack.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-20],
-            [stack.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-18],
-            [outer.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
-            [outer.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [outer.widthAnchor constraintLessThanOrEqualToConstant:760],
-            headerFill,
-            [outer.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-8],
+            [_outer.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
+            [_outer.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [_outer.widthAnchor constraintLessThanOrEqualToConstant:760],
+            fill,
+            [_outer.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-8],
         ]];
+        [self updateForContentSize];
     }
     return self;
 }
 
-- (void)setGrowthApp:(WQMAppModel *)app change:(long long)change comparable:(BOOL)comparable
+#pragma mark Storage card
+
+- (void)buildStorageCard
 {
-    NSString *title = WQML(@"APP_RECENT_GROWTH", @"最近变大");
-    NSString *amount = app ? [@"+" stringByAppendingString:WQMFormatBytes((unsigned long long)change)] : nil;
-    NSString *subtitle = app
-        ? [NSString stringWithFormat:WQML(@"APP_RECENT_GROWTH_DETAIL", @"%@  %@ · 较上次扫描"),
-           app.displayName, amount]
-        : comparable ? WQML(@"APP_RECENT_GROWTH_NONE", @"可比较的 App 本次没有变大")
-                     : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
-    UIButtonConfiguration *config = _growthButton.configuration;
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
-        NSForegroundColorAttributeName: WQMTheme.textPrimaryColor,
-    }];
-    NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:subtitle attributes:@{
-        NSForegroundColorAttributeName: WQMTheme.textSecondaryColor,
-    }];
-    if (amount) {
-        NSRange range = [subtitle rangeOfString:amount options:NSBackwardsSearch];
-        if (range.location != NSNotFound) {
-            [detail addAttribute:NSForegroundColorAttributeName value:WQMTheme.dangerColor range:range];
-        }
+    _card = [WQMHeroCardView new];
+    _card.layer.cornerRadius = 24;
+
+    _captionLabel = [UILabel new];
+    _captionLabel.font = WQMAppsFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+    _captionLabel.textColor = UIColor.secondaryLabelColor;
+    _captionLabel.numberOfLines = 0;
+    _captionLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    _usedLabel = [UILabel new];
+    _usedLabel.numberOfLines = 0;
+    _usedLabel.accessibilityIdentifier = @"apps.storage.usage";
+    UIStackView *figure = [[UIStackView alloc] initWithArrangedSubviews:@[_captionLabel, _usedLabel]];
+    figure.axis = UILayoutConstraintAxisVertical;
+
+    _rescanButton = [self iconButtonWithSymbol:@"arrow.clockwise" primary:YES];
+    _rescanButton.accessibilityIdentifier = @"apps.rescan";
+    _rescanButton.accessibilityLabel = WQML(@"APP_RESCAN", @"重新扫描");
+    _batchButton = [self iconButtonWithSymbol:@"square.stack.3d.up" primary:NO];
+    _batchButton.accessibilityIdentifier = @"apps.batch-backup";
+    _batchButton.accessibilityLabel = WQML(@"BATCH_BACKUP", @"批量备份");
+    _figureRow = [[UIStackView alloc] initWithArrangedSubviews:@[figure, _rescanButton, _batchButton]];
+    _figureRow.spacing = 8;
+    _figureRow.alignment = UIStackViewAlignmentCenter;
+    [_figureRow setCustomSpacing:12 afterView:figure];
+
+    _storageBar = [WQMSegmentBarView new];
+    // One small line under the bar: how full the device is, then where the index stands.
+    _statusLabel = [UILabel new];
+    _statusLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    _statusLabel.textColor = UIColor.tertiaryLabelColor;
+    _statusLabel.numberOfLines = 0;
+    _statusLabel.accessibilityIdentifier = @"apps.storage.status";
+
+    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[_figureRow, _storageBar, _statusLabel]];
+    body.axis = UILayoutConstraintAxisVertical;
+    body.spacing = 8;
+    [body setCustomSpacing:7 afterView:_storageBar];
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    [_card addSubview:body];
+    [NSLayoutConstraint activateConstraints:@[
+        [body.topAnchor constraintEqualToAnchor:_card.topAnchor constant:14],
+        [body.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:16],
+        [body.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [body.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-14],
+    ]];
+}
+
+/// A 40pt round button with only a symbol: Liquid Glass for the primary one,
+/// soft grey on the white card for the other.
+- (UIButton *)iconButtonWithSymbol:(NSString *)symbol primary:(BOOL)primary
+{
+    UIButtonConfiguration *round = primary ? [UIButtonConfiguration glassButtonConfiguration]
+                                           : [UIButtonConfiguration plainButtonConfiguration];
+    round.image = [UIImage systemImageNamed:symbol];
+    round.preferredSymbolConfigurationForImage =
+        [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    round.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    round.contentInsets = NSDirectionalEdgeInsetsZero;
+    round.baseForegroundColor = UIColor.labelColor;
+    if (!primary) round.background.backgroundColor = WQMAppsSoftColor();
+    UIButton *button = [UIButton buttonWithConfiguration:round primaryAction:nil];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[[button.widthAnchor constraintEqualToConstant:40],
+                                              [button.heightAnchor constraintEqualToConstant:40]]];
+    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    return button;
+}
+
+- (void)setStorage:(WQMStorageSplit)split
+         fractions:(NSArray<NSNumber *> *)fractions
+            status:(NSString *)status
+          scanning:(BOOL)scanning
+             stale:(BOOL)stale
+{
+    BOOL animated = _entered && self.window && !WQMTheme.shouldReduceMotion;
+    BOOL first = !_split.valid && split.valid;
+    _split = split;
+    _deviceText = split.valid
+        ? [NSString stringWithFormat:WQML(@"APP_DEVICE_USED_SHORT", @"%@ 已用 %@"),
+           UIDevice.currentDevice.model, WQMAppsUsedOfTotal(split.used, split.total)]
+        : WQML(@"APP_STORAGE_UNKNOWN", @"存储容量未知");
+    NSString *deviceSpoken = split.valid
+        ? [NSString stringWithFormat:@"%@，%@",
+           [NSString stringWithFormat:WQML(@"APP_STORAGE_USED", @"已用 %@，共 %@"),
+            WQMFormatBytes(split.used), WQMFormatBytes(split.total)],
+           [NSString stringWithFormat:WQML(@"APP_STORAGE_PERCENT_A11Y", @"已使用 %ld%%"), (long)split.percentUsed]]
+        : _deviceText;
+    [self updateAppDataText];
+    [_storageBar setFractions:fractions colors:WQMAppsSegmentColors()];
+    if (animated && first) WQMMotionReveal(_storageBar, 0.9, 0);
+
+    NSString *line = status ?: @"";
+    if (stale && line.length) {
+        line = [NSString stringWithFormat:WQML(@"APP_INDEX_STALE_HINT_FORMAT", @"%@ · 下拉可重试"), line];
     }
-    config.attributedSubtitle = detail;
-    config.titleTextAttributesTransformer = ^NSDictionary *(__unused NSDictionary *incoming) {
-        return @{NSFontAttributeName: [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline],
-                 NSForegroundColorAttributeName: WQMTheme.textPrimaryColor};
+    UILabel *statusLabel = _statusLabel;
+    UIColor *statusColor = stale ? WQMTheme.dangerColor : UIColor.tertiaryLabelColor;
+    // "iPhone 已用 434.76 / 994.66 GB · App 索引 · 2 分钟前更新": the device part a step darker.
+    NSMutableAttributedString *merged = [[NSMutableAttributedString alloc] initWithString:_deviceText ?: @""
+        attributes:@{NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    if (line.length) {
+        [merged appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:line]
+            attributes:@{NSForegroundColorAttributeName: statusColor}]];
+    }
+    [merged addAttribute:NSFontAttributeName value:statusLabel.font range:NSMakeRange(0, merged.length)];
+    NSString *spoken = line.length ? [NSString stringWithFormat:@"%@，%@", deviceSpoken, line] : deviceSpoken;
+    void (^apply)(void) = ^{
+        statusLabel.attributedText = merged;
+        statusLabel.accessibilityLabel = spoken;
     };
-    config.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+    // A scan reports many times a second: the text slides only when the last slide has had its time.
+    BOOL slides = animated && !statusLabel.isHidden && line.length && statusLabel.text.length &&
+        ![merged.string isEqualToString:statusLabel.text] && CACurrentMediaTime() - _statusSwappedAt > 0.35;
+    if (slides) {
+        _statusSwappedAt = CACurrentMediaTime();
+        WQMMotionSwapText(statusLabel, apply);
+    } else {
+        apply();
+    }
+    _statusLabel.hidden = merged.length == 0;
+
+    BOOL motion = scanning && animated && self.continuousScanMotion;
+    BOOL spinner = scanning && !motion;
+    UIButtonConfiguration *rescan = _rescanButton.configuration;
+    if (rescan.showsActivityIndicator != spinner) {
+        rescan.showsActivityIndicator = spinner;
+        _rescanButton.configuration = rescan;
+    }
+    _rescanButton.accessibilityLabel = scanning ? WQML(@"APP_SCANNING_SHORT", @"扫描中") : WQML(@"APP_RESCAN", @"重新扫描");
+    _rescanButton.enabled = !scanning;
+    [self setScanMotion:motion];
+}
+
+#pragma mark Scan motion
+
+/// The rescan arrow turns and a glint crosses the storage bar for as long as a scan runs.
+- (void)setScanMotion:(BOOL)on
+{
+    CALayer *arrow = _rescanButton.imageView.layer;
+    if (on) {
+        _scanMotion = YES;
+        if (arrow && ![arrow animationForKey:@"wqm.turn"]) {
+            CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+            turn.fromValue = @0;
+            turn.toValue = @(2 * M_PI);
+            turn.duration = 0.9;
+            turn.repeatCount = HUGE_VALF;
+            [arrow addAnimation:turn forKey:@"wqm.turn"];
+        }
+        [self startGlint];
+        return;
+    }
+    if (!_scanMotion) return;
+    _scanMotion = NO;
+    if (arrow) {
+        // Finish the turn it is in, slowing to a stop.
+        CGFloat angle = [[arrow.presentationLayer valueForKeyPath:@"transform.rotation.z"] doubleValue];
+        if (angle < 0) angle += 2 * M_PI;
+        [arrow removeAnimationForKey:@"wqm.turn"];
+        CABasicAnimation *settle = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        settle.fromValue = @(angle);
+        settle.toValue = @(2 * M_PI);
+        settle.duration = 0.62;
+        settle.timingFunction = WQMMotionEaseOutFunction();
+        [arrow addAnimation:settle forKey:@"wqm.settle"];
+    }
+    [self stopGlint];
+}
+
+- (void)startGlint
+{
+    if (_glint.superlayer && [_glint animationForKey:@"wqm.sweep"]) return;
+    CGRect bounds = _storageBar.bounds;
+    if (bounds.size.width <= 0) return;
+    _glintGeneration++;
+    if (!_glint) {
+        _glint = [CAGradientLayer layer];
+        _glint.startPoint = CGPointMake(0, 0.5);
+        _glint.endPoint = CGPointMake(1, 0.5);
+        _glint.zPosition = 10;
+    }
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *light = [UIColor colorWithWhite:1 alpha:dark ? 0.35 : 0.8];
+    _glint.colors = @[(id)[light colorWithAlphaComponent:0].CGColor, (id)light.CGColor,
+                      (id)[light colorWithAlphaComponent:0].CGColor];
+    CGFloat width = bounds.size.width * 0.4;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _glint.frame = CGRectMake(-width, 0, width, bounds.size.height);
+    _glint.opacity = 1;
+    [_glint removeAllAnimations];
+    [_storageBar.layer addSublayer:_glint];
+    [CATransaction commit];
+    CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"position.x"];
+    sweep.fromValue = @(-width / 2);
+    sweep.toValue = @(bounds.size.width + width / 2);
+    sweep.duration = 1.1;
+    sweep.repeatCount = HUGE_VALF;
+    sweep.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [_glint addAnimation:sweep forKey:@"wqm.sweep"];
+}
+
+- (void)stopGlint
+{
+    CAGradientLayer *glint = _glint;
+    if (!glint.superlayer) return;
+    NSUInteger generation = _glintGeneration;
+    __weak typeof(self) weakSelf = self;
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && self->_glintGeneration != generation) return;   // A new scan took it back.
+        [glint removeAllAnimations];
+        [glint removeFromSuperlayer];
+    }];
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @1;
+    fade.toValue = @0;
+    fade.duration = 0.25;
+    glint.opacity = 0;
+    [glint addAnimation:fade forKey:@"wqm.fade"];
+    [CATransaction commit];
+}
+
+#pragma mark Figures
+
+/// All app data: straight to its value, or counting there from what is on screen.
+- (void)showUsedAnimated:(BOOL)animated
+{
+    double target = (double)_appDataTotal;
+    if (target == _usedTarget && _usedCounter.running) return;   // Already on its way there.
+    _usedTarget = target;
+    if (!animated || target <= 0 || target == _usedShown) {
+        [_usedCounter stop];
+        _usedShown = target;
+        [self showUsedBytes:target];
+        return;
+    }
+    double from = _usedShown;
+    __weak typeof(self) weakSelf = self;
+    [_usedCounter countFrom:from to:target duration:from > 0 ? 0.65 : 0.9 update:^(double value, __unused BOOL finished) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self->_usedShown = value;
+        [self showUsedBytes:value];
+    }];
+}
+
+- (void)updateUsedText
+{
+    [self showUsedBytes:_usedCounter.running ? _usedShown : (double)_appDataTotal];
+}
+
+- (void)showUsedBytes:(double)bytes
+{
+    if (bytes >= 1) {
+        _usedLabel.attributedText = WQMAppsSizeText(WQMFormatBytes((unsigned long long)bytes),
+            WQMMotionTabularFont(WQMAppsFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)),
+            WQMAppsFont(24, UIFontWeightSemibold, UIFontTextStyleTitle2, 40));
+    } else {
+        _usedLabel.attributedText = [[NSAttributedString alloc] initWithString:@"—" attributes:@{
+            NSFontAttributeName: WQMAppsFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56),
+            NSForegroundColorAttributeName: UIColor.labelColor}];
+    }
+}
+
+/// "6 个 App · 占已用 7%" over the figure, and what VoiceOver reads for it.
+- (void)updateAppDataText
+{
+    NSString *caption;
+    if (_appCount && _split.valid && _split.used) {
+        long percent = MAX(1L, (long)llround((double)_split.apps * 100.0 / (double)_split.used));
+        caption = [NSString stringWithFormat:WQML(@"APP_DATA_CAPTION", @"%lu 个 App · 占已用 %ld%%"),
+                   (unsigned long)_appCount, percent];
+    } else if (_appCount) {
+        caption = [NSString stringWithFormat:WQML(@"APP_DATA_CAPTION_COUNT", @"%lu 个 App"), (unsigned long)_appCount];
+    } else {
+        caption = WQML(@"APP_DATA_CAPTION_EMPTY", @"还没有扫描结果");
+    }
+    // "App 数据 · 5 个 App · 占已用 8%": the card's name leads its own caption.
+    UIFont *captionFont = _captionLabel.font;
+    NSMutableAttributedString *captionText = [[NSMutableAttributedString alloc]
+        initWithString:WQML(@"APP_DATA_TILE", @"App 数据")
+            attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:captionFont.pointSize weight:UIFontWeightSemibold],
+                         NSForegroundColorAttributeName: UIColor.labelColor}];
+    [captionText appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:caption]
+        attributes:@{NSFontAttributeName: captionFont, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+    _captionLabel.attributedText = captionText;
+    _usedLabel.accessibilityLabel = WQML(@"APP_DATA_TILE", @"App 数据");
+    _usedLabel.accessibilityValue = [NSString stringWithFormat:@"%@，%@",
+                                     _appDataTotal ? WQMFormatBytes(_appDataTotal) : @"—", caption];
+}
+
+#pragma mark Tools
+
+- (void)buildTools
+{
+    _changesTile = [[WQMAppsTile alloc] initWithSymbol:@"chart.line.uptrend.xyaxis" tinted:NO];
+    _changesTile.accessibilityIdentifier = @"apps.tile.app-data";
+    _backupTile = [[WQMAppsTile alloc] initWithSymbol:@"archivebox" tinted:YES];
+    _backupTile.accessibilityIdentifier = @"apps.tile.backup";
+
+    UIButtonConfiguration *all = [UIButtonConfiguration plainButtonConfiguration];
+    all.image = [UIImage systemImageNamed:@"square.grid.2x2"];
+    all.preferredSymbolConfigurationForImage =
+        [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    all.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    all.contentInsets = NSDirectionalEdgeInsetsZero;
+    all.baseForegroundColor = UIColor.labelColor;
+    all.background.backgroundColor = WQMAppsSoftColor();
+    _allToolsButton = [UIButton buttonWithConfiguration:all primaryAction:nil];
+    _allToolsButton.accessibilityIdentifier = @"apps.tools.all";
+    _allToolsButton.accessibilityLabel = WQML(@"APP_TOOLS_ALL_A11Y", @"全部工具");
+    _allToolsButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[[_allToolsButton.widthAnchor constraintEqualToConstant:44],
+                                              [_allToolsButton.heightAnchor constraintEqualToConstant:44]]];
+    [_allToolsButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_allToolsButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    _tiles = [[UIStackView alloc] initWithArrangedSubviews:@[_changesTile, _backupTile, _allToolsButton]];
+    _tiles.spacing = 8;
+    _tiles.alignment = UIStackViewAlignmentCenter;
+    [_changesTile.widthAnchor constraintEqualToAnchor:_backupTile.widthAnchor].active = YES;
+    [self setAppData:0 appCount:0];
+    [self setChange:nil samples:@[] grownApp:nil];
+    [self setLatestBackup:nil count:0];
+}
+
+- (UILabel *)sectionLabel:(NSString *)text
+{
+    UILabel *label = [UILabel new];
+    label.font = WQMAppsFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
+    label.textColor = UIColor.labelColor;
+    label.numberOfLines = 0;
+    label.text = text;
+    label.accessibilityTraits = UIAccessibilityTraitHeader;
+    return label;
+}
+
+- (void)setAppData:(unsigned long long)total appCount:(NSUInteger)count
+{
+    BOOL animated = _entered && self.window && !WQMTheme.shouldReduceMotion;
+    _appDataTotal = total;
+    _appCount = count;
+    [self showUsedAnimated:animated];
+    [self updateAppDataText];
+}
+
+- (void)setChange:(NSNumber *)delta samples:(__unused NSArray<NSNumber *> *)samples grownApp:(NSString *)grownApp
+{
+    long long change = delta.longLongValue;
+    NSString *name = WQML(@"SPACE_CHANGES", @"空间变化");
+    NSString *headline;
+    UIColor *tone = UIColor.labelColor;
+    if (!delta) {
+        headline = name;
+    } else if (change == 0) {
+        headline = WQML(@"SPACE_CHANGES_NONE_SHORT", @"没有变化");
+    } else {
+        NSString *sign = change > 0 ? @"+" : @"−";
+        headline = [sign stringByAppendingString:WQMFormatBytes((unsigned long long)(change < 0 ? -change : change))];
+        tone = change > 0 ? UIColor.systemRedColor : UIColor.systemGreenColor;
+    }
+    NSString *detail;
+    if (!delta) detail = WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
+    else if (grownApp.length) detail = [NSString stringWithFormat:WQML(@"SPACE_CHANGES_CHIP_TOP", @"%@ · %@最多"), name, grownApp];
+    else if (change < 0) detail = [NSString stringWithFormat:@"%@ · %@", name, WQML(@"SPACE_CHANGES_SHRANK", @"整体变小了")];
+    else detail = [NSString stringWithFormat:@"%@ · %@", name, WQML(@"SPACE_CHANGES_SINCE_LAST", @"较上次扫描")];
+    _changesTile.titleLabel.text = headline;
+    _changesTile.titleLabel.textColor = tone;
+    _changesTile.detailLabel.text = detail;
+    _changesTile.accessibilityLabel = name;
+    _changesTile.accessibilityValue = !delta ? detail : [NSString stringWithFormat:@"%@，%@", headline, detail];
+}
+
+- (void)setLatestBackup:(WQMBackupRecord *)backup count:(NSUInteger)count
+{
+    NSString *headline, *detail;
+    if (backup) {
+        headline = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_COUNT", @"%lu 份备份"), (unsigned long)count];
+        NSDateFormatter *formatter = [NSDateFormatter new];
+        formatter.locale = NSLocale.currentLocale;
+        [formatter setLocalizedDateFormatFromTemplate:@"MMMd"];
+        NSString *name = backup.displayName.length ? backup.displayName : backup.bundleIdentifier;
+        detail = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_LATEST", @"最近 %@ · %@"),
+                  [formatter stringFromDate:backup.createdAt], name];
+    } else {
+        headline = WQML(@"TAB_BACKUPS", @"备份");
+        detail = WQML(@"BACKUP_TILE_EMPTY", @"还没有备份");
+    }
+    _backupTile.titleLabel.text = headline;
+    _backupTile.detailLabel.text = detail;
+    _backupTile.accessibilityLabel = WQML(@"TAB_BACKUPS", @"备份");
+    _backupTile.accessibilityValue = [NSString stringWithFormat:@"%@，%@", headline, detail];
+}
+
+#pragma mark List header
+
+- (void)buildListHeader
+{
+    _listTitleLabel = [self sectionLabel:WQML(@"APP_LIST", @"应用列表")];
+    _listTitleLabel.accessibilityIdentifier = @"apps.list.title";
+
+    UIButtonConfiguration *sort = [UIButtonConfiguration plainButtonConfiguration];
+    sort.image = [UIImage systemImageNamed:@"arrow.up.arrow.down"];
+    sort.imagePadding = 4;
+    sort.preferredSymbolConfigurationForImage =
+        [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote scale:UIImageSymbolScaleSmall];
+    sort.baseForegroundColor = UIColor.labelColor;
+    sort.contentInsets = NSDirectionalEdgeInsetsMake(10, 8, 10, 0);
+    sort.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        attributes[NSFontAttributeName] = WQMAppsFont(14, UIFontWeightMedium, UIFontTextStyleSubheadline, 26);
         return attributes;
     };
-    config.titleLineBreakMode = NSLineBreakByWordWrapping;
-    config.subtitleLineBreakMode = NSLineBreakByWordWrapping;
-    _growthButton.configuration = config;
-    _growthButton.accessibilityLabel = title;
-    _growthButton.accessibilityValue = subtitle;
-    _growthButton.accessibilityHint = app ? WQML(@"DIR_TITLE", @"目录变化")
-                                         : WQML(@"SPACE_CHANGES", @"空间变化");
-    _growthRow.hidden = NO;
+    _sortButton = [UIButton buttonWithConfiguration:sort primaryAction:nil];
+    _sortButton.showsMenuAsPrimaryAction = YES;
+    _sortButton.accessibilityIdentifier = @"apps.sort";
+    [_sortButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_sortButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+
+    _listRow = [[UIStackView alloc] initWithArrangedSubviews:@[_listTitleLabel, _sortButton]];
+    _listRow.spacing = 12;
+
+    _legendLabel = [UILabel new];
+    _legendLabel.numberOfLines = 0;
+    _legendLabel.hidden = YES;
+
+    // Active filters. Scrolls sideways when large text makes them wider than the screen.
+    _tokens = [UIStackView new];
+    _tokens.axis = UILayoutConstraintAxisHorizontal;
+    _tokens.alignment = UIStackViewAlignmentCenter;
+    _tokens.spacing = 8;
+    _tokens.translatesAutoresizingMaskIntoConstraints = NO;
+    _tokenBar = [UIScrollView new];
+    _tokenBar.showsHorizontalScrollIndicator = NO;
+    _tokenBar.alwaysBounceVertical = NO;
+    _tokenBar.clipsToBounds = NO;
+    _tokenBar.accessibilityIdentifier = @"apps.filter.tokens";
+    _tokenBar.hidden = YES;
+    [_tokenBar addSubview:_tokens];
+    NSLayoutConstraint *barHeight = [_tokens.heightAnchor constraintEqualToConstant:kWQMFilterTouchHeight];
+    barHeight.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [_tokens.topAnchor constraintEqualToAnchor:_tokenBar.contentLayoutGuide.topAnchor],
+        [_tokens.leadingAnchor constraintEqualToAnchor:_tokenBar.contentLayoutGuide.leadingAnchor],
+        [_tokens.trailingAnchor constraintEqualToAnchor:_tokenBar.contentLayoutGuide.trailingAnchor],
+        [_tokens.bottomAnchor constraintEqualToAnchor:_tokenBar.contentLayoutGuide.bottomAnchor],
+        [_tokens.heightAnchor constraintEqualToAnchor:_tokenBar.frameLayoutGuide.heightAnchor],
+        [_tokens.heightAnchor constraintGreaterThanOrEqualToConstant:kWQMFilterTouchHeight],
+        barHeight,
+    ]];
+}
+
+- (void)setListTitle:(NSString *)title sortSummary:(NSString *)sortSummary
+{
+    BOOL animated = _entered && self.window && !WQMTheme.shouldReduceMotion;
+    UILabel *titleLabel = _listTitleLabel;
+    if (animated && titleLabel.text.length && ![title isEqualToString:titleLabel.text]) {
+        WQMMotionSwapText(titleLabel, ^{ titleLabel.text = title; });
+    } else {
+        titleLabel.text = title;
+    }
+    _sortButton.hidden = sortSummary.length == 0;
+    UIButton *sortButton = _sortButton;
+    UIButtonConfiguration *sort = sortButton.configuration;
+    BOOL changed = sortSummary.length && sort.title.length && ![sort.title isEqualToString:sortSummary];
+    sort.title = sortSummary;
+    if (animated && changed) {
+        // The text dissolves to the new order while the arrows turn half way round:
+        // the symbol looks the same upside down, so it ends where it began.
+        [UIView transitionWithView:sortButton duration:0.25
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                        animations:^{ sortButton.configuration = sort; } completion:nil];
+        CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        turn.fromValue = @0;
+        turn.toValue = @(M_PI);
+        turn.duration = 0.42;
+        turn.timingFunction = WQMMotionEaseOutFunction();
+        [sortButton.imageView.layer addAnimation:turn forKey:@"wqm.turn"];
+    } else {
+        sortButton.configuration = sort;
+    }
+    _sortButton.accessibilityLabel = WQML(@"APP_SORT", @"排序");
+    _sortButton.accessibilityValue = sortSummary;
+}
+
+- (void)setLegendShowsGrowth:(BOOL)growth limited:(BOOL)limited
+{
+    _legendLabel.hidden = !growth && !limited;
+    if (_legendLabel.hidden) return;
+    UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    UIFont *mark = WQMAppsFont(12, UIFontWeightHeavy, UIFontTextStyleCaption1, 22);
+    NSMutableAttributedString *text = [NSMutableAttributedString new];
+    void (^add)(NSString *, UIColor *, NSString *) = ^(NSString *symbol, UIColor *color, NSString *meaning) {
+        if (text.length) [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"     " attributes:@{NSFontAttributeName: font}]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:symbol
+            attributes:@{NSFontAttributeName: mark, NSForegroundColorAttributeName: color}]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:meaning]
+            attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+    };
+    if (growth) add(@"↑", UIColor.systemRedColor, WQML(@"APP_LEGEND_GROWTH", @"比上次变大"));
+    if (limited) add(@"!", UIColor.systemOrangeColor, WQML(@"APP_LEGEND_LIMITED", @"访问受限"));
+    _legendLabel.attributedText = text;
+}
+
+- (void)setFilterTokens:(NSArray<UIButton *> *)tokens
+{
+    BOOL animated = _entered && self.window && !WQMTheme.shouldReduceMotion;
+    NSMutableSet<NSString *> *had = [NSMutableSet new];
+    for (UIView *token in _tokens.arrangedSubviews) {
+        if (token.accessibilityIdentifier) [had addObject:token.accessibilityIdentifier];
+    }
+    // The last token going: what was there shrinks away over the rows that move up.
+    if (animated && !tokens.count && had.count && !_tokenBar.isHidden) {
+        UIView *ghost = [_tokenBar snapshotViewAfterScreenUpdates:NO];
+        if (ghost) {
+            ghost.frame = _tokenBar.frame;
+            ghost.userInteractionEnabled = NO;
+            ghost.isAccessibilityElement = NO;
+            [_tokenBar.superview addSubview:ghost];
+            [UIView animateWithDuration:0.18 delay:0
+                                options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
+                             animations:^{
+                ghost.alpha = 0;
+                ghost.transform = CGAffineTransformMakeScale(0.7, 0.7);
+            } completion:^(__unused BOOL finished) { [ghost removeFromSuperview]; }];
+        }
+    }
+    for (UIView *token in _tokens.arrangedSubviews.copy) [token removeFromSuperview];
+    for (UIButton *token in tokens) [_tokens addArrangedSubview:token];
+    _tokenBar.hidden = tokens.count == 0;
+    [self setNeedsLayout];
+    if (!animated) return;
+    for (UIButton *token in tokens) {
+        if (token.accessibilityIdentifier && ![had containsObject:token.accessibilityIdentifier]) WQMMotionPopIn(token, 0.6, 0.06);
+    }
+}
+
+- (void)playEntrance
+{
+    if (_entered) return;
+    _entered = YES;
+    if (!self.window || WQMTheme.shouldReduceMotion) return;
+    NSMutableArray<UIView *> *pieces = [@[_card, _changesTile, _backupTile, _allToolsButton, _listRow] mutableCopy];
+    if (!_legendLabel.isHidden) [pieces addObject:_legendLabel];
+    if (!_tokenBar.isHidden) [pieces addObject:_tokenBar];
+    [pieces enumerateObjectsUsingBlock:^(UIView *piece, NSUInteger index, __unused BOOL *stop) {
+        WQMMotionRiseIn(piece, 0.56, MIN(index, 4) * 0.06);
+    }];
+    if (_appDataTotal) {
+        _usedShown = 0;
+        _usedTarget = -1;
+        [self showUsedAnimated:YES];
+    }
+    if (_split.valid) WQMMotionReveal(_storageBar, 0.9, 0.12);
+}
+
+- (void)updateForContentSize
+{
+    BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    _tiles.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    _listRow.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    _listRow.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    _tiles.alignment = large ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
+    // Fonts built from UIFontMetrics are fixed at creation: rebuild them.
+    _captionLabel.font = WQMAppsFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+    _statusLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    _listTitleLabel.font = WQMAppsFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
+    [_changesTile updateFonts];
+    [_backupTile updateFonts];
+    [self updateAppDataText];
+    [self updateUsedText];
     [self setNeedsLayout];
 }
 
-- (void)setApps:(NSArray<WQMAppModel *> *)apps
-         status:(NSString *)status
-       scanning:(BOOL)scanning
-          stale:(BOOL)stale
-{
-    unsigned long long total = 0;
-    NSUInteger known = 0;
-    for (WQMAppModel *app in apps) {
-        if (!app.sizeKnown) continue;
-        total += app.dataSize;
-        known++;
-    }
-    NSString *sizeText = @"—";
-    if (!scanning && known > 0) {
-        NSString *knownSize = WQMFormatBytes(total);
-        sizeText = known == apps.count
-            ? knownSize
-            : [NSString stringWithFormat:WQML(@"APP_TOTAL_PARTIAL_FORMAT", @"≥ %@"), knownSize];
-    }
-    [WQMTheme animateLabelChange:self.totalLabel update:^{
-        self.totalLabel.text = scanning && apps.count == 0
-            ? @"—"
-            : [NSString stringWithFormat:@"%lu", (unsigned long)apps.count];
-    }];
-    [WQMTheme animateLabelChange:self.countLabel update:^{
-        self.countLabel.text = scanning
-            ? WQML(@"SCANNING", @"扫描中")
-            : (known > 0 ? sizeText : WQML(@"APP_SIZE_UNKNOWN_SHORT", @"容量未知"));
-    }];
-    [WQMTheme animateLabelChange:self.statusLabel update:^{
-        NSString *line = status ?: @"";
-        if (stale && line.length) {
-            line = [NSString stringWithFormat:WQML(@"APP_INDEX_STALE_HINT_FORMAT", @"%@ · 下拉可重试"), line];
-        }
-        self.statusLabel.text = line;
-        // 索引过期要让用户一眼看到（warningColor 与次要文字同色，这里改用危险色）。
-        self.statusLabel.textColor = stale ? WQMTheme.dangerColor : WQMTheme.textSecondaryColor;
-    }];
-    if (!_playedEntrance) {
-        _playedEntrance = YES;
-        [WQMTheme animateEntrance:_card delay:0.02];
-    }
-}
-
 @end
 
-@interface WQMAppCardCell : UITableViewCell
+/// One app per row, each on its own soft grey card: the icon on a white disc,
+/// name and bundle identifier, a status mark (↑ grew, ! limited) and the size
+/// in a white capsule, with the growth under it. Also draws the empty states.
+@interface WQMAppRowCell : UITableViewCell
 
-@property (nonatomic, strong) WQMSoftSurfaceView *cardView;
-@property (nonatomic, strong) UIListContentView *listContentView;
+/// Runs when the user taps Clear Filters in the no-match state.
+@property (nonatomic, copy, nullable) dispatch_block_t clearFiltersHandler;
 
-- (void)configureWithApp:(WQMAppModel *)app;
+/// `growth` is the size gained since the last comparable scan; 0 hides it.
+- (void)configureWithApp:(WQMAppModel *)app growth:(long long)growth;
+- (void)refreshIconWithApp:(WQMAppModel *)app;
 - (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status;
-- (void)configureEmptyFiltered;
+/// The no-match state. canClearFilters shows a Clear Filters button: only when
+/// the size or source filter is on, since clearing does not touch the search.
+- (void)configureEmptyFilteredCanClearFilters:(BOOL)canClearFilters;
 - (void)playEntranceWithDelay:(NSTimeInterval)delay;
 
+/// What the row shows, for the list to compare before and after a reload.
+/// `appKey` is nil in the empty states.
+@property (nonatomic, copy, readonly, nullable) NSString *appKey;
+@property (nonatomic, readonly) unsigned long long shownBytes;
+@property (nonatomic, readonly) BOOL showsSize;
+@property (nonatomic, readonly) BOOL showsGrowth;
+/// The row is already in its new place: it starts `offset` points away and slides home.
+- (void)slideFromOffset:(CGFloat)offset delay:(NSTimeInterval)delay;
+/// A row that was not there before the reload fades in.
+- (void)playAppearWithDelay:(NSTimeInterval)delay;
+/// The size counts from `bytes` to what the row now shows and its capsule
+/// flashes; a growth mark that is new fades in.
+- (void)countSizeFromBytes:(unsigned long long)bytes growthWasShown:(BOOL)growthWasShown;
+
 @end
 
-@implementation WQMAppCardCell
+@implementation WQMAppRowCell {
+    UIView *_card;
+    UIView *_disc;
+    UIImageView *_icon;
+    UILabel *_nameLabel;
+    UILabel *_detailLabel;
+    UILabel *_markLabel;
+    UIView *_capsule;
+    UILabel *_sizeLabel;
+    UILabel *_growthLabel;
+    UIStackView *_row;
+    UIStackView *_trail;
+    UIStackView *_texts;
+    UIButton *_clearFiltersButton;
+    WQMMotionCounter *_sizeCounter;
+}
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
 {
@@ -375,126 +1163,339 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.contentView.backgroundColor = UIColor.clearColor;
-        self.clipsToBounds = NO;
-        self.contentView.clipsToBounds = NO;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
 
-        _cardView = [[WQMSoftSurfaceView alloc] initWithElevated:NO];
-        _cardView.layer.cornerRadius = 22;
-        _cardView.translatesAutoresizingMaskIntoConstraints = NO;
+        _card = [UIView new];
+        _card.backgroundColor = WQMAppsSoftColor();
+        _card.layer.cornerRadius = 30;
+        _card.layer.cornerCurve = kCACornerCurveContinuous;
+        _card.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:_card];
 
-        UIListContentConfiguration *configuration = [UIListContentConfiguration subtitleCellConfiguration];
-        configuration.imageProperties.maximumSize = CGSizeMake(32, 32);
-        configuration.imageProperties.cornerRadius = 10;
-        configuration.imageProperties.reservedLayoutSize = CGSizeMake(32, 32);
-        configuration.textProperties.numberOfLines = 2;
-        configuration.textToSecondaryTextVerticalPadding = 2;
-        _listContentView = [[UIListContentView alloc] initWithConfiguration:configuration];
-        _listContentView.translatesAutoresizingMaskIntoConstraints = NO;
-        _listContentView.directionalLayoutMargins = NSDirectionalEdgeInsetsZero;
-        [_cardView addSubview:_listContentView];
-        [self.contentView addSubview:_cardView];
-        NSLayoutConstraint *cardFill = [_cardView.widthAnchor constraintEqualToAnchor:self.contentView.widthAnchor
-                                                                             constant:-24];
+        _disc = [UIView new];
+        _disc.backgroundColor = UIColor.systemBackgroundColor;
+        _disc.layer.cornerRadius = 24;
+        _disc.translatesAutoresizingMaskIntoConstraints = NO;
+        _icon = [UIImageView new];
+        _icon.contentMode = UIViewContentModeScaleAspectFit;
+        _icon.layer.cornerRadius = 8;
+        _icon.layer.cornerCurve = kCACornerCurveContinuous;
+        _icon.clipsToBounds = YES;
+        _icon.translatesAutoresizingMaskIntoConstraints = NO;
+        [_disc addSubview:_icon];
+
+        _nameLabel = [UILabel new];
+        _nameLabel.textColor = UIColor.labelColor;
+        _nameLabel.numberOfLines = 2;
+        _detailLabel = [UILabel new];
+        _detailLabel.textColor = UIColor.secondaryLabelColor;
+        _texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
+        _texts.axis = UILayoutConstraintAxisVertical;
+        _texts.spacing = 4;
+
+        UIButtonConfiguration *clear = [UIButtonConfiguration filledButtonConfiguration];
+        clear.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        clear.baseForegroundColor = UIColor.systemBackgroundColor;
+        clear.baseBackgroundColor = UIColor.labelColor;
+        clear.contentInsets = NSDirectionalEdgeInsetsMake(8, 16, 8, 16);
+        clear.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+            NSMutableDictionary *attributes = [incoming mutableCopy];
+            attributes[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+            return attributes;
+        };
+        __weak typeof(self) weakSelf = self;
+        _clearFiltersButton = [UIButton buttonWithConfiguration:clear primaryAction:
+            [UIAction actionWithHandler:^(__unused UIAction *action) {
+                dispatch_block_t handler = weakSelf.clearFiltersHandler;
+                if (handler) handler();
+            }]];
+        _clearFiltersButton.accessibilityIdentifier = @"apps.empty.clear-filters";
+        _clearFiltersButton.hidden = YES;
+        [_clearFiltersButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        UIStackView *textColumn = [[UIStackView alloc] initWithArrangedSubviews:@[_texts, _clearFiltersButton]];
+        textColumn.axis = UILayoutConstraintAxisVertical;
+        textColumn.alignment = UIStackViewAlignmentLeading;
+        textColumn.spacing = 10;
+
+        _markLabel = [UILabel new];
+        _markLabel.textAlignment = NSTextAlignmentCenter;
+        _markLabel.isAccessibilityElement = NO;
+        [_markLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        _capsule = [UIView new];
+        _capsule.backgroundColor = UIColor.systemBackgroundColor;
+        _capsule.layer.cornerRadius = 24;
+        _capsule.layer.cornerCurve = kCACornerCurveContinuous;
+        _sizeLabel = [UILabel new];
+        _sizeLabel.textAlignment = NSTextAlignmentCenter;
+        _growthLabel = [UILabel new];
+        _growthLabel.textAlignment = NSTextAlignmentCenter;
+        _growthLabel.textColor = UIColor.systemRedColor;
+        UIStackView *values = [[UIStackView alloc] initWithArrangedSubviews:@[_sizeLabel, _growthLabel]];
+        values.axis = UILayoutConstraintAxisVertical;
+        values.alignment = UIStackViewAlignmentCenter;
+        values.spacing = 1;
+        values.translatesAutoresizingMaskIntoConstraints = NO;
+        [_capsule addSubview:values];
+        [_capsule setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_capsule setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [values setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        // As narrow as its text allows: the name, not the capsule, takes the spare width.
+        NSLayoutConstraint *snug = [_capsule.widthAnchor constraintEqualToConstant:0];
+        snug.priority = UILayoutPriorityDefaultLow + 10;
+        snug.active = YES;
+
+        _trail = [[UIStackView alloc] initWithArrangedSubviews:@[_markLabel, _capsule]];
+        _trail.spacing = 10;
+        _trail.alignment = UIStackViewAlignmentCenter;
+        [_trail setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIStackView *lead = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, textColumn]];
+        lead.spacing = 12;
+        lead.alignment = UIStackViewAlignmentCenter;
+        // The name takes the spare width; the size capsule stays as narrow as its text.
+        [lead setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+        [textColumn setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+        [textColumn setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+        _row = [[UIStackView alloc] initWithArrangedSubviews:@[lead, _trail]];
+        _row.spacing = 12;
+        _row.translatesAutoresizingMaskIntoConstraints = NO;
+        [_card addSubview:_row];
+
+        NSLayoutConstraint *cardFill = [_card.widthAnchor constraintEqualToAnchor:self.contentView.widthAnchor constant:-32];
         cardFill.priority = 999;
         [NSLayoutConstraint activateConstraints:@[
-            [_cardView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
-            [_cardView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
-            [_cardView.widthAnchor constraintLessThanOrEqualToConstant:760],
+            [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
+            [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
+            [_card.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
+            [_card.widthAnchor constraintLessThanOrEqualToConstant:760],
             cardFill,
-            [_cardView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
-            [_listContentView.topAnchor constraintEqualToAnchor:_cardView.topAnchor constant:8],
-            [_listContentView.leadingAnchor constraintEqualToAnchor:_cardView.leadingAnchor constant:14],
-            [_listContentView.trailingAnchor constraintEqualToAnchor:_cardView.trailingAnchor constant:-14],
-            [_listContentView.bottomAnchor constraintEqualToAnchor:_cardView.bottomAnchor constant:-8],
-            [_cardView.heightAnchor constraintGreaterThanOrEqualToConstant:64],
+            [_row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:9],
+            [_row.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:9],
+            [_row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-9],
+            [_row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-9],
+            [_disc.widthAnchor constraintEqualToConstant:48],
+            [_disc.heightAnchor constraintEqualToConstant:48],
+            [_icon.widthAnchor constraintEqualToConstant:30],
+            [_icon.heightAnchor constraintEqualToConstant:30],
+            [_icon.centerXAnchor constraintEqualToAnchor:_disc.centerXAnchor],
+            [_icon.centerYAnchor constraintEqualToAnchor:_disc.centerYAnchor],
+            [_capsule.heightAnchor constraintGreaterThanOrEqualToConstant:48],
+            [_capsule.widthAnchor constraintGreaterThanOrEqualToConstant:48],
+            [values.topAnchor constraintGreaterThanOrEqualToAnchor:_capsule.topAnchor constant:6],
+            [values.centerYAnchor constraintEqualToAnchor:_capsule.centerYAnchor],
+            [values.leadingAnchor constraintEqualToAnchor:_capsule.leadingAnchor constant:12],
+            [values.trailingAnchor constraintEqualToAnchor:_capsule.trailingAnchor constant:-12],
         ]];
     }
     return self;
 }
 
-- (void)configureWithApp:(WQMAppModel *)app
+- (void)applyLayoutForTextSize
 {
-    UIListContentConfiguration *configuration = (UIListContentConfiguration *)self.listContentView.configuration;
-    configuration.attributedText = nil;
-    configuration.text = app.displayName ?: app.bundleIdentifier ?: WQML(@"UNKNOWN_APP", @"未知 App");
-    configuration.secondaryText = [NSString stringWithFormat:@"%@  ·  %@",
-                                   app.bundleIdentifier.length
-                                       ? app.bundleIdentifier
-                                       : WQML(@"NO_BUNDLE_ID", @"无 Bundle ID"),
-                                   app.formattedSize];
-    configuration.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    configuration.textProperties.color = WQMTheme.textPrimaryColor;
-    configuration.secondaryTextProperties.font =
-        [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-    configuration.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    configuration.secondaryTextProperties.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    configuration.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier
-                                                         displayName:app.displayName];
-    self.listContentView.configuration = configuration;
+    BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    // No room beside the name at accessibility sizes: the mark and size go underneath.
+    _row.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    _row.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    _nameLabel.font = WQMAppsFont(16, UIFontWeightSemibold, UIFontTextStyleBody, 40);
+}
+
+- (void)configureWithApp:(WQMAppModel *)app growth:(long long)growth
+{
+    [self applyLayoutForTextSize];
+    [_sizeCounter stop];
+    _appKey = [WQMAppsRowKey(app) copy];
+    _shownBytes = app.dataSize;
+    _showsSize = app.sizeKnown;
+    _showsGrowth = growth > 0;
+    _clearFiltersButton.hidden = YES;
+    self.accessibilityCustomActions = nil;
+    _disc.hidden = NO;
+    _trail.hidden = NO;
+    _icon.contentMode = UIViewContentModeScaleAspectFit;
+    _icon.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
+    _nameLabel.text = app.displayName ?: app.bundleIdentifier ?: WQML(@"UNKNOWN_APP", @"未知 App");
+    _detailLabel.text = app.bundleIdentifier.length ? app.bundleIdentifier : WQML(@"NO_BUNDLE_ID", @"无 Bundle ID");
+    _detailLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
+        scaledFontForFont:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular] maximumPointSize:22];
+    BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    _detailLabel.numberOfLines = large ? 0 : 1;
+    _detailLabel.lineBreakMode = large ? NSLineBreakByCharWrapping : NSLineBreakByTruncatingMiddle;
+
+    BOOL limited = !app.accessAvailable;
+    NSString *growthText = growth > 0 ? [@"+" stringByAppendingString:WQMFormatBytes((unsigned long long)growth)] : nil;
+    _markLabel.font = WQMAppsFont(14, UIFontWeightHeavy, UIFontTextStyleSubheadline, 26);
+    _markLabel.text = limited ? @"!" : growthText ? @"↑" : @"";
+    _markLabel.textColor = limited ? UIColor.systemOrangeColor : UIColor.systemRedColor;
+    _markLabel.hidden = _markLabel.text.length == 0;
+
+    _sizeLabel.font = WQMMotionTabularFont(WQMAppsFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26));
+    _sizeLabel.text = app.formattedSize;
+    _sizeLabel.textColor = app.sizeKnown ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    _growthLabel.font = WQMAppsFont(10.5, UIFontWeightSemibold, UIFontTextStyleCaption2, 20);
+    _growthLabel.text = growthText;
+    _growthLabel.hidden = growthText == nil;
+
     self.accessibilityIdentifier = [@"app." stringByAppendingString:app.bundleIdentifier ?: @"unknown"];
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", app.displayName, app.statusText];
+    NSString *label = growthText
+        ? [NSString stringWithFormat:WQML(@"APP_ROW_GROWTH_A11Y", @"%@，%@，较上次扫描 %@"),
+           app.displayName, app.statusText, growthText]
+        : [NSString stringWithFormat:@"%@，%@", app.displayName, app.statusText];
+    self.accessibilityLabel = limited
+        ? [NSString stringWithFormat:WQML(@"APP_ROW_LIMITED_A11Y", @"%@，访问受限"), label]
+        : label;
 }
 
 - (void)refreshIconWithApp:(WQMAppModel *)app
 {
-    UIListContentConfiguration *configuration =
-        (UIListContentConfiguration *)self.listContentView.configuration;
-    configuration.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier
-                                                         displayName:app.displayName];
-    self.listContentView.configuration = configuration;
+    _icon.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
+}
+
+/// The empty states: a symbol on the disc, a title and a hint, nothing on the trailing side.
+- (void)configureMessage:(NSString *)title detail:(NSString *)detail symbol:(UIImage *)symbol
+{
+    [_sizeCounter stop];
+    _appKey = nil;
+    _showsSize = NO;
+    _showsGrowth = NO;
+    [self applyLayoutForTextSize];
+    _trail.hidden = YES;
+    _disc.hidden = NO;
+    _icon.image = [symbol imageWithTintColor:UIColor.secondaryLabelColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    _icon.contentMode = UIViewContentModeCenter;
+    _nameLabel.text = title;
+    _detailLabel.text = detail;
+    _detailLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    _detailLabel.numberOfLines = 0;
+    _detailLabel.lineBreakMode = NSLineBreakByWordWrapping;
 }
 
 - (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status
 {
-    UIListContentConfiguration *configuration = (UIListContentConfiguration *)self.listContentView.configuration;
-    configuration.attributedText = nil;
-    configuration.text = scanning
-        ? WQML(@"SCANNING_APPS", @"正在扫描")
-        : WQML(@"NO_APPS_FOUND", @"未找到 App");
-    configuration.secondaryText = status.length
-        ? status
-        : WQML(@"APPS_EMPTY_HINT", @"下拉刷新或检查 App Group");
-    configuration.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    configuration.textProperties.color = WQMTheme.textPrimaryColor;
-    configuration.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    configuration.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    configuration.image = scanning
-        ? [UIImage imageNamed:@"Scan"]
-        : [UIImage systemImageNamed:@"rectangle.dashed"];
-    configuration.imageProperties.tintColor = WQMTheme.textSecondaryColor;
-    self.listContentView.configuration = configuration;
+    _clearFiltersButton.hidden = YES;
+    self.accessibilityCustomActions = nil;
+    [self configureMessage:scanning ? WQML(@"SCANNING_APPS", @"正在扫描") : WQML(@"NO_APPS_FOUND", @"未找到 App")
+                    detail:status.length ? status : WQML(@"APPS_EMPTY_HINT", @"下拉刷新或检查 App Group")
+                    symbol:scanning ? [UIImage imageNamed:@"Scan"] : [UIImage systemImageNamed:@"rectangle.dashed"]];
     self.accessibilityIdentifier = scanning ? @"apps.loading" : @"apps.empty";
     self.accessibilityLabel = scanning
         ? WQML(@"SCANNING_APPS_A11Y", @"正在扫描应用")
         : WQML(@"NO_APPS_FOUND_A11Y", @"未找到应用");
 }
 
-- (void)configureEmptyFiltered
+- (void)configureEmptyFilteredCanClearFilters:(BOOL)canClearFilters
 {
-    UIListContentConfiguration *configuration = (UIListContentConfiguration *)self.listContentView.configuration;
-    configuration.attributedText = nil;
-    configuration.text = WQML(@"APP_NO_MATCH", @"没有符合筛选的 App");
-    configuration.secondaryText = WQML(@"APP_ADJUST_FILTER", @"调整搜索或筛选条件");
-    configuration.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    configuration.textProperties.color = WQMTheme.textPrimaryColor;
-    configuration.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    configuration.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    configuration.image = [UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"];
-    configuration.imageProperties.tintColor = WQMTheme.textSecondaryColor;
-    self.listContentView.configuration = configuration;
+    NSString *clearTitle = WQML(@"APP_FILTER_CLEAR", @"清除筛选");
+    UIButtonConfiguration *clear = _clearFiltersButton.configuration;
+    clear.title = clearTitle;
+    _clearFiltersButton.configuration = clear;
+    _clearFiltersButton.hidden = !canClearFilters;
+    // VoiceOver reads the cell as one element; the button is offered as its action.
+    __weak typeof(self) weakSelf = self;
+    self.accessibilityCustomActions = canClearFilters ? @[
+        [[UIAccessibilityCustomAction alloc] initWithName:clearTitle actionHandler:
+            ^BOOL(__unused UIAccessibilityCustomAction *action) {
+                dispatch_block_t handler = weakSelf.clearFiltersHandler;
+                if (handler) handler();
+                return handler != nil;
+            }],
+    ] : nil;
+    [self configureMessage:WQML(@"APP_NO_MATCH", @"没有符合筛选的 App")
+                    detail:WQML(@"APP_ADJUST_FILTER", @"调整搜索或筛选条件")
+                    symbol:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]];
     self.accessibilityIdentifier = @"apps.empty.filtered";
     self.accessibilityLabel = WQML(@"APP_NO_MATCH", @"没有符合筛选的 App");
 }
 
 - (void)playEntranceWithDelay:(NSTimeInterval)delay
 {
-    [WQMTheme animateEntrance:self.cardView delay:delay];
+    WQMMotionRiseIn(_card, 0.52, delay);
 }
+
+- (void)slideFromOffset:(CGFloat)offset delay:(NSTimeInterval)delay
+{
+    if (WQMTheme.shouldReduceMotion) return;
+    // Added on top of whatever the card is doing, so a press or another slide is not cut short.
+    CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+    slide.fromValue = @(offset);
+    slide.toValue = @0;
+    slide.additive = YES;
+    slide.duration = 0.48;
+    slide.beginTime = CACurrentMediaTime() + delay;
+    slide.fillMode = kCAFillModeBackwards;
+    slide.timingFunction = WQMMotionEaseOutFunction();
+    [_card.layer addAnimation:slide forKey:nil];
+}
+
+- (void)playAppearWithDelay:(NSTimeInterval)delay
+{
+    if (WQMTheme.shouldReduceMotion) return;
+    UIView *card = _card;
+    [UIView performWithoutAnimation:^{
+        card.alpha = 0;
+        card.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    }];
+    WQMMotionAnimate(0.32, delay, ^{
+        card.alpha = 1;
+        card.transform = CGAffineTransformIdentity;
+    }, nil);
+}
+
+- (void)countSizeFromBytes:(unsigned long long)bytes growthWasShown:(BOOL)growthWasShown
+{
+    if (WQMTheme.shouldReduceMotion || !self.window) return;
+    if (_showsGrowth && !growthWasShown) {
+        UILabel *growth = _growthLabel;
+        [UIView performWithoutAnimation:^{
+            growth.alpha = 0;
+            growth.transform = CGAffineTransformMakeTranslation(0, -4);
+        }];
+        WQMMotionAnimate(0.32, 0.2, ^{
+            growth.alpha = 1;
+            growth.transform = CGAffineTransformIdentity;
+        }, nil);
+    }
+    if (!_showsSize || bytes == _shownBytes) return;
+    NSString *final = _sizeLabel.text;
+    __weak UILabel *label = _sizeLabel;
+    if (!_sizeCounter) _sizeCounter = [WQMMotionCounter new];
+    [_sizeCounter countFrom:(double)bytes to:(double)_shownBytes duration:0.6 update:^(double value, BOOL finished) {
+        label.text = finished ? final : WQMFormatBytes((unsigned long long)value);
+    }];
+    // A ring leaves the capsule and fades: this is the size that changed.
+    CALayer *ring = [CALayer layer];
+    ring.frame = _capsule.bounds;
+    ring.cornerRadius = _capsule.layer.cornerRadius;
+    ring.cornerCurve = kCACornerCurveContinuous;
+    ring.borderWidth = 2;
+    ring.borderColor = [UIColor colorWithRed:0.64 green:0.44 blue:0.94 alpha:0.6].CGColor;
+    ring.opacity = 0;
+    [_capsule.layer addSublayer:ring];
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [ring removeFromSuperlayer]; }];
+    CABasicAnimation *spread = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    spread.fromValue = @1;
+    spread.toValue = @1.22;
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @1;
+    fade.toValue = @0;
+    CAAnimationGroup *flash = [CAAnimationGroup animation];
+    flash.animations = @[spread, fade];
+    flash.duration = 0.7;
+    flash.timingFunction = WQMMotionEaseOutFunction();
+    [ring addAnimation:flash forKey:@"flash"];
+    [CATransaction commit];
+}
+
 - (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated
 {
     [super setHighlighted:highlighted animated:animated];
-    [WQMTheme animatePress:self.cardView pressed:highlighted];
+    if (WQMTheme.shouldReduceMotion) {
+        [WQMTheme animatePress:_card pressed:highlighted];
+        return;
+    }
+    WQMMotionPress(_card, highlighted);
 }
 
 @end
@@ -521,9 +1522,11 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 @end
 
-@interface WQMAppsViewController () <UIAdaptivePresentationControllerDelegate>
+@interface WQMAppsViewController () <UIAdaptivePresentationControllerDelegate, UISearchResultsUpdating>
 @property (nonatomic, strong, nullable) UIVisualEffectView *sheetBlurView;
 @end
+
+static BOOL WQMUIHidesFixtureSpinner(void);
 
 @implementation WQMAppsViewController {
     NSArray<WQMAppModel *> *_apps;
@@ -537,9 +1540,27 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     BOOL _scanning;
     WQMConfirmationGate *_restoreGate;
     WQMAppsSummaryView *_summaryView;
+    /// Search lives behind the magnifier in the navigation bar.
+    UISearchController *_searchController;
+    /// Change of all measured app data since the last comparable scan; nil when there is none.
+    NSNumber *_appDataDelta;
+    /// Totals of all measured app data over the recent scans, oldest first.
+    NSArray<NSNumber *> *_totalSamples;
+    /// How many backups there are, for Batch backup on the tools page.
+    NSUInteger _backupCount;
+    BOOL _storageKnown;
+    unsigned long long _storageTotal;
+    unsigned long long _storageAvailable;
+    UIBarButtonItem *_toolsItem;
     WQMAppModel *_growthApp;
+    long long _growthAmount;
+    /// Bundle identifier → bytes gained since the last comparable scan (> 0 only).
+    NSDictionary<NSString *, NSNumber *> *_growthByApp;
     NSUInteger _growthGeneration;
     NSMutableSet<NSString *> *_animatedApps;
+    /// When the screen first came on: rows wait for the cards above them to start.
+    CFTimeInterval _entranceStart;
+    BOOL _didEnter;
     NSDate *_cacheLoadedAt;
     BOOL _presentedFixtureActions;
     BOOL _pushedFixtureLens;
@@ -548,6 +1569,7 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     WQMAppSizeFilter _sizeFilter;
     WQMAppSourceFilter _sourceFilter;
     WQMAppSortOrder _sortOrder;
+    UIBarButtonItem *_filterItem;
 }
 
 - (instancetype)init
@@ -565,30 +1587,42 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 {
     [super viewDidLoad];
     self.title = WQML(@"TAB_APPS", @"应用");
-    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    [self updateFilterButtons];
+    [self installNavigationBar];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
     self.tableView.accessibilityIdentifier = @"apps.table";
-    self.tableView.backgroundColor = WQMTheme.canvasColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 68;
-    self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
+    self.tableView.estimatedRowHeight = 76;
+    self.tableView.sectionHeaderTopPadding = 0;
     self.tableView.contentInset = UIEdgeInsetsMake(4, 0, 24, 0);
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     self.definesPresentationContext = YES;
     _animatedApps = [NSMutableSet new];
 
     _summaryView = [[WQMAppsSummaryView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 146)];
-    _summaryView.searchBar.delegate = self;
-    [_summaryView.growthButton addTarget:self action:@selector(openRecentGrowth)
-                        forControlEvents:UIControlEventPrimaryActionTriggered];
+    [_summaryView.rescanButton addTarget:self action:@selector(refreshApps) forControlEvents:UIControlEventPrimaryActionTriggered];
+    [_summaryView.batchButton addTarget:self action:@selector(showBackupQueue) forControlEvents:UIControlEventPrimaryActionTriggered];
+    [_summaryView.changesTile addTarget:self action:@selector(showStorageChanges) forControlEvents:UIControlEventTouchUpInside];
+    [_summaryView.allToolsButton addTarget:self action:@selector(showAllTools) forControlEvents:UIControlEventPrimaryActionTriggered];
+    [_summaryView.backupTile addTarget:self action:@selector(showBackupsTab) forControlEvents:UIControlEventTouchUpInside];
+    // Endless animations keep XCUITest waiting for the app to settle; fixtures get the plain spinner.
+    _summaryView.continuousScanMotion = !WQMUIHidesFixtureSpinner();
     self.tableView.tableHeaderView = _summaryView;
-    [_summaryView setApps:@[] status:WQML(@"PREPARING_SCAN", @"准备扫描") scanning:YES stale:NO];
+    [self updateFilterControls];
+    [self updateListTitle];
+    // The header is sized by hand in viewDidLayoutSubviews; its filter tokens
+    // need rebuilding at a new text size.
+    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
+                       withTarget:self
+                           action:@selector(contentSizeDidChange)];
+    [_summaryView setStorage:(WQMStorageSplit){0} fractions:@[] status:WQML(@"PREPARING_SCAN", @"准备扫描")
+                    scanning:YES stale:NO];
+    [self refreshDeviceStorage];
+    [self refreshBackupSummary];
     UITapGestureRecognizer *dismissTap =
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard:)];
     dismissTap.cancelsTouchesInView = NO;
-    dismissTap.delegate = self;
     [self.tableView addGestureRecognizer:dismissTap];
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(appIconDidResolve:)
@@ -635,7 +1669,18 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [self updateSummary];
         if (!self.refreshControl.isRefreshing && !WQMUIHidesFixtureSpinner()) [self.refreshControl beginRefreshing];
     }
+    [self refreshDeviceStorage];
+    [self refreshBackupSummary];
     [self flushDeferredListUpdates];
+}
+
+- (void)viewIsAppearing:(BOOL)animated
+{
+    [super viewIsAppearing:animated];
+    if (_didEnter) return;
+    _didEnter = YES;
+    _entranceStart = CACurrentMediaTime();
+    [_summaryView playEntrance];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -683,6 +1728,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         else if ([feature isEqual:@"audit"]) [self showFileAudit];
         else if ([feature isEqual:@"search"]) [self showGlobalSearch];
         else if ([feature isEqual:@"containers"]) [self showContainers];
+        else if ([feature isEqual:@"tools"]) [self showAllTools];
         else if ([feature isEqual:@"selection"]) [self.navigationController pushViewController:[[WQMBackupSelectionViewController alloc] initWithApp:app completion:^(WQMBackupScopeDescriptor *selection) {}] animated:NO];
         else if ([feature isEqual:@"backup"] || [feature isEqual:@"compare"]) {
             NSArray *records = [WQMBackupStore allBackups];
@@ -726,52 +1772,20 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 - (void)dismissSearchKeyboard
 {
     [self.view endEditing:YES];
-    [_summaryView.searchBar resignFirstResponder];
+    [_searchController.searchBar resignFirstResponder];
 }
 
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-       shouldReceiveTouch:(UITouch *)touch
-{
-    if (gestureRecognizer.view == self.tableView &&
-        [touch.view isDescendantOfView:_summaryView.searchBar]) {
-        return NO;
-    }
-    return YES;
-}
+#pragma mark - Search
 
-- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController
 {
+    NSString *query = [searchController.searchBar.text stringByTrimmingCharactersInSet:
+                       NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ((query.length ? query : nil) == _query || [query isEqualToString:_query]) return;
     [WQMAppIconService cancelPendingRequests];
-    _query = [searchText stringByTrimmingCharactersInSet:
-              NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    _query = query.length ? query : nil;
     [self rebuildVisibleApps];
     [_animatedApps removeAllObjects];
-    _pendingDataReload = NO;
-    [self.tableView reloadData];
-}
-
-- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar
-{
-    [self dismissSearchKeyboard];
-}
-
-- (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar
-{
-    [searchBar setShowsCancelButton:YES animated:YES];
-}
-
-- (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar
-{
-    [searchBar setShowsCancelButton:NO animated:NO];
-}
-
-- (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar
-{
-    [WQMAppIconService cancelPendingRequests];
-    searchBar.text = @"";
-    _query = nil;
-    [self rebuildVisibleApps];
-    [self dismissSearchKeyboard];
     _pendingDataReload = NO;
     [self.tableView reloadData];
 }
@@ -861,7 +1875,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         : WQML(@"SCANNING_APPS", @"正在查找 App…");
     _statusStale = NO;
     [_animatedApps removeAllObjects];
-    [_summaryView setApps:_apps status:[self taggedStatus:_status] scanning:YES stale:NO];
+    [self updateSummary];
     if (!WQMUIHidesFixtureSpinner()) [self.refreshControl beginRefreshing];
     if (!_apps.count) [self.tableView reloadData];
 
@@ -935,7 +1949,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         }];
     if (index == NSNotFound || index >= (NSUInteger)[self.tableView numberOfRowsInSection:0]) return;
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
-    WQMAppCardCell *cell = (WQMAppCardCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+    WQMAppRowCell *cell = (WQMAppRowCell *)[self.tableView cellForRowAtIndexPath:indexPath];
     if (cell) [cell refreshIconWithApp:_visibleApps[index]];
 }
 
@@ -946,14 +1960,88 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         _pendingDataReload = YES;
         return;
     }
-    [self.tableView reloadData];
+    [self reloadListAnimated];
 }
 
 - (void)flushDeferredListUpdates
 {
     if (_pendingDataReload) {
         _pendingDataReload = NO;
-        [self.tableView reloadData];
+        [self reloadListAnimated];
+    }
+}
+
+/// Redraws the list after its order or its rows changed. Rows that stay slide
+/// to their new places, rows that are new fade in, rows that left fade out,
+/// and a size that changed counts to its new value. The header may have
+/// changed height too (filter tokens): the rows slide for that as well.
+- (void)reloadListAnimated
+{
+    UITableView *table = self.tableView;
+    NSMutableDictionary<NSString *, WQMAppRowCell *> *rows = [NSMutableDictionary new];
+    NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *before = [NSMutableDictionary new];
+    if (self.view.window && !WQMTheme.shouldReduceMotion) {
+        for (UITableViewCell *cell in table.visibleCells) {
+            if (![cell isKindOfClass:WQMAppRowCell.class]) continue;
+            WQMAppRowCell *row = (WQMAppRowCell *)cell;
+            if (!row.appKey) continue;
+            rows[row.appKey] = row;
+            before[row.appKey] = @[@(CGRectGetMinY(row.frame)), @(row.shownBytes), @(row.showsGrowth)];
+        }
+    }
+    if (!before.count || !_visibleApps.count) {
+        // From or to an empty state there is nothing to slide: the rows make their entrance.
+        if (self.view.window && !before.count) [_animatedApps removeAllObjects];
+        [table reloadData];
+        return;
+    }
+    NSMutableSet<NSString *> *staying = [NSMutableSet new];
+    for (WQMAppModel *app in _visibleApps) [staying addObject:WQMAppsRowKey(app)];
+    NSMutableArray<UIView *> *ghosts = [NSMutableArray new];
+    [rows enumerateKeysAndObjectsUsingBlock:^(NSString *key, WQMAppRowCell *row, __unused BOOL *stop) {
+        if ([staying containsObject:key]) return;
+        UIView *ghost = [row snapshotViewAfterScreenUpdates:NO];
+        if (!ghost) return;
+        ghost.frame = row.frame;
+        ghost.userInteractionEnabled = NO;
+        ghost.isAccessibilityElement = NO;
+        [ghosts addObject:ghost];
+    }];
+    [rows removeAllObjects];
+    [_animatedApps unionSet:staying];   // These rows move; they do not make an entrance.
+    [table reloadData];
+    // Twice: the first pass gives the header its new height, the second lays the rows out under it.
+    [self.view layoutIfNeeded];
+    [table layoutIfNeeded];
+
+    CGFloat reach = table.bounds.size.height;
+    NSArray<UITableViewCell *> *cells = [table.visibleCells sortedArrayUsingComparator:
+        ^NSComparisonResult(UITableViewCell *a, UITableViewCell *b) {
+            return [@(CGRectGetMinY(a.frame)) compare:@(CGRectGetMinY(b.frame))];
+        }];
+    NSUInteger order = 0;
+    for (UITableViewCell *cell in cells) {
+        if (![cell isKindOfClass:WQMAppRowCell.class]) continue;
+        WQMAppRowCell *row = (WQMAppRowCell *)cell;
+        if (!row.appKey) continue;
+        NSArray<NSNumber *> *was = before[row.appKey];
+        if (!was) {
+            [row playAppearWithDelay:0.09 + order * 0.025];
+        } else {
+            CGFloat offset = MAX(-reach, MIN(reach, was[0].doubleValue - CGRectGetMinY(row.frame)));
+            if (fabs(offset) >= 1) [row slideFromOffset:offset delay:order * 0.022];
+            [row countSizeFromBytes:was[1].unsignedLongLongValue growthWasShown:was[2].boolValue];
+        }
+        order++;
+    }
+    for (UIView *ghost in ghosts) {
+        [table insertSubview:ghost atIndex:0];
+        [UIView animateWithDuration:0.22 delay:0
+                            options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            ghost.alpha = 0;
+            ghost.transform = CGAffineTransformMakeScale(0.94, 0.94);
+        } completion:^(__unused BOOL finished) { [ghost removeFromSuperview]; }];
     }
 }
 
@@ -967,10 +2055,92 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [self flushDeferredListUpdates];
 }
 
+/// The apps with a measured size, largest first.
+- (NSArray<WQMAppModel *> *)measuredAppsBySize
+{
+    NSArray<WQMAppModel *> *measured = [_apps filteredArrayUsingPredicate:
+        [NSPredicate predicateWithBlock:^BOOL(WQMAppModel *app, NSDictionary *__unused bindings) { return app.sizeKnown; }]];
+    return [measured sortedArrayUsingComparator:^NSComparisonResult(WQMAppModel *a, WQMAppModel *b) {
+        return a.dataSize == b.dataSize ? NSOrderedSame : a.dataSize > b.dataSize ? NSOrderedAscending : NSOrderedDescending;
+    }];
+}
+
 - (void)updateSummary
 {
-    [_summaryView setApps:_apps status:[self taggedStatus:_status]
-                  scanning:_scanning stale:_statusStale];
+    NSArray<WQMAppModel *> *bySize = [self measuredAppsBySize];
+    unsigned long long measured = 0, top = 0;
+    NSMutableArray<NSNumber *> *largest = [NSMutableArray new];
+    for (WQMAppModel *app in bySize) {
+        measured += app.dataSize;
+        if (largest.count < 3) {
+            [largest addObject:@(app.dataSize)];
+            top += app.dataSize;
+        }
+    }
+    WQMStorageSplit split = _storageKnown
+        ? WQMStorageSplitMake(_storageTotal, _storageAvailable, measured)
+        : (WQMStorageSplit){0};
+    // Storage bar: the three largest apps, the other apps, then the rest in use.
+    NSMutableArray<NSNumber *> *storage = [NSMutableArray new];
+    if (split.valid) {
+        double total = (double)split.total, scale = measured ? (double)split.apps / (double)measured : 0;
+        for (NSUInteger index = 0; index < 3; index++) {
+            [storage addObject:@(index < largest.count ? largest[index].doubleValue * scale / total : 0)];
+        }
+        [storage addObject:@((double)(measured - top) * scale / total)];
+        [storage addObject:@((double)split.other / total)];
+    }
+    [_summaryView setStorage:split fractions:storage status:[self taggedStatus:_status]
+                    scanning:_scanning stale:_statusStale];
+    [_summaryView setAppData:measured appCount:bySize.count];
+    NSString *grown = _growthApp && _growthAmount > 0 ? (_growthApp.displayName ?: _growthApp.bundleIdentifier) : nil;
+    [_summaryView setChange:_appDataDelta samples:_totalSamples ?: @[] grownApp:grown];
+    BOOL limited = [_apps indexOfObjectPassingTest:^BOOL(WQMAppModel *app, NSUInteger __unused idx, BOOL *__unused stop) {
+        return !app.accessAvailable;
+    }] != NSNotFound;
+    [_summaryView setLegendShowsGrowth:_growthByApp.count > 0 limited:limited];
+    [self.view setNeedsLayout];
+}
+
+/// Reads the device volume off the main thread, then redraws the storage card.
+- (void)refreshDeviceStorage
+{
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        unsigned long long total = 0, available = 0;
+        BOOL known = WQMDeviceStorageRead(NSHomeDirectory(), &total, &available);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self->_storageKnown = known;
+            self->_storageTotal = total;
+            self->_storageAvailable = available;
+            [self updateSummary];
+        });
+    });
+}
+
+/// The newest backup for the Backups card, read off the main thread.
+- (void)refreshBackupSummary
+{
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSArray<WQMBackupRecord *> *backups = [WQMBackupStore allBackups];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self->_backupCount = backups.count;
+            [self->_summaryView setLatestBackup:backups.firstObject count:backups.count];
+            [self.view setNeedsLayout];
+        });
+    });
+}
+
+- (void)showBackupsTab
+{
+    // The Backups tab sits right after Apps.
+    UITabBarController *tabs = self.tabBarController;
+    if (tabs.viewControllers.count > 1) tabs.selectedIndex = 1;
 }
 
 - (void)updateRecentGrowthForApps:(NSArray<WQMAppModel *> *)apps
@@ -981,21 +2151,40 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     dispatch_async(WQMIndexSaveQueue(), ^{
         WQMAppModel *largest = nil;
         long long highest = 0;
-        BOOL comparable = NO;
+        NSMutableDictionary<NSString *, NSNumber *> *growth = [NSMutableDictionary new];
         for (WQMAppModel *app in apps) {
             NSNumber *change = [WQMScanHistory changeForApp:app];
-            comparable = comparable || change != nil;
+            if (change.longLongValue > 0 && app.bundleIdentifier.length) growth[app.bundleIdentifier] = change;
             if (change.longLongValue > highest) {
                 highest = change.longLongValue;
                 largest = app;
             }
         }
+        // All app data against the previous scan, when the two are comparable.
+        NSArray<NSDictionary *> *totals = [WQMScanHistory totalSamples];
+        NSNumber *delta = nil;
+        if (totals.count >= 2 && [totals.lastObject[@"ComparableToPrevious"] boolValue]) {
+            long long now = [totals.lastObject[@"Bytes"] longLongValue];
+            long long before = [totals[totals.count - 2][@"Bytes"] longLongValue];
+            delta = @(now - before);
+        }
+        // The recent run of comparable totals for the trend line.
+        NSMutableArray<NSNumber *> *trend = [NSMutableArray new];
+        for (NSDictionary *sample in totals.reverseObjectEnumerator) {
+            [trend insertObject:@([sample[@"Bytes"] longLongValue]) atIndex:0];
+            if (trend.count >= 8 || ![sample[@"ComparableToPrevious"] boolValue]) break;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || generation != self->_growthGeneration) return;
             self->_growthApp = largest;
-            [self->_summaryView setGrowthApp:largest change:highest comparable:comparable];
-            [self.view setNeedsLayout];
+            self->_growthAmount = highest;
+            self->_growthByApp = growth;
+            self->_appDataDelta = delta;
+            self->_totalSamples = trend;
+            [self updateToolsMenu];
+            [self updateSummary];
+            [self reloadAppListForDataChange];
         });
     });
 }
@@ -1023,90 +2212,245 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     return status;
 }
 
-- (void)updateFilterButtons
+/// A small "应用" on the leading side, and search, filter and tools on the
+/// trailing side. No large title: the storage card is the screen's headline.
+- (void)installNavigationBar
 {
-    NSString *sizeTitle = _sizeFilter == WQMAppSizeFilterAll ? WQML(@"APP_FILTER_SIZE", @"大小")
-        : _sizeFilter == WQMAppSizeFilterLarge ? WQML(@"APP_SIZE_LARGE", @"大型")
+    UINavigationItem *item = self.navigationItem;
+    item.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    // The centred title gives way to the leading one.
+    item.titleView = [UIView new];
+
+    UILabel *title = [UILabel new];
+    title.text = self.title;
+    title.font = WQMAppsFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.textColor = UIColor.labelColor;
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+    UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
+    titleItem.hidesSharedBackground = YES;
+    item.leftBarButtonItem = titleItem;
+
+    // A clear bar over the plain page; the system's scroll edge effect keeps it
+    // readable once the list runs underneath.
+    UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
+    [appearance configureWithTransparentBackground];
+    appearance.titleTextAttributes = self.navigationController.navigationBar.standardAppearance.titleTextAttributes ?: @{};
+    item.standardAppearance = appearance;
+    item.compactAppearance = appearance;
+    item.scrollEdgeAppearance = appearance;
+
+    _searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
+    _searchController.searchResultsUpdater = self;
+    _searchController.obscuresBackgroundDuringPresentation = NO;
+    _searchController.searchBar.placeholder = WQML(@"SEARCH_APPS", @"搜索 App");
+    _searchController.searchBar.searchTextField.accessibilityIdentifier = @"apps.search.field";
+    item.searchController = _searchController;
+    // Only a magnifier until it is tapped; it then opens in the bar itself.
+    item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
+    item.searchBarPlacementAllowsToolbarIntegration = NO;
+    UIBarButtonItem *search = item.searchBarPlacementBarButtonItem;
+    search.accessibilityIdentifier = @"apps.search";
+
+    _filterItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] menu:nil];
+    _filterItem.accessibilityIdentifier = @"apps.filter";
+    [self updateToolsMenu];
+    // Rightmost first: the bar reads [search | filter | tools].
+    item.rightBarButtonItems = @[_toolsItem, _filterItem, search];
+}
+
+/// The tools button: a menu of the tools, led by the app that grew most since
+/// the last scan. A red dot on the button says something grew.
+- (void)updateToolsMenu
+{
+    __weak typeof(self) weakSelf = self;
+    UIMenu *tools = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+        [UIAction actionWithTitle:WQML(@"SPACE_CHANGES", @"空间变化") image:[UIImage systemImageNamed:@"chart.line.uptrend.xyaxis"] identifier:nil handler:^(UIAction *action) { [weakSelf showStorageChanges]; }],
+        [UIAction actionWithTitle:WQML(@"APP_TOOL_LARGE_FILES", @"大文件") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action) { [weakSelf showFileAudit]; }],
+        [UIAction actionWithTitle:WQML(@"APP_TOOL_SEARCH_FILES", @"搜文件") image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *action) { [weakSelf showGlobalSearch]; }],
+        [UIAction actionWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") image:[UIImage systemImageNamed:@"square.stack.3d.up"] identifier:nil handler:^(UIAction *action) { [weakSelf showBackupQueue]; }],
+        [UIAction actionWithTitle:WQML(@"APP_TOOL_SHARED_DATA", @"共享数据") image:[UIImage systemImageNamed:@"shippingbox"] identifier:nil handler:^(UIAction *action) { [weakSelf showContainers]; }],
+    ]];
+    NSMutableArray<UIMenuElement *> *children = [NSMutableArray new];
+    if (_growthApp && _growthAmount > 0) {
+        UIAction *growth = [UIAction actionWithTitle:WQML(@"APP_RECENT_GROWTH", @"最近变大")
+                                               image:[UIImage systemImageNamed:@"arrow.up.right"]
+                                          identifier:nil
+                                             handler:^(__unused UIAction *action) { [weakSelf openRecentGrowth]; }];
+        growth.subtitle = [NSString stringWithFormat:WQML(@"APP_RECENT_GROWTH_DETAIL", @"%@  %@ · 较上次扫描"),
+                           _growthApp.displayName ?: _growthApp.bundleIdentifier,
+                           [@"+" stringByAppendingString:WQMFormatBytes((unsigned long long)_growthAmount)]];
+        [children addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil
+                                          options:UIMenuOptionsDisplayInline children:@[growth]]];
+    }
+    [children addObject:tools];
+    UIMenu *menu = [UIMenu menuWithTitle:WQML(@"APP_TOOLS_MENU", @"工具") children:children];
+    if (!_toolsItem) {
+        _toolsItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"] menu:menu];
+        _toolsItem.accessibilityIdentifier = @"apps.tools";
+        _toolsItem.accessibilityLabel = WQML(@"APP_TOOLS", @"应用工具");
+    } else {
+        _toolsItem.menu = menu;
+    }
+    BOOL grew = _growthApp && _growthAmount > 0;
+    if (grew) {
+        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+        dot.backgroundColor = UIColor.systemRedColor;
+        _toolsItem.badge = dot;
+    } else {
+        _toolsItem.badge = nil;
+    }
+    _toolsItem.accessibilityValue = grew ? WQML(@"APP_RECENT_GROWTH", @"最近变大") : nil;
+}
+
+- (BOOL)hasActiveFilter
+{
+    return _sizeFilter != WQMAppSizeFilterAll || _sourceFilter != WQMAppSourceFilterAll;
+}
+
+/// Refreshes everything that shows the filters and the sort: the sort and
+/// filter buttons in the navigation bar (one glass group), their menus, and
+/// the tokens of the active filters under the search field.
+- (void)updateFilterControls
+{
+    NSString *sizeLabel = WQML(@"APP_FILTER_SIZE", @"占用大小");
+    NSString *sourceLabel = WQML(@"APP_FILTER_SOURCE", @"来源");
+    NSString *sizeValue = _sizeFilter == WQMAppSizeFilterLarge ? WQML(@"APP_SIZE_LARGE", @"大型")
         : _sizeFilter == WQMAppSizeFilterMedium ? WQML(@"APP_SIZE_MEDIUM", @"中型")
         : _sizeFilter == WQMAppSizeFilterSmall ? WQML(@"APP_SIZE_SMALL", @"小型")
-        : WQML(@"APP_SIZE_UNKNOWN", @"未知");
-    UIMenu *sizeMenu = [UIMenu menuWithChildren:@[
-        [self appSizeAction:WQMAppSizeFilterAll title:WQML(@"APP_FILTER_ALL", @"全部") symbol:@"circle.grid.2x2"],
-        [self appSizeAction:WQMAppSizeFilterLarge title:WQML(@"APP_SIZE_LARGE", @"大型") symbol:@"arrow.up.circle"],
-        [self appSizeAction:WQMAppSizeFilterMedium title:WQML(@"APP_SIZE_MEDIUM", @"中型") symbol:@"circle"],
-        [self appSizeAction:WQMAppSizeFilterSmall title:WQML(@"APP_SIZE_SMALL", @"小型") symbol:@"arrow.down.circle"],
-        [self appSizeAction:WQMAppSizeFilterUnknown title:WQML(@"APP_SIZE_UNKNOWN", @"未知") symbol:@"questionmark.circle"],
-    ]];
-
-    NSString *sourceTitle = _sourceFilter == WQMAppSourceFilterAll ? WQML(@"APP_FILTER_SOURCE", @"来源")
-        : _sourceFilter == WQMAppSourceFilterSystem ? WQML(@"APP_SOURCE_SYSTEM", @"系统")
-        : WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方");
-    UIMenu *sourceMenu = [UIMenu menuWithChildren:@[
-        [self appSourceAction:WQMAppSourceFilterAll title:WQML(@"APP_FILTER_ALL", @"全部") symbol:@"tray.full"],
-        [self appSourceAction:WQMAppSourceFilterSystem title:WQML(@"APP_SOURCE_SYSTEM", @"系统") symbol:@"apple.logo"],
-        [self appSourceAction:WQMAppSourceFilterThirdParty title:WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方") symbol:@"square.grid.2x2"],
-    ]];
-
-    NSString *sortTitle = _sortOrder == WQMAppSortOrderName ? WQML(@"APP_SORT_NAME", @"名称")
-        : _sortOrder == WQMAppSortOrderSizeDescending ? WQML(@"APP_SORT_SIZE", @"大小")
-        : WQML(@"APP_SORT", @"排序");
-    UIMenu *sortMenu = [UIMenu menuWithChildren:@[
-        [self appSortAction:WQMAppSortOrderDefault title:WQML(@"APP_SORT_DEFAULT", @"扫描顺序") symbol:@"arrow.clockwise"],
-        [self appSortAction:WQMAppSortOrderName title:WQML(@"APP_SORT_NAME", @"名称") symbol:@"textformat.abc"],
-        [self appSortAction:WQMAppSortOrderSizeDescending title:WQML(@"APP_SORT_SIZE", @"大小") symbol:@"internaldrive"],
-    ]];
-
-    UIButton *sizeButton = [self menuBarButtonWithTitle:sizeTitle
-                                                   menu:sizeMenu
-                                             identifier:@"apps.filter.size"
-                                                  label:WQML(@"APP_FILTER_SIZE", @"大小")];
-    UIButton *sourceButton = [self menuBarButtonWithTitle:sourceTitle
-                                                     menu:sourceMenu
-                                               identifier:@"apps.filter.source"
-                                                    label:WQML(@"APP_FILTER_SOURCE", @"来源")];
-    UIButton *sortButton = [self menuBarButtonWithTitle:sortTitle
-                                                   menu:sortMenu
-                                             identifier:@"apps.sort"
-                                                  label:WQML(@"APP_SORT", @"排序")];
-
-    UIStackView *group = [[UIStackView alloc] initWithArrangedSubviews:@[sizeButton, sourceButton, sortButton]];
-    group.axis = UILayoutConstraintAxisHorizontal;
-    group.alignment = UIStackViewAlignmentCenter;
-    group.spacing = 14;
-    self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithCustomView:group]];
+        : _sizeFilter == WQMAppSizeFilterUnknown ? WQML(@"APP_SIZE_UNKNOWN", @"未知")
+        : nil;
+    NSString *sourceValue = _sourceFilter == WQMAppSourceFilterSystem ? WQML(@"APP_SOURCE_SYSTEM", @"系统")
+        : _sourceFilter == WQMAppSourceFilterThirdParty ? WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方")
+        : nil;
+    BOOL filtering = self.hasActiveFilter;
     __weak typeof(self) weakSelf = self;
-    UIMenu *tools = [UIMenu menuWithChildren:@[
-        [UIAction actionWithTitle:WQML(@"SPACE_CHANGES", @"空间变化") image:[UIImage systemImageNamed:@"chart.line.uptrend.xyaxis"] identifier:nil handler:^(UIAction *action) { [weakSelf showStorageChanges]; }],
-        [UIAction actionWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") image:[UIImage systemImageNamed:@"square.stack.3d.up"] identifier:nil handler:^(UIAction *action) { [weakSelf showBackupQueue]; }],
-        [UIAction actionWithTitle:WQML(@"AUDIT_TOOL_TITLE", @"大文件与重复文件") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action) { [weakSelf showFileAudit]; }],
-        [UIAction actionWithTitle:WQML(@"GLOBAL_SEARCH_TITLE", @"全局文件搜索") image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *action) { [weakSelf showGlobalSearch]; }],
-        [UIAction actionWithTitle:WQML(@"CONTAINERS_TITLE", @"共享容器") image:[UIImage systemImageNamed:@"box.truck.badge.clock"] identifier:nil handler:^(UIAction *action) { [weakSelf showContainers]; }],
+
+    // Filter menu: a source section, a size section, then Clear Filters while any is on.
+    UIMenu *sourceSection = [UIMenu menuWithTitle:sourceLabel image:nil identifier:nil
+                                          options:UIMenuOptionsDisplayInline children:@[
+        [self appSourceAction:WQMAppSourceFilterAll title:WQML(@"APP_FILTER_ALL", @"全部") symbol:@"tray.full"],
+        [self appSourceAction:WQMAppSourceFilterThirdParty title:WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方") symbol:@"square.grid.2x2"],
+        [self appSourceAction:WQMAppSourceFilterSystem title:WQML(@"APP_SOURCE_SYSTEM", @"系统") symbol:@"apple.logo"],
     ]];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:tools];
-    self.navigationItem.leftBarButtonItem.accessibilityLabel = WQML(@"APP_TOOLS", @"应用工具");
+    UIMenu *sizeSection = [UIMenu menuWithTitle:sizeLabel image:nil identifier:nil
+                                        options:UIMenuOptionsDisplayInline children:@[
+        [self appSizeAction:WQMAppSizeFilterAll title:WQML(@"APP_FILTER_ALL", @"全部") subtitle:nil symbol:@"circle.grid.2x2"],
+        [self appSizeAction:WQMAppSizeFilterLarge title:WQML(@"APP_SIZE_LARGE", @"大型")
+                   subtitle:WQML(@"APP_SIZE_LARGE_HINT", @"1 GB 以上") symbol:@"arrow.up.circle"],
+        [self appSizeAction:WQMAppSizeFilterMedium title:WQML(@"APP_SIZE_MEDIUM", @"中型")
+                   subtitle:WQML(@"APP_SIZE_MEDIUM_HINT", @"100 MB – 1 GB") symbol:@"circle"],
+        [self appSizeAction:WQMAppSizeFilterSmall title:WQML(@"APP_SIZE_SMALL", @"小型")
+                   subtitle:WQML(@"APP_SIZE_SMALL_HINT", @"100 MB 以下") symbol:@"arrow.down.circle"],
+        [self appSizeAction:WQMAppSizeFilterUnknown title:WQML(@"APP_SIZE_UNKNOWN", @"未知")
+                   subtitle:WQML(@"APP_SIZE_UNKNOWN_HINT", @"还没算出大小") symbol:@"questionmark.circle"],
+    ]];
+    NSMutableArray<UIMenuElement *> *filterChildren = [@[sourceSection, sizeSection] mutableCopy];
+    if (filtering) {
+        UIAction *clear = [UIAction actionWithTitle:WQML(@"APP_FILTER_CLEAR", @"清除筛选")
+                                              image:[UIImage systemImageNamed:@"xmark.circle"]
+                                         identifier:nil
+                                            handler:^(__unused UIAction *action) { [weakSelf clearFilters]; }];
+        clear.attributes = UIMenuElementAttributesDestructive;
+        [filterChildren addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil
+                                                options:UIMenuOptionsDisplayInline children:@[clear]]];
+    }
+
+    UIMenu *sortMenu = [UIMenu menuWithTitle:WQML(@"APP_SORT", @"排序") children:@[
+        [self sortActionWithTitle:WQML(@"APP_SORT_NAME", @"名称")
+                          primary:WQMAppSortOrderName reverse:WQMAppSortOrderNameDescending],
+        [self sortActionWithTitle:WQML(@"APP_SORT_SIZE", @"占用大小")
+                          primary:WQMAppSortOrderSizeDescending reverse:WQMAppSortOrderSizeAscending],
+        [self sortActionWithTitle:WQML(@"APP_SORT_DEFAULT", @"扫描顺序")
+                          primary:WQMAppSortOrderDefault reverse:WQMAppSortOrderDefault],
+    ]];
+
+    // Sorting sits with the list it orders: the "⇅ 占用大小" button above the rows.
+    _summaryView.sortButton.menu = sortMenu;
+    _filterItem.menu = [UIMenu menuWithChildren:filterChildren];
+    _filterItem.accessibilityLabel = WQML(@"APP_FILTER", @"筛选");
+    NSMutableArray<NSString *> *active = [NSMutableArray new];
+    if (sourceValue) [active addObject:sourceValue];
+    if (sizeValue) [active addObject:sizeValue];
+    _filterItem.accessibilityValue = active.count ? [active componentsJoinedByString:@", "]
+                                                  : WQML(@"APP_FILTER_NONE", @"未筛选");
+    // On: the funnel turns blue and carries a dot.
+    _filterItem.tintColor = filtering ? WQMFilterTint() : nil;
+    if (filtering) {
+        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+        dot.backgroundColor = WQMFilterTint();
+        _filterItem.badge = dot;
+    } else {
+        _filterItem.badge = nil;
+    }
+
+    // Tokens for what is on, so nobody wonders why the list is short.
+    NSMutableArray<UIButton *> *tokens = [NSMutableArray new];
+    if (sourceValue) {
+        [tokens addObject:[self filterToken:sourceValue identifier:@"apps.filter.token.source"
+                                  dimension:sourceLabel action:@selector(clearSourceFilter)]];
+    }
+    if (sizeValue) {
+        [tokens addObject:[self filterToken:sizeValue identifier:@"apps.filter.token.size"
+                                  dimension:sizeLabel action:@selector(clearSizeFilter)]];
+    }
+    if (tokens.count > 1) {
+        WQMAppsFilterToken *clearAll = [WQMAppsFilterToken tokenWithTitle:WQML(@"APP_FILTER_CLEAR_ALL_SHORT", @"清除")
+                                                               showsCross:NO];
+        clearAll.accessibilityIdentifier = @"apps.filter.clear-all";
+        clearAll.accessibilityLabel = WQML(@"APP_FILTER_CLEAR", @"清除筛选");
+        [clearAll addTarget:self action:@selector(clearFilters) forControlEvents:UIControlEventPrimaryActionTriggered];
+        [tokens addObject:clearAll];
+    }
+    [_summaryView setFilterTokens:tokens];
+    [self.view setNeedsLayout];
 }
 
-/// Compact bar button for the filter and sort menus: text only at 12 pt, because
-/// three of them share the navigation bar. The title carries the current value.
-- (UIButton *)menuBarButtonWithTitle:(NSString *)title
-                                menu:(UIMenu *)menu
-                          identifier:(NSString *)identifier
-                               label:(NSString *)label
+- (UIButton *)filterToken:(NSString *)value identifier:(NSString *)identifier dimension:(NSString *)dimension action:(SEL)action
 {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:title forState:UIControlStateNormal];
-    UIFont *base = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    button.titleLabel.font = [UIFontMetrics.defaultMetrics scaledFontForFont:base];
-    button.titleLabel.adjustsFontForContentSizeCategory = YES;
-    button.menu = menu;
-    button.showsMenuAsPrimaryAction = YES;
-    button.accessibilityIdentifier = identifier;
-    button.accessibilityLabel = label;
-    button.accessibilityValue = title;
-    return button;
+    WQMAppsFilterToken *token = [WQMAppsFilterToken tokenWithTitle:value showsCross:YES];
+    token.accessibilityIdentifier = identifier;
+    token.accessibilityLabel = value;
+    token.accessibilityHint = [NSString stringWithFormat:WQML(@"APP_FILTER_CLEAR_ONE", @"清除%@筛选"), dimension];
+    [token addTarget:self action:action forControlEvents:UIControlEventPrimaryActionTriggered];
+    return token;
 }
 
-- (UIAction *)appSizeAction:(WQMAppSizeFilter)filter title:(NSString *)title symbol:(NSString *)symbol
+/// Shared tail of every filter or sort change: the caller persists the value,
+/// this redraws the controls and the list.
+- (void)filtersDidChange
+{
+    [self updateFilterControls];
+    [self rebuildVisibleApps];
+    [self reloadListAnimated];
+}
+
+- (void)clearSizeFilter
+{
+    _sizeFilter = WQMAppSizeFilterAll;
+    WQMAppStoreSizeFilter(_sizeFilter);
+    [self filtersDidChange];
+}
+
+- (void)clearSourceFilter
+{
+    _sourceFilter = WQMAppSourceFilterAll;
+    WQMAppStoreSourceFilter(_sourceFilter);
+    [self filtersDidChange];
+}
+
+- (void)clearFilters
+{
+    _sizeFilter = WQMAppSizeFilterAll;
+    _sourceFilter = WQMAppSourceFilterAll;
+    WQMAppStoreSizeFilter(_sizeFilter);
+    WQMAppStoreSourceFilter(_sourceFilter);
+    [self filtersDidChange];
+}
+
+- (UIAction *)appSizeAction:(WQMAppSizeFilter)filter
+                      title:(NSString *)title
+                   subtitle:(nullable NSString *)subtitle
+                     symbol:(NSString *)symbol
 {
     __weak typeof(self) weakSelf = self;
     UIAction *action = [UIAction actionWithTitle:title image:[UIImage systemImageNamed:symbol]
@@ -1115,10 +2459,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (!self) return;
         self->_sizeFilter = filter;
         WQMAppStoreSizeFilter(filter);
-        [self updateFilterButtons];
-        [self rebuildVisibleApps];
-        [self.tableView reloadData];
+        [self filtersDidChange];
     }];
+    action.subtitle = subtitle;
     action.state = filter == _sizeFilter ? UIMenuElementStateOn : UIMenuElementStateOff;
     return action;
 }
@@ -1132,29 +2475,46 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (!self) return;
         self->_sourceFilter = filter;
         WQMAppStoreSourceFilter(filter);
-        [self updateFilterButtons];
-        [self rebuildVisibleApps];
-        [self.tableView reloadData];
+        [self filtersDidChange];
     }];
     action.state = filter == _sourceFilter ? UIMenuElementStateOn : UIMenuElementStateOff;
     return action;
 }
 
-- (UIAction *)appSortAction:(WQMAppSortOrder)order title:(NSString *)title symbol:(NSString *)symbol
+/// One row of the sort menu, covering an order and its reverse. The chosen
+/// row says its direction ("大 → 小"); choosing it again flips the direction.
+- (UIAction *)sortActionWithTitle:(NSString *)title primary:(WQMAppSortOrder)primary reverse:(WQMAppSortOrder)reverse
 {
+    BOOL chosen = _sortOrder == primary || _sortOrder == reverse;
+    WQMAppSortOrder next = chosen && _sortOrder == primary ? reverse : primary;
     __weak typeof(self) weakSelf = self;
-    UIAction *action = [UIAction actionWithTitle:title image:[UIImage systemImageNamed:symbol]
-                                      identifier:nil handler:^(__unused UIAction *action) {
+    UIAction *action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
         __strong typeof(self) self = weakSelf;
         if (!self) return;
-        self->_sortOrder = order;
-        WQMAppStoreSortOrder(order);
-        [self updateFilterButtons];
-        [self rebuildVisibleApps];
-        [self.tableView reloadData];
+        self->_sortOrder = next;
+        WQMAppStoreSortOrder(next);
+        [self filtersDidChange];
     }];
-    action.state = order == _sortOrder ? UIMenuElementStateOn : UIMenuElementStateOff;
+    action.subtitle = chosen ? WQMAppSortDirectionText(_sortOrder) : nil;
+    action.state = chosen ? UIMenuElementStateOn : UIMenuElementStateOff;
     return action;
+}
+
+- (void)contentSizeDidChange
+{
+    // This runs while the new text size is still being handed down the view
+    // tree. Rebuild the filter tokens on the next turn of the run loop, when
+    // every view has the new size, so the header is measured with them.
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self->_summaryView updateForContentSize];
+        [self updateFilterControls];
+        [self updateSummary];
+        [self updateListTitle];
+        [self.tableView reloadData];
+    });
 }
 
 - (void)viewDidLayoutSubviews
@@ -1203,6 +2563,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             }]];
     }
     _visibleApps = [WQMAppModel apps:visible sortedByOrder:_sortOrder];
+    [self updateListTitle];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -1211,14 +2572,17 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     return _visibleApps.count;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
+/// "应用列表", or "3 / 5 个 App" while searching or filtering, with the current
+/// sort on the right ("↑↓ 占用大小 · 大 → 小").
+- (void)updateListTitle
 {
-    BOOL filtering = _query.length || _sizeFilter != WQMAppSizeFilterAll || _sourceFilter != WQMAppSourceFilterAll;
-    if (filtering && _apps.count) {
-        return [NSString stringWithFormat:WQML(@"APP_SEARCH_COUNT", @"%lu / %lu 个 App"),
-                (unsigned long)_visibleApps.count, (unsigned long)_apps.count];
-    }
-    return WQML(@"APP_LIST", @"应用列表");
+    BOOL filtering = _query.length || self.hasActiveFilter;
+    NSString *title = filtering && _apps.count
+        ? [NSString stringWithFormat:WQML(@"APP_SEARCH_COUNT", @"%lu / %lu 个 App"),
+           (unsigned long)_visibleApps.count, (unsigned long)_apps.count]
+        : WQML(@"APP_LIST", @"应用列表");
+    [_summaryView setListTitle:title sortSummary:_apps.count ? WQMAppSortSummary(_sortOrder) : nil];
+    [self.view setNeedsLayout];
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
@@ -1228,26 +2592,33 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    WQMAppCardCell *cell = [tableView dequeueReusableCellWithIdentifier:@"app"];
+    WQMAppRowCell *cell = [tableView dequeueReusableCellWithIdentifier:@"app"];
     if (!cell) {
-        cell = [[WQMAppCardCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"app"];
+        cell = [[WQMAppRowCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"app"];
     }
 
     if (!_visibleApps.count) {
-        if (_apps.count) [cell configureEmptyFiltered];
-        else [cell configureEmptyScanning:_scanning status:_status];
+        if (_apps.count) {
+            __weak typeof(self) weakSelf = self;
+            cell.clearFiltersHandler = ^{ [weakSelf clearFilters]; };
+            [cell configureEmptyFilteredCanClearFilters:self.hasActiveFilter];
+        } else {
+            cell.clearFiltersHandler = nil;
+            [cell configureEmptyScanning:_scanning status:_status];
+        }
         return cell;
     }
 
     if (indexPath.row < 0 || indexPath.row >= (NSInteger)_visibleApps.count) return cell;
     WQMAppModel *app = _visibleApps[(NSUInteger)indexPath.row];
-    [cell configureWithApp:app];
+    [cell configureWithApp:app growth:app.bundleIdentifier.length
+        ? _growthByApp[app.bundleIdentifier].longLongValue : 0];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    if (![cell isKindOfClass:WQMAppCardCell.class] || indexPath.row >= (NSInteger)_visibleApps.count ||
+    if (![cell isKindOfClass:WQMAppRowCell.class] || indexPath.row >= (NSInteger)_visibleApps.count ||
         !_animatedApps) return;
     WQMAppModel *app = _visibleApps[(NSUInteger)indexPath.row];
     [WQMAppIconService requestIconForBundleIdentifier:app.bundleIdentifier
@@ -1259,8 +2630,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         indexPath.row >= 8) {
         return;
     }
-    NSTimeInterval delay = MIN(indexPath.row, 6) * 0.025;
-    [(WQMAppCardCell *)cell playEntranceWithDelay:delay];
+    // On the first appearance the rows follow the cards above them.
+    NSTimeInterval lead = MAX(0, _entranceStart + 0.3 - CACurrentMediaTime());
+    [(WQMAppRowCell *)cell playEntranceWithDelay:lead + MIN(indexPath.row, 7) * 0.04];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
@@ -1279,6 +2651,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [self dismissSearchKeyboard];
     [self installSheetBlur];
     WQMAppActionsViewController *actions = [[WQMAppActionsViewController alloc] initWithApp:app];
+    actions.growth = app.bundleIdentifier.length ? _growthByApp[app.bundleIdentifier].longLongValue : 0;
+    actions.systemApp = WQMAppModelIsSystem(app);
+    __weak typeof(self) weakSelf = self;
+    actions.closeHandler = ^{ [weakSelf removeSheetBlur]; };
+    actions.willDismissHandler = ^(id<UIViewControllerTransitionCoordinator> coordinator) {
+        [weakSelf hideSheetBlurAlongside:coordinator];
+    };
     actions.actionHandler = ^(WQMAppAction action) {
         [self removeSheetBlur];
         if (action == WQMAppActionDiagnose) {
@@ -1309,7 +2688,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             return;
         }
         if (action == WQMAppActionCustomBackup) {
-            __weak typeof(self) weakSelf = self;
             WQMBackupSelectionViewController *picker = [[WQMBackupSelectionViewController alloc] initWithApp:app completion:^(WQMBackupScopeDescriptor *selection) {
                 [weakSelf confirmBackupForApp:app scope:selection];
             }];
@@ -1324,6 +2702,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [self presentViewController:actions animated:YES completion:^{
         actions.presentationController.delegate = self;
     }];
+    [self showSheetBlurAlongside:actions.transitionCoordinator];
 }
 
 - (void)refreshApp:(WQMAppModel *)app
@@ -1347,6 +2726,31 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 - (void)showStorageChanges
 {
     [self.navigationController pushViewController:[[WQMStorageChangesViewController alloc] initWithApps:_apps] animated:YES];
+}
+
+/// "全部" beside the Tools title: every tool on its own page.
+- (void)showAllTools
+{
+    __weak typeof(self) weakSelf = self;
+    NSString *grown = _growthApp && _growthAmount > 0 ? (_growthApp.displayName ?: _growthApp.bundleIdentifier) : nil;
+    WQMToolsViewController *tools = [[WQMToolsViewController alloc] initWithChange:_appDataDelta
+                                                                           samples:_totalSamples ?: @[]
+                                                                        growthName:grown
+                                                                      growthAmount:_growthAmount
+                                                                       backupCount:_backupCount
+                                                                           handler:^(WQMTool tool) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        switch (tool) {
+            case WQMToolRecentGrowth: [self openRecentGrowth]; break;
+            case WQMToolStorageChanges: [self showStorageChanges]; break;
+            case WQMToolLargeFiles: [self showFileAudit]; break;
+            case WQMToolSearchFiles: [self showGlobalSearch]; break;
+            case WQMToolBatchBackup: [self showBackupQueue]; break;
+            case WQMToolSharedData: [self showContainers]; break;
+        }
+    }];
+    [self.navigationController pushViewController:tools animated:YES];
 }
 
 - (void)showBackupQueue
@@ -1401,7 +2805,40 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [blur.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
     ]];
     self.sheetBlurView = blur;
-    [UIView animateWithDuration:0.28 animations:^{ blur.alpha = 0.55; }];
+}
+
+/// The blur comes in with the sheet, on the sheet's own curve.
+- (void)showSheetBlurAlongside:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    UIVisualEffectView *blur = self.sheetBlurView;
+    if (!blur) return;
+    BOOL queued = coordinator && !WQMTheme.shouldReduceMotion &&
+        [coordinator animateAlongsideTransitionInView:blur.superview
+                                            animation:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+            blur.alpha = 0.55;
+        } completion:nil];
+    if (!queued) [UIView animateWithDuration:0.28 animations:^{ blur.alpha = 0.55; }];
+}
+
+/// The blur leaves with the sheet. A swipe that is taken back keeps it.
+- (void)hideSheetBlurAlongside:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    UIVisualEffectView *blur = self.sheetBlurView;
+    if (!blur) return;
+    __weak typeof(self) weakSelf = self;
+    BOOL queued = coordinator && !WQMTheme.shouldReduceMotion &&
+        [coordinator animateAlongsideTransitionInView:blur.superview
+                                            animation:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+            blur.alpha = 0;
+        } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            if (context.isCancelled) {
+                blur.alpha = 0.55;
+                return;
+            }
+            if (weakSelf.sheetBlurView == blur) weakSelf.sheetBlurView = nil;
+            [blur removeFromSuperview];
+        }];
+    if (!queued) [self removeSheetBlur];
 }
 
 - (void)removeSheetBlur
@@ -1414,9 +2851,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     }];
 }
 
-- (void)presentationControllerWillDismiss:(__unused UIPresentationController *)presentationController
+- (void)presentationControllerWillDismiss:(UIPresentationController *)presentationController
 {
-    [self removeSheetBlur];
+    [self hideSheetBlurAlongside:presentationController.presentedViewController.transitionCoordinator];
 }
 
 - (void)presentationControllerDidDismiss:(__unused UIPresentationController *)presentationController
@@ -1622,6 +3059,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [banner updateStatus:status];
     } completion:^(WQMBackupRecord *backup, NSError *error) {
         [UIApplication sharedApplication].idleTimerDisabled = NO;
+        if (!error) [self refreshBackupSummary];
         [banner hideWithCompletion:^{
             UIAlertController *result = [UIAlertController
                 alertControllerWithTitle:error

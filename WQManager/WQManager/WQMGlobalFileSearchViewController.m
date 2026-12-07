@@ -1,19 +1,370 @@
 #import "WQMGlobalFileSearchViewController.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
+#import "WQMBackupListCells.h"
 #import "WQMContainerAccess.h"
 #import "WQMFileAudit.h"
 #import "WQMFileCatalog.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
+#import "WQMNavigationTitle.h"
 #import "WQMSpaceLensViewController.h"
 #import "WQMTheme.h"
 #import "WQAccess.h"
 
 static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 
-@interface WQMGlobalFileSearchViewController () <UISearchResultsUpdating>
+#pragma mark - Look
+
+static UIFont *WQMSearchFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+/// The soft grey of the capsules and the idle search field.
+static UIColor *WQMSearchSoftColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+static UIColor *WQMSearchHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+static UIColor *WQMSearchTrackColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return [UIColor colorWithRed:0.47 green:0.47 blue:0.5 alpha:traits.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.28 : 0.16];
+    }];
+}
+
+/// One colour per kind of file: the dot on its capsule and the tile in front of each result.
+static UIColor *WQMSearchCategoryColor(WQMFileCategory category)
+{
+    switch (category) {
+        case WQMFileCategoryImage: return [UIColor colorWithRed:0.24 green:0.55 blue:1.0 alpha:1];
+        case WQMFileCategoryVideo: return [UIColor colorWithRed:1.0 green:0.35 blue:0.12 alpha:1];
+        case WQMFileCategoryAudio: return [UIColor colorWithRed:0.69 green:0.29 blue:1.0 alpha:1];
+        case WQMFileCategoryDocument: return UIColor.systemGreenColor;
+        case WQMFileCategoryArchive: return UIColor.systemGrayColor;
+        default: return UIColor.systemGray2Color;
+    }
+}
+
+static NSArray<NSString *> *WQMSearchCategoryTitles(void)
+{
+    return @[
+        WQML(@"EXPORT_CATEGORY_ALL", @"全部"),
+        WQML(@"EXPORT_CATEGORY_IMAGE", @"图片"),
+        WQML(@"EXPORT_CATEGORY_VIDEO", @"视频"),
+        WQML(@"EXPORT_CATEGORY_AUDIO", @"音频"),
+        WQML(@"EXPORT_CATEGORY_DOCUMENT", @"文档"),
+        WQML(@"EXPORT_CATEGORY_ARCHIVE", @"压缩包"),
+    ];
+}
+
+/// A small rounded square of the category's colour, for the capsule in front of its name.
+static UIImage *WQMSearchDotImage(UIColor *color)
+{
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(18, 18)];
+    UIImage *image = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+        [color setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 18, 18) cornerRadius:6] fill];
+    }];
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+/// A spring down to `scale` while the finger is on a control, and back.
+static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
+{
+    if (WQMTheme.shouldReduceMotion) return;
+    [UIView animateWithDuration:pressed ? 0.16 : 0.4 delay:0 usingSpringWithDamping:pressed ? 1 : 0.6
+          initialSpringVelocity:0
+                        options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ view.transform = pressed ? CGAffineTransformMakeScale(scale, scale) : CGAffineTransformIdentity; }
+                     completion:nil];
+}
+
+#pragma mark - Cells
+
+/// One match: a tile in the colour of its kind with the extension on it, the
+/// name with the search words marked, the app and folder, and the size.
+@interface WQMSearchResultCell : UITableViewCell
+- (void)configureWithFile:(WQMAuditFile *)file query:(nullable NSString *)query;
+@end
+
+@implementation WQMSearchResultCell {
+    UIView *_tile;
+    UILabel *_tileLabel;
+    UILabel *_nameLabel;
+    WQMBackupIconDisc *_appIcon;
+    UILabel *_metaLabel;
+    UILabel *_sizeLabel;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        UIView *selected = [UIView new];
+        selected.backgroundColor = WQMSearchSoftColor();
+        self.selectedBackgroundView = selected;
+
+        _tile = [UIView new];
+        _tile.layer.cornerRadius = 12;
+        _tile.layer.cornerCurve = kCACornerCurveContinuous;
+        _tile.translatesAutoresizingMaskIntoConstraints = NO;
+        _tileLabel = [UILabel new];
+        _tileLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+        _tileLabel.textColor = UIColor.whiteColor;
+        _tileLabel.textAlignment = NSTextAlignmentCenter;
+        _tileLabel.adjustsFontSizeToFitWidth = YES;
+        _tileLabel.minimumScaleFactor = 0.7;
+        _tileLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        [_tile addSubview:_tileLabel];
+
+        _nameLabel = [UILabel new];
+        _nameLabel.font = WQMSearchFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+        _nameLabel.textColor = UIColor.labelColor;
+        _nameLabel.numberOfLines = 2;
+        _nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+
+        _appIcon = [[WQMBackupIconDisc alloc] initWithDiameter:16 iconSide:16];
+        _appIcon.backgroundColor = UIColor.clearColor;
+        _metaLabel = [UILabel new];
+        _metaLabel.font = WQMSearchFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+        _metaLabel.textColor = UIColor.secondaryLabelColor;
+        _metaLabel.numberOfLines = 1;
+        _metaLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        UIStackView *meta = [[UIStackView alloc] initWithArrangedSubviews:@[_appIcon, _metaLabel]];
+        meta.spacing = 5;
+        meta.alignment = UIStackViewAlignmentCenter;
+
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, meta]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 3;
+        texts.alignment = UIStackViewAlignmentLeading;
+
+        _sizeLabel = [UILabel new];
+        _sizeLabel.font = WQMMotionTabularFont(WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22));
+        _sizeLabel.textColor = UIColor.secondaryLabelColor;
+        [_sizeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_tile, texts, _sizeLabel]];
+        row.spacing = 12;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:row];
+
+        UIView *hairline = [UIView new];
+        hairline.backgroundColor = WQMSearchHairlineColor();
+        hairline.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:hairline];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_tile.widthAnchor constraintEqualToConstant:46],
+            [_tile.heightAnchor constraintEqualToConstant:46],
+            [_tileLabel.leadingAnchor constraintEqualToAnchor:_tile.leadingAnchor constant:3],
+            [_tileLabel.trailingAnchor constraintEqualToAnchor:_tile.trailingAnchor constant:-3],
+            [_tileLabel.centerYAnchor constraintEqualToAnchor:_tile.centerYAnchor],
+            [row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:10],
+            [row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-10],
+            [row.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20],
+            [row.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
+            [hairline.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20],
+            [hairline.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
+            [hairline.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+            [hairline.heightAnchor constraintEqualToConstant:1],
+        ]];
+    }
+    return self;
+}
+
+- (void)configureWithFile:(WQMAuditFile *)file query:(NSString *)query
+{
+    NSString *name = file.relativePath.lastPathComponent;
+    NSString *extension = file.relativePath.pathExtension.uppercaseString;
+    if (extension.length > 4) extension = [extension substringToIndex:4];
+    _tileLabel.text = extension.length ? extension : @"FILE";
+    _tile.backgroundColor = WQMSearchCategoryColor(file.category);
+
+    // Every occurrence of the search words in the name, whatever the case.
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:name ?: @""];
+    NSString *words = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (words.length && name.length) {
+        UIColor *mark = [UIColor.systemOrangeColor colorWithAlphaComponent:0.35];
+        NSRange search = NSMakeRange(0, name.length);
+        while (search.length) {
+            NSRange found = [name rangeOfString:words options:NSCaseInsensitiveSearch range:search];
+            if (found.location == NSNotFound) break;
+            [title addAttribute:NSBackgroundColorAttributeName value:mark range:found];
+            NSUInteger next = NSMaxRange(found);
+            search = NSMakeRange(next, name.length - next);
+        }
+    }
+    _nameLabel.attributedText = title;
+
+    [_appIcon setBundleIdentifier:file.bundleIdentifier displayName:file.appName];
+    NSString *folder = file.relativePath.stringByDeletingLastPathComponent;
+    _metaLabel.text = folder.length ? [NSString stringWithFormat:@"%@ · %@", file.appName, folder] : file.appName;
+    _sizeLabel.text = WQMFormatBytes(file.bytes);
+    self.accessibilityLabel = name;
+    self.accessibilityValue = [NSString stringWithFormat:@"%@，%@，%@", _sizeLabel.text, file.appName, file.relativePath];
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+}
+
+@end
+
+/// No search yet: a line on what can be searched and a few ready-made searches to tap.
+@interface WQMSearchSuggestionCell : UITableViewCell
+@property (nonatomic, copy, nullable) void (^pick)(NSInteger index);
+@end
+
+@implementation WQMSearchSuggestionCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        UILabel *hint = [UILabel new];
+        hint.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        hint.textColor = UIColor.secondaryLabelColor;
+        hint.numberOfLines = 0;
+        hint.text = WQML(@"GLOBAL_SEARCH_HINT_SUB", @"可按文件名、路径或 App 名称搜索。");
+
+        NSArray<NSString *> *titles = @[
+            @".MOV",
+            @"IMG",
+            WQML(@"GLOBAL_SEARCH_SUGGEST_BIG_VIDEO", @"≥ 100 MB 的视频"),
+            @".zip",
+        ];
+        NSMutableArray<UIButton *> *buttons = [NSMutableArray new];
+        for (NSUInteger index = 0; index < titles.count; index++) {
+            UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+            config.title = titles[index];
+            config.baseForegroundColor = UIColor.labelColor;
+            config.background.backgroundColor = WQMSearchSoftColor();
+            config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+            config.contentInsets = NSDirectionalEdgeInsetsMake(8, 13, 8, 13);
+            config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+                NSMutableDictionary *attributes = [incoming mutableCopy];
+                attributes[NSFontAttributeName] = WQMSearchFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 24);
+                return attributes;
+            };
+            UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+            button.tag = (NSInteger)index;
+            button.accessibilityIdentifier = [NSString stringWithFormat:@"global-search.suggestion.%lu", (unsigned long)index];
+            [button addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+            [button addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+            [button addTarget:self action:@selector(up:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
+            [buttons addObject:button];
+        }
+        // Two short rows: three quick words, then the one longer search.
+        UIStackView *first = [[UIStackView alloc] initWithArrangedSubviews:@[buttons[0], buttons[1], buttons[3]]];
+        first.spacing = 8;
+        UIStackView *second = [[UIStackView alloc] initWithArrangedSubviews:@[buttons[2]]];
+        UIStackView *rows = [[UIStackView alloc] initWithArrangedSubviews:@[first, second]];
+        rows.axis = UILayoutConstraintAxisVertical;
+        rows.spacing = 8;
+        rows.alignment = UIStackViewAlignmentLeading;
+
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[hint, rows]];
+        stack.axis = UILayoutConstraintAxisVertical;
+        stack.spacing = 12;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[
+            [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:2],
+            [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-16],
+            [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20],
+            [stack.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-20],
+        ]];
+        self.accessibilityIdentifier = @"global-search.empty";
+    }
+    return self;
+}
+
+- (void)down:(UIButton *)button { WQMSearchPress(button, YES, 0.94); }
+- (void)up:(UIButton *)button { WQMSearchPress(button, NO, 0.94); }
+- (void)tapped:(UIButton *)button { if (self.pick) self.pick(button.tag); }
+
+@end
+
+/// Nothing to list while scanning, or nothing matched.
+@interface WQMSearchEmptyCell : UITableViewCell
+- (void)configureWithTitle:(NSString *)title detail:(NSString *)detail;
+@end
+
+@implementation WQMSearchEmptyCell {
+    UILabel *_title;
+    UILabel *_detail;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        UIImageView *symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"doc.text.magnifyingglass"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightRegular]]];
+        symbol.tintColor = UIColor.tertiaryLabelColor;
+        _title = [UILabel new];
+        _title.font = WQMSearchFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
+        _title.textColor = UIColor.labelColor;
+        _title.numberOfLines = 0;
+        _title.textAlignment = NSTextAlignmentCenter;
+        _detail = [UILabel new];
+        _detail.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _detail.textColor = UIColor.secondaryLabelColor;
+        _detail.numberOfLines = 0;
+        _detail.textAlignment = NSTextAlignmentCenter;
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[symbol, _title, _detail]];
+        stack.axis = UILayoutConstraintAxisVertical;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 6;
+        [stack setCustomSpacing:12 afterView:symbol];
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[
+            [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:36],
+            [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-24],
+            [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:32],
+            [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-32],
+        ]];
+        self.accessibilityIdentifier = @"global-search.empty";
+    }
+    return self;
+}
+
+- (void)configureWithTitle:(NSString *)title detail:(NSString *)detail
+{
+    _title.text = title;
+    _detail.text = detail;
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", title, detail];
+}
+
+@end
+
+#pragma mark - Controller
+
+@interface WQMGlobalFileSearchViewController () <UITextFieldDelegate>
 @end
 
 @implementation WQMGlobalFileSearchViewController {
@@ -22,11 +373,19 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     NSMutableArray<WQMAuditFile *> *_allFiles;
     NSArray<WQMAuditFile *> *_visibleFiles;
     WQMFileCatalogCancellation *_cancellation;
-    UISearchController *_searchController;
-    UILabel *_summaryLabel;
-    UIButton *_categoryButton;
+    UIStackView *_header;
+    CGSize _headerSize;
+    UISearchTextField *_searchField;
+    UIView *_scanTrack;
+    UIView *_scanFill;
+    NSLayoutConstraint *_scanFillWidth;
+    UILabel *_scanLabel;
+    UILabel *_matchLabel;
+    NSMutableArray<UIButton *> *_categoryChips;
     UIButton *_sizeButton;
     UIButton *_sortButton;
+    UILabel *_summaryLabel;
+    UILabel *_summaryDetailLabel;
     NSString *_query;
     WQMFileCategory _category;
     unsigned long long _minimumBytes;
@@ -34,14 +393,19 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     NSUInteger _matchedTotal;
     unsigned long long _matchedBytes;
     NSUInteger _generation;
+    NSUInteger _scannedApps;
+    NSUInteger _totalApps;
     BOOL _scanning;
     BOOL _cancelled;
     BOOL _refreshScheduled;
+    /// Paths whose row has already slid in, so a refresh does not replay it.
+    NSMutableSet<NSString *> *_arrivedPaths;
+    CFTimeInterval _lastArrival;
 }
 
 - (instancetype)initWithApps:(NSArray<WQMAppModel *> *)apps
 {
-    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self = [super initWithStyle:UITableViewStylePlain];
     if (self) {
         _apps = [apps copy];
         NSMutableDictionary *byBundle = [NSMutableDictionary new];
@@ -49,6 +413,8 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
         _appsByBundle = byBundle;
         _allFiles = [NSMutableArray new];
         _visibleFiles = @[];
+        _arrivedPaths = [NSMutableSet new];
+        _totalApps = apps.count;
     }
     return self;
 }
@@ -56,15 +422,29 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQML(@"GLOBAL_SEARCH_TITLE", @"全局文件搜索");
-    self.tableView.backgroundColor = WQMTheme.canvasColor;
+    self.title = WQML(@"GLOBAL_SEARCH_PAGE_TITLE", @"搜文件");
+    WQMInstallLeadingTitle(self);
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.contentInset = UIEdgeInsetsMake(4, 0, 82, 0);
-    self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 82, 0);
-    self.tableView.estimatedRowHeight = 84;
+    self.tableView.estimatedRowHeight = 68;
+    self.tableView.sectionHeaderTopPadding = 0;
+    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 82, 0);
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.tableView.accessibilityIdentifier = @"global-search.table";
-    [self configureSearch];
-    [self configureFilters];
+    [self.tableView registerClass:WQMSearchResultCell.class forCellReuseIdentifier:@"global-search"];
+    [self.tableView registerClass:WQMSearchSuggestionCell.class forCellReuseIdentifier:@"global-search.suggest"];
+    [self.tableView registerClass:WQMSearchEmptyCell.class forCellReuseIdentifier:@"global-search.blank"];
+    [self buildHeader];
+#if DEBUG
+    // Screenshots of the results need a query without typing one.
+    NSString *fixtureQuery = NSProcessInfo.processInfo.environment[@"WQM_UI_SEARCH_QUERY"];
+    if (fixtureQuery.length) {
+        _searchField.text = fixtureQuery;
+        _query = [fixtureQuery copy];
+    }
+#endif
     self.refreshControl = [UIRefreshControl new];
     [self.refreshControl addTarget:self action:@selector(refreshPulled) forControlEvents:UIControlEventValueChanged];
     [self loadFiles];
@@ -84,130 +464,325 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     }
 }
 
-- (void)configureSearch
+- (void)viewDidLayoutSubviews
 {
-    _searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
-    _searchController.searchResultsUpdater = self;
-    _searchController.obscuresBackgroundDuringPresentation = NO;
-    _searchController.searchBar.placeholder = WQML(@"GLOBAL_SEARCH_PLACEHOLDER", @"搜索文件名、路径或 App");
-    _searchController.searchBar.searchTextField.accessibilityIdentifier = @"global-search.field";
-    self.navigationItem.searchController = _searchController;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
-    self.definesPresentationContext = YES;
+    [super viewDidLayoutSubviews];
+    // The header only changes height with the text size, so the field keeps the keyboard while typing.
+    CGFloat width = self.tableView.bounds.size.width;
+    if (!_header || width <= 0) return;
+    CGSize size = [_header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                         withHorizontalFittingPriority:UILayoutPriorityRequired
+                               verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    size.height = ceil(size.height);
+    if (CGSizeEqualToSize(size, _headerSize) && _header.frame.size.width == width) return;
+    _headerSize = size;
+    _header.frame = CGRectMake(0, 0, width, size.height);
+    self.tableView.tableHeaderView = _header;
 }
 
-- (void)configureFilters
+#pragma mark Header
+
+- (void)buildHeader
 {
-    _categoryButton = [self filterButtonWithIdentifier:@"global-search.category"];
-    _sizeButton = [self filterButtonWithIdentifier:@"global-search.size"];
-    _sortButton = [self filterButtonWithIdentifier:@"global-search.sort"];
+    // The big search field in the middle of the page.
+    _searchField = [UISearchTextField new];
+    _searchField.placeholder = WQML(@"GLOBAL_SEARCH_PLACEHOLDER", @"搜索文件名、路径或 App");
+    _searchField.accessibilityIdentifier = @"global-search.field";
+    _searchField.font = WQMSearchFont(17, UIFontWeightRegular, UIFontTextStyleBody, 26);
+    _searchField.adjustsFontForContentSizeCategory = YES;
+    _searchField.borderStyle = UITextBorderStyleNone;
+    _searchField.backgroundColor = WQMSearchSoftColor();
+    _searchField.layer.cornerRadius = 26;
+    _searchField.layer.cornerCurve = kCACornerCurveContinuous;
+    _searchField.layer.borderColor = UIColor.labelColor.CGColor;
+    _searchField.clipsToBounds = YES;
+    _searchField.returnKeyType = UIReturnKeySearch;
+    _searchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    _searchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _searchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _searchField.delegate = self;
+    [_searchField addTarget:self action:@selector(queryChanged) forControlEvents:UIControlEventEditingChanged];
+    [_searchField addTarget:self action:@selector(fieldFocused) forControlEvents:UIControlEventEditingDidBegin];
+    [_searchField addTarget:self action:@selector(fieldBlurred) forControlEvents:UIControlEventEditingDidEnd];
+    [_searchField.heightAnchor constraintEqualToConstant:52].active = YES;
+    UIStackView *fieldWrap = [[UIStackView alloc] initWithArrangedSubviews:@[_searchField]];
+    fieldWrap.layoutMarginsRelativeArrangement = YES;
+    fieldWrap.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(2, 16, 0, 16);
 
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_categoryButton, _sizeButton, _sortButton]];
-    row.axis = UILayoutConstraintAxisHorizontal;
-    row.distribution = UIStackViewDistributionFillEqually;
-    row.spacing = 8;
+    // A thin line that fills as apps are scanned, and what it has found so far.
+    _scanTrack = [UIView new];
+    _scanTrack.backgroundColor = WQMSearchTrackColor();
+    _scanTrack.layer.cornerRadius = 1.5;
+    _scanTrack.clipsToBounds = YES;
+    _scanTrack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_scanTrack.heightAnchor constraintEqualToConstant:3].active = YES;
+    _scanFill = [UIView new];
+    _scanFill.backgroundColor = WQMTheme.accentColor;
+    _scanFill.layer.cornerRadius = 1.5;
+    _scanFill.translatesAutoresizingMaskIntoConstraints = NO;
+    [_scanTrack addSubview:_scanFill];
+    _scanFillWidth = [_scanFill.widthAnchor constraintEqualToAnchor:_scanTrack.widthAnchor multiplier:0.0001];
+    [NSLayoutConstraint activateConstraints:@[
+        [_scanFill.leadingAnchor constraintEqualToAnchor:_scanTrack.leadingAnchor],
+        [_scanFill.topAnchor constraintEqualToAnchor:_scanTrack.topAnchor],
+        [_scanFill.bottomAnchor constraintEqualToAnchor:_scanTrack.bottomAnchor],
+        _scanFillWidth,
+    ]];
+    _scanLabel = [UILabel new];
+    _scanLabel.font = WQMMotionTabularFont(WQMSearchFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20));
+    _scanLabel.textColor = UIColor.secondaryLabelColor;
+    _scanLabel.accessibilityIdentifier = @"global-search.progress";
+    _matchLabel = [UILabel new];
+    _matchLabel.font = _scanLabel.font;
+    _matchLabel.textColor = UIColor.secondaryLabelColor;
+    _matchLabel.textAlignment = NSTextAlignmentRight;
+    [_matchLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_matchLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *meta = [[UIStackView alloc] initWithArrangedSubviews:@[_scanLabel, _matchLabel]];
+    meta.spacing = 8;
+    UIStackView *progress = [[UIStackView alloc] initWithArrangedSubviews:@[_scanTrack, meta]];
+    progress.axis = UILayoutConstraintAxisVertical;
+    progress.spacing = 6;
+    progress.layoutMarginsRelativeArrangement = YES;
+    progress.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 22, 0, 22);
 
+    // The kinds of file, one capsule each, in a row that scrolls sideways.
+    _categoryChips = [NSMutableArray new];
+    NSArray<NSString *> *titles = WQMSearchCategoryTitles();
+    for (NSUInteger index = 0; index < titles.count; index++) {
+        UIButton *chip = [self chipWithTitle:titles[index] category:(WQMFileCategory)index];
+        [_categoryChips addObject:chip];
+    }
+    UIStackView *chipRow = [[UIStackView alloc] initWithArrangedSubviews:_categoryChips];
+    chipRow.spacing = 8;
+    chipRow.translatesAutoresizingMaskIntoConstraints = NO;
+    UIScrollView *chips = [UIScrollView new];
+    chips.showsHorizontalScrollIndicator = NO;
+    chips.alwaysBounceHorizontal = YES;
+    chips.clipsToBounds = NO;
+    chips.accessibilityIdentifier = @"global-search.category";
+    [chips addSubview:chipRow];
+    [NSLayoutConstraint activateConstraints:@[
+        [chipRow.leadingAnchor constraintEqualToAnchor:chips.contentLayoutGuide.leadingAnchor constant:16],
+        [chipRow.trailingAnchor constraintEqualToAnchor:chips.contentLayoutGuide.trailingAnchor constant:-16],
+        [chipRow.topAnchor constraintEqualToAnchor:chips.contentLayoutGuide.topAnchor],
+        [chipRow.bottomAnchor constraintEqualToAnchor:chips.contentLayoutGuide.bottomAnchor],
+        [chipRow.heightAnchor constraintEqualToAnchor:chips.frameLayoutGuide.heightAnchor],
+        [chips.heightAnchor constraintEqualToAnchor:chipRow.heightAnchor],
+    ]];
+
+    // Size and order as two quiet words with a menu behind each.
+    _sizeButton = [self textMenuButtonWithIdentifier:@"global-search.size"];
+    _sortButton = [self textMenuButtonWithIdentifier:@"global-search.sort"];
+    UIStackView *options = [[UIStackView alloc] initWithArrangedSubviews:@[_sizeButton, _sortButton, [UIView new]]];
+    options.spacing = 16;
+    options.layoutMarginsRelativeArrangement = YES;
+    options.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 20, 0, 20);
+
+    // The heading of the results: "6 个文件" on the left, "共 857 MB" on the right.
     _summaryLabel = [UILabel new];
-    _summaryLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    _summaryLabel.textColor = WQMTheme.textSecondaryColor;
-    _summaryLabel.numberOfLines = 0;
+    _summaryLabel.font = WQMSearchFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 32);
+    _summaryLabel.textColor = UIColor.labelColor;
+    _summaryLabel.numberOfLines = 1;
+    _summaryLabel.adjustsFontSizeToFitWidth = YES;
+    _summaryLabel.minimumScaleFactor = 0.7;
+    _summaryLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    _summaryLabel.accessibilityIdentifier = @"global-search.summary";
+    _summaryDetailLabel = [UILabel new];
+    _summaryDetailLabel.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+    _summaryDetailLabel.textColor = UIColor.secondaryLabelColor;
+    _summaryDetailLabel.textAlignment = NSTextAlignmentRight;
+    [_summaryDetailLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_summaryDetailLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *summary = [[UIStackView alloc] initWithArrangedSubviews:@[_summaryLabel, _summaryDetailLabel]];
+    summary.alignment = UIStackViewAlignmentLastBaseline;
+    summary.spacing = 8;
+    summary.layoutMarginsRelativeArrangement = YES;
+    summary.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 20, 0, 20);
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[row, _summaryLabel]];
-    header.axis = UILayoutConstraintAxisVertical;
-    header.spacing = 8;
-    header.layoutMarginsRelativeArrangement = YES;
-    header.layoutMargins = UIEdgeInsetsMake(8, 16, 8, 16);
-    header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 96);
-    header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.tableView.tableHeaderView = header;
+    _header = [[UIStackView alloc] initWithArrangedSubviews:@[fieldWrap, progress, chips, options, summary]];
+    _header.axis = UILayoutConstraintAxisVertical;
+    _header.spacing = 10;
+    [_header setCustomSpacing:14 afterView:progress];
+    [_header setCustomSpacing:4 afterView:chips];
+    [_header setCustomSpacing:14 afterView:options];
+    _header.layoutMarginsRelativeArrangement = YES;
+    _header.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, 8, 0);
+    _header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 260);
+    self.tableView.tableHeaderView = _header;
 
     [self refreshFilterMenus];
-    _summaryLabel.text = WQML(@"GLOBAL_SEARCH_HINT", @"输入关键字，或选择类型/大小开始搜索。");
+    [self updateScanProgressAnimated:NO];
+    [self updateSummary];
 }
 
-- (UIButton *)filterButtonWithIdentifier:(NSString *)identifier
+- (UIButton *)chipWithTitle:(NSString *)title category:(WQMFileCategory)category
 {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIButtonConfiguration *configuration = [UIButtonConfiguration grayButtonConfiguration];
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(6, 10, 6, 10);
-    configuration.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    button.configuration = configuration;
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.title = title;
+    if (category != WQMFileCategoryAll) config.image = WQMSearchDotImage(WQMSearchCategoryColor(category));
+    config.imagePadding = 6;
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(8, category == WQMFileCategoryAll ? 14 : 10, 8, 13);
+    config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMSearchFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24);
+        return attributes;
+    };
+    UIButton *chip = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    chip.tag = (NSInteger)category;
+    chip.accessibilityIdentifier = [NSString stringWithFormat:@"global-search.category.%ld", (long)category];
+    [chip.heightAnchor constraintGreaterThanOrEqualToConstant:36].active = YES;
+    [chip addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [chip addTarget:self action:@selector(chipDown:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+    [chip addTarget:self action:@selector(chipUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
+    return chip;
+}
+
+- (UIButton *)textMenuButtonWithIdentifier:(NSString *)identifier
+{
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.contentInsets = NSDirectionalEdgeInsetsMake(6, 0, 6, 0);
+    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
     button.showsMenuAsPrimaryAction = YES;
     button.accessibilityIdentifier = identifier;
-    [button.heightAnchor constraintEqualToConstant:32].active = YES;
+    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     return button;
 }
 
-- (void)setTitle:(NSString *)title forFilterButton:(UIButton *)button
+/// "大小 不限 ▾": the name quiet, the value in bold.
+- (void)setLabel:(NSString *)label value:(NSString *)value forMenuButton:(UIButton *)button
 {
-    UIButtonConfiguration *configuration = button.configuration;
-    configuration.title = title;
-    button.configuration = configuration;
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
+        initWithString:[label stringByAppendingString:@" "]
+            attributes:@{NSFontAttributeName: WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22),
+                         NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:value attributes:@{
+        NSFontAttributeName: WQMSearchFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
+        NSForegroundColorAttributeName: UIColor.labelColor}]];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" ▾" attributes:@{
+        NSFontAttributeName: WQMSearchFont(10, UIFontWeightRegular, UIFontTextStyleCaption2, 18),
+        NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+    UIButtonConfiguration *config = button.configuration;
+    config.attributedTitle = text;
+    button.configuration = config;
+    button.accessibilityLabel = label;
+    button.accessibilityValue = value;
 }
+
+- (void)updateChipsAnimated:(BOOL)animated
+{
+    for (UIButton *chip in _categoryChips) {
+        BOOL on = (WQMFileCategory)chip.tag == _category;
+        UIButtonConfiguration *config = chip.configuration;
+        UIColor *background = on ? UIColor.labelColor : WQMSearchSoftColor();
+        UIColor *foreground = on ? UIColor.systemBackgroundColor : UIColor.labelColor;
+        if ([config.background.backgroundColor isEqual:background] && [config.baseForegroundColor isEqual:foreground]) continue;
+        config.background.backgroundColor = background;
+        config.baseForegroundColor = foreground;
+        void (^apply)(void) = ^{ chip.configuration = config; };
+        if (animated && !WQMTheme.shouldReduceMotion && chip.window) {
+            [UIView transitionWithView:chip duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve
+                            animations:apply completion:nil];
+        } else {
+            apply();
+        }
+        chip.accessibilityTraits = on ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
+    }
+}
+
+- (void)chipDown:(UIButton *)chip { WQMSearchPress(chip, YES, 0.94); }
+- (void)chipUp:(UIButton *)chip { WQMSearchPress(chip, NO, 0.94); }
+
+- (void)chipTapped:(UIButton *)chip
+{
+    WQMFileCategory category = (WQMFileCategory)chip.tag;
+    if (category == _category) return;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    _category = category;
+    [self refreshFilterMenus];
+    [self reapplyFilter];
+}
+
+#pragma mark Search field
+
+- (void)queryChanged
+{
+    _query = [_searchField.text copy];
+    [self reapplyFilter];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField
+{
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (void)fieldFocused { [self setFieldFocused:YES]; }
+- (void)fieldBlurred { [self setFieldFocused:NO]; }
+
+/// Focused, the field turns white with a dark ring; idle, it is a soft grey capsule.
+- (void)setFieldFocused:(BOOL)focused
+{
+    CALayer *layer = _searchField.layer;
+    CGFloat width = focused ? 2 : 0;
+    layer.borderColor = [UIColor.labelColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    UIColor *fill = focused ? UIColor.systemBackgroundColor : WQMSearchSoftColor();
+    if (WQMTheme.shouldReduceMotion || !_searchField.window) {
+        layer.borderWidth = width;
+        _searchField.backgroundColor = fill;
+        return;
+    }
+    CABasicAnimation *ring = [CABasicAnimation animationWithKeyPath:@"borderWidth"];
+    ring.fromValue = @(layer.presentationLayer ? layer.presentationLayer.borderWidth : layer.borderWidth);
+    ring.toValue = @(width);
+    ring.duration = 0.3;
+    ring.timingFunction = WQMMotionEaseOutFunction();
+    layer.borderWidth = width;
+    [layer addAnimation:ring forKey:@"wqm.ring"];
+    [UIView animateWithDuration:0.3 animations:^{ self->_searchField.backgroundColor = fill; }];
+}
+
+/// A ready-made search from the suggestions.
+- (void)applySuggestion:(NSInteger)index
+{
+    switch (index) {
+        case 0: _searchField.text = @".MOV"; break;
+        case 1: _searchField.text = @"IMG"; break;
+        case 2:
+            _category = WQMFileCategoryVideo;
+            _minimumBytes = 100ULL * 1024ULL * 1024ULL;
+            break;
+        case 3: _searchField.text = @".zip"; break;
+        default: return;
+    }
+    _query = [_searchField.text copy];
+    [self refreshFilterMenus];
+    [self reapplyFilter];
+}
+
+#pragma mark Filters
 
 - (void)refreshFilterMenus
 {
-    _categoryButton.menu = [self categoryMenu];
     _sizeButton.menu = [self sizeMenu];
     _sortButton.menu = [self sortMenu];
-
-    NSArray<NSString *> *categoryTitles = @[
-        WQML(@"EXPORT_CATEGORY_ALL", @"全部"),
-        WQML(@"EXPORT_CATEGORY_IMAGE", @"图片"),
-        WQML(@"EXPORT_CATEGORY_VIDEO", @"视频"),
-        WQML(@"EXPORT_CATEGORY_AUDIO", @"音频"),
-        WQML(@"EXPORT_CATEGORY_DOCUMENT", @"文档"),
-        WQML(@"EXPORT_CATEGORY_ARCHIVE", @"压缩包"),
-    ];
-    [self setTitle:categoryTitles[(NSUInteger)_category] forFilterButton:_categoryButton];
-    _categoryButton.accessibilityLabel = WQML(@"GLOBAL_SEARCH_FILTER_TYPE", @"类型");
-    _categoryButton.accessibilityValue = categoryTitles[(NSUInteger)_category];
-
-    [self setTitle:(_minimumBytes ? [self sizeTitleForBytes:_minimumBytes] : WQML(@"GLOBAL_SEARCH_SIZE_ANY", @"不限"))
-        forFilterButton:_sizeButton];
-    _sizeButton.accessibilityLabel = WQML(@"GLOBAL_SEARCH_FILTER_SIZE", @"大小");
-
+    [self setLabel:WQML(@"GLOBAL_SEARCH_FILTER_SIZE", @"大小")
+             value:(_minimumBytes ? [self sizeTitleForBytes:_minimumBytes] : WQML(@"GLOBAL_SEARCH_SIZE_ANY", @"不限"))
+     forMenuButton:_sizeButton];
     NSArray<NSString *> *sortTitles = @[
         WQML(@"GLOBAL_SEARCH_SORT_PATH", @"路径"),
         WQML(@"LENS_SORT_SIZE", @"大小"),
         WQML(@"GLOBAL_SEARCH_SORT_NEWEST", @"最新"),
     ];
-    [self setTitle:sortTitles[(NSUInteger)_sortOrder] forFilterButton:_sortButton];
-    _sortButton.accessibilityLabel = WQML(@"GLOBAL_SEARCH_FILTER_SORT", @"排序");
-    _sortButton.accessibilityValue = sortTitles[(NSUInteger)_sortOrder];
+    [self setLabel:WQML(@"GLOBAL_SEARCH_FILTER_SORT", @"排序") value:sortTitles[(NSUInteger)_sortOrder]
+     forMenuButton:_sortButton];
+    [self updateChipsAnimated:YES];
 }
 
 - (NSString *)sizeTitleForBytes:(unsigned long long)bytes
 {
     return [NSString stringWithFormat:@"≥ %@", WQMFormatBytes(bytes)];
-}
-
-- (UIMenu *)categoryMenu
-{
-    __weak typeof(self) weakSelf = self;
-    NSArray<NSString *> *titles = @[
-        WQML(@"EXPORT_CATEGORY_ALL", @"全部"),
-        WQML(@"EXPORT_CATEGORY_IMAGE", @"图片"),
-        WQML(@"EXPORT_CATEGORY_VIDEO", @"视频"),
-        WQML(@"EXPORT_CATEGORY_AUDIO", @"音频"),
-        WQML(@"EXPORT_CATEGORY_DOCUMENT", @"文档"),
-        WQML(@"EXPORT_CATEGORY_ARCHIVE", @"压缩包"),
-    ];
-    NSMutableArray<UIAction *> *actions = [NSMutableArray new];
-    for (NSUInteger index = 0; index < titles.count; index++) {
-        WQMFileCategory category = (WQMFileCategory)index;
-        UIAction *action = [UIAction actionWithTitle:titles[index] image:nil identifier:nil handler:^(__unused UIAction *selected) {
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
-            self->_category = category;
-            [self refreshFilterMenus];
-            [self reapplyFilter];
-        }];
-        action.state = _category == category ? UIMenuElementStateOn : UIMenuElementStateOff;
-        [actions addObject:action];
-    }
-    return [UIMenu menuWithTitle:WQML(@"GLOBAL_SEARCH_FILTER_TYPE", @"类型") children:actions];
 }
 
 - (UIMenu *)sizeMenu
@@ -256,17 +831,13 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     return [UIMenu menuWithTitle:WQML(@"GLOBAL_SEARCH_FILTER_SORT", @"排序") children:actions];
 }
 
-- (void)updateSearchResultsForSearchController:(UISearchController *)searchController
-{
-    _query = [searchController.searchBar.text copy];
-    [self reapplyFilter];
-}
-
 - (BOOL)hasActiveQuery
 {
     NSString *trimmed = [_query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return trimmed.length > 0 || _category != WQMFileCategoryAll || _minimumBytes > 0;
 }
+
+#pragma mark Scanning
 
 - (void)refreshPulled
 {
@@ -284,6 +855,7 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
         status:nil cancelHandler:^{ [cancellation cancel]; }]) {
         [self.refreshControl endRefreshing];
         _summaryLabel.text = WQML(@"GLOBAL_SEARCH_BUSY", @"另一个操作正在进行，请稍后再试。");
+        _summaryDetailLabel.text = nil;
         [self.tableView reloadData];
         return;
     }
@@ -293,12 +865,15 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     _generation += 1;
     NSUInteger generation = _generation;
     [_allFiles removeAllObjects];
+    [_arrivedPaths removeAllObjects];
     _visibleFiles = @[];
     _matchedTotal = 0;
     _matchedBytes = 0;
+    _scannedApps = 0;
+    _totalApps = _apps.count;
+    [self updateScanProgressAnimated:NO];
     [self updateSummary];
     [self.tableView reloadData];
-
     NSArray<WQMAppModel *> *apps = [_apps copy];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -310,23 +885,32 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
                     WQML(@"GLOBAL_SEARCH_PROGRESS", @"正在扫描 %lu/%lu · %@"),
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
-            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) continue;
-            int access = WQMOpenAppContainer(app);
-            WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
-            if (access >= 0) close(access);
-            NSArray<WQMAuditFile *> *files = nil;
-            if (catalog) {
-                files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
-                                     bundleIdentifier:app.bundleIdentifier
-                                        containerPath:app.containerPath includeCaches:NO];
+            if (app.bundleIdentifier.length && app.accessAvailable && app.identityKnown) {
+                int access = WQMOpenAppContainer(app);
+                WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
+                if (access >= 0) close(access);
+                NSArray<WQMAuditFile *> *files = nil;
+                if (catalog) {
+                    files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
+                                         bundleIdentifier:app.bundleIdentifier
+                                            containerPath:app.containerPath includeCaches:NO];
+                }
+                wq_drop_grant(app.containerPath);
+                if (files.count) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) self = weakSelf;
+                        if (!self || generation != self->_generation) return;
+                        [self->_allFiles addObjectsFromArray:files];
+                        [self scheduleRefresh];
+                    });
+                }
             }
-            wq_drop_grant(app.containerPath);
-            if (!files.count) continue;
+            // The line under the field moves on once this app is done, readable or not.
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
                 if (!self || generation != self->_generation) return;
-                [self->_allFiles addObjectsFromArray:files];
-                [self scheduleRefresh];
+                self->_scannedApps = index + 1;
+                [self updateScanProgressAnimated:YES];
             });
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -337,9 +921,39 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
             self->_scanning = NO;
             self->_cancelled = cancellation.cancelled;
             self->_cancellation = nil;
+            [self updateScanProgressAnimated:YES];
             [self reapplyFilter];
         });
     });
+}
+
+/// The line under the field and the words under it: how far the scan is, and how many match.
+- (void)updateScanProgressAnimated:(BOOL)animated
+{
+    double fraction = _totalApps ? MIN(1.0, (double)_scannedApps / (double)_totalApps) : (_scanning ? 0 : 1);
+    if (!_scanning && !_cancelled) fraction = 1;
+    _scanFillWidth.active = NO;
+    _scanFillWidth = [_scanFill.widthAnchor constraintEqualToAnchor:_scanTrack.widthAnchor multiplier:MAX(fraction, 0.0001)];
+    _scanFillWidth.active = YES;
+    if (animated && !WQMTheme.shouldReduceMotion && _scanTrack.window) {
+        [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
+                         animations:^{ [self->_scanTrack layoutIfNeeded]; } completion:nil];
+    }
+
+    if (_scanning) {
+        _scanLabel.text = [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_SCAN_STEP", @"正在扫描 %lu/%lu 个 App"),
+                           (unsigned long)_scannedApps, (unsigned long)_totalApps];
+    } else if (_cancelled) {
+        _scanLabel.text = WQML(@"GLOBAL_SEARCH_CANCELLED", @"扫描已取消。");
+    } else {
+        NSNumberFormatter *formatter = [NSNumberFormatter new];
+        formatter.numberStyle = NSNumberFormatterDecimalStyle;
+        _scanLabel.text = [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_SCAN_DONE", @"已扫描 %lu 个 App · %@ 个文件"),
+                           (unsigned long)_totalApps, [formatter stringFromNumber:@(_allFiles.count)]];
+    }
+    _matchLabel.text = [self hasActiveQuery]
+        ? [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_MATCH_COUNT", @"%lu 个匹配"), (unsigned long)_matchedTotal]
+        : nil;
 }
 
 - (void)scheduleRefresh
@@ -365,48 +979,49 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
     _matchedBytes = bytes;
     if (![self hasActiveQuery]) {
         _visibleFiles = @[];
+        // A new search plays its rows in again.
+        [_arrivedPaths removeAllObjects];
     } else if (matched.count > WQMGlobalSearchDisplayLimit) {
         _visibleFiles = [matched subarrayWithRange:NSMakeRange(0, WQMGlobalSearchDisplayLimit)];
     } else {
         _visibleFiles = matched;
     }
+    [self updateScanProgressAnimated:NO];
     [self updateSummary];
     [self.tableView reloadData];
 }
 
+/// The heading above the results, in the words of the search's state.
 - (void)updateSummary
 {
-    if (_scanning) {
-        if (![self hasActiveQuery]) {
-            _summaryLabel.text = WQML(@"GLOBAL_SEARCH_SCANNING", @"正在扫描可访问的 App…");
-        } else {
-            _summaryLabel.text = [NSString stringWithFormat:
-                WQML(@"GLOBAL_SEARCH_FOUND", @"已找到 %lu 个文件 · 正在扫描…"), (unsigned long)_matchedTotal];
-        }
-        return;
-    }
-    if (_cancelled) {
-        _summaryLabel.text = WQML(@"GLOBAL_SEARCH_CANCELLED", @"扫描已取消。");
-        return;
-    }
+    NSString *title;
+    NSString *detail = nil;
     if (![self hasActiveQuery]) {
-        _summaryLabel.text = WQML(@"GLOBAL_SEARCH_HINT", @"输入关键字，或选择类型/大小开始搜索。");
-        return;
+        title = WQML(@"GLOBAL_SEARCH_TRY", @"试试");
+    } else if (_cancelled && !_matchedTotal) {
+        title = WQML(@"GLOBAL_SEARCH_CANCELLED", @"扫描已取消。");
+    } else if (!_matchedTotal) {
+        title = _scanning ? WQML(@"GLOBAL_SEARCH_SCANNING", @"正在扫描可访问的 App…")
+                          : WQML(@"GLOBAL_SEARCH_EMPTY", @"没有匹配的文件。");
+    } else if (_matchedTotal > _visibleFiles.count) {
+        title = [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_LIMIT", @"显示前 %lu 个 · 共 %lu 个匹配"),
+                 (unsigned long)_visibleFiles.count, (unsigned long)_matchedTotal];
+        detail = [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_TOTAL_BYTES", @"共 %@"), WQMFormatBytes(_matchedBytes)];
+    } else {
+        title = [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_FILE_COUNT", @"%lu 个文件"), (unsigned long)_matchedTotal];
+        detail = _scanning ? WQML(@"GLOBAL_SEARCH_STILL_SCANNING", @"正在扫描…")
+                           : [NSString stringWithFormat:WQML(@"GLOBAL_SEARCH_TOTAL_BYTES", @"共 %@"), WQMFormatBytes(_matchedBytes)];
     }
-    if (!_matchedTotal) {
-        _summaryLabel.text = WQML(@"GLOBAL_SEARCH_EMPTY", @"没有匹配的文件。");
-        return;
+    if (![_summaryLabel.text isEqualToString:title]) {
+        BOOL animated = _summaryLabel.window && _summaryLabel.text.length && !WQMTheme.shouldReduceMotion;
+        UILabel *label = _summaryLabel;
+        if (animated) WQMMotionSwapText(label, ^{ label.text = title; });
+        else label.text = title;
     }
-    if (_matchedTotal > _visibleFiles.count) {
-        _summaryLabel.text = [NSString stringWithFormat:
-            WQML(@"GLOBAL_SEARCH_LIMIT", @"显示前 %lu 个 · 共 %lu 个匹配"),
-            (unsigned long)_visibleFiles.count, (unsigned long)_matchedTotal];
-        return;
-    }
-    _summaryLabel.text = [NSString stringWithFormat:
-        WQML(@"GLOBAL_SEARCH_SUMMARY", @"%lu 个文件 · 共 %@"),
-        (unsigned long)_matchedTotal, WQMFormatBytes(_matchedBytes)];
+    _summaryDetailLabel.text = detail;
 }
+
+#pragma mark Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
 {
@@ -420,55 +1035,48 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"global-search"];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"global-search"];
-    UIListContentConfiguration *content = [cell defaultContentConfiguration];
-    content.textProperties.numberOfLines = 0;
-    content.secondaryTextProperties.numberOfLines = 2;
-
     if (!_visibleFiles.count) {
-        cell.accessibilityIdentifier = @"global-search.empty";
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.accessoryType = UITableViewCellAccessoryNone;
-        if (_scanning) {
-            content.text = WQML(@"GLOBAL_SEARCH_SCANNING", @"正在扫描可访问的 App…");
-            content.secondaryText = WQML(@"GLOBAL_SEARCH_SCANNING_SUB", @"匹配的文件会随着扫描实时出现。");
-        } else if (![self hasActiveQuery]) {
-            content.text = WQML(@"GLOBAL_SEARCH_HINT", @"输入关键字，或选择类型/大小开始搜索。");
-            content.secondaryText = WQML(@"GLOBAL_SEARCH_HINT_SUB", @"可按文件名、路径或 App 名称搜索。");
-        } else {
-            content.text = WQML(@"GLOBAL_SEARCH_EMPTY", @"没有匹配的文件。");
-            content.secondaryText = WQML(@"GLOBAL_SEARCH_EMPTY_SUB", @"试试更短的关键字，或放宽类型与大小筛选。");
+        if (![self hasActiveQuery]) {
+            WQMSearchSuggestionCell *cell = [tableView dequeueReusableCellWithIdentifier:@"global-search.suggest" forIndexPath:indexPath];
+            __weak typeof(self) weakSelf = self;
+            cell.pick = ^(NSInteger index) { [weakSelf applySuggestion:index]; };
+            return cell;
         }
-        content.image = [UIImage systemImageNamed:@"magnifyingglass"];
-    } else {
-        cell.accessibilityIdentifier = [NSString stringWithFormat:@"global-search.file.%ld", (long)indexPath.row];
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        WQMAuditFile *file = _visibleFiles[(NSUInteger)indexPath.row];
-        content.text = file.relativePath.lastPathComponent;
-        content.secondaryText = [NSString stringWithFormat:@"%@ · %@\n%@",
-            WQMFormatBytes(file.bytes), file.appName, file.relativePath];
-        content.image = [UIImage systemImageNamed:[self symbolNameForCategory:file.category]];
+        WQMSearchEmptyCell *cell = [tableView dequeueReusableCellWithIdentifier:@"global-search.blank" forIndexPath:indexPath];
+        if (_scanning) {
+            [cell configureWithTitle:WQML(@"GLOBAL_SEARCH_SCANNING", @"正在扫描可访问的 App…")
+                              detail:WQML(@"GLOBAL_SEARCH_SCANNING_SUB", @"匹配的文件会随着扫描实时出现。")];
+        } else {
+            [cell configureWithTitle:WQML(@"GLOBAL_SEARCH_EMPTY", @"没有匹配的文件。")
+                              detail:WQML(@"GLOBAL_SEARCH_EMPTY_SUB", @"试试更短的关键字，或放宽类型与大小筛选。")];
+        }
+        return cell;
     }
-    content.textProperties.color = WQMTheme.textPrimaryColor;
-    content.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    content.imageProperties.tintColor = WQMTheme.accentColor;
-    cell.backgroundColor = WQMTheme.surfaceColor;
-    cell.contentConfiguration = content;
+    WQMSearchResultCell *cell = [tableView dequeueReusableCellWithIdentifier:@"global-search" forIndexPath:indexPath];
+    cell.accessibilityIdentifier = [NSString stringWithFormat:@"global-search.file.%ld", (long)indexPath.row];
+    [cell configureWithFile:_visibleFiles[(NSUInteger)indexPath.row] query:_query];
     return cell;
 }
 
-- (NSString *)symbolNameForCategory:(WQMFileCategory)category
+/// A match seen for the first time slides in from the right; rows already shown stay put.
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    switch (category) {
-        case WQMFileCategoryImage: return @"photo";
-        case WQMFileCategoryVideo: return @"film";
-        case WQMFileCategoryAudio: return @"waveform";
-        case WQMFileCategoryDocument: return @"doc.text";
-        case WQMFileCategoryArchive: return @"archivebox";
-        default: return @"doc";
-    }
+    if (![cell isKindOfClass:WQMSearchResultCell.class] || (NSUInteger)indexPath.row >= _visibleFiles.count) return;
+    NSString *path = _visibleFiles[(NSUInteger)indexPath.row].absolutePath;
+    if (!path.length || [_arrivedPaths containsObject:path]) return;
+    [_arrivedPaths addObject:path];
+    if (WQMTheme.shouldReduceMotion) return;
+    // Rows that arrive together come in one after another.
+    CFTimeInterval now = CACurrentMediaTime();
+    NSTimeInterval delay = MAX(0, MIN(_lastArrival + 0.05 - now, 0.4));
+    _lastArrival = now + delay;
+    cell.contentView.alpha = 0;
+    cell.contentView.transform = CGAffineTransformMakeTranslation(18, 0);
+    UIView *content = cell.contentView;
+    WQMMotionAnimate(0.45, delay, ^{
+        content.alpha = 1;
+        content.transform = CGAffineTransformIdentity;
+    }, nil);
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath

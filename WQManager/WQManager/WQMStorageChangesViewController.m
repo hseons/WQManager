@@ -3,7 +3,10 @@
 #import "WQMAppModel.h"
 #import "WQMSpaceLensViewController.h"
 #import "WQMDirectoryChangesViewController.h"
+#import "WQMBackupListCells.h"
 #import "WQMLanguageManager.h"
+#import "WQMNavigationTitle.h"
+#import "WQMSlidingSegmentView.h"
 #import "WQMTheme.h"
 
 typedef NS_ENUM(NSInteger, WQMStorageWindow) {
@@ -19,24 +22,161 @@ typedef struct {
     BOOL connectsPrevious;
 } WQMTrendNode;
 
+#pragma mark - Look
+
+static UIFont *WQMChangesFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+/// The soft grey of the list capsules.
+static UIColor *WQMChangesSoftColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+static UIColor *WQMChangesHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+/// Growth red, shrinkage green, no change in the given neutral.
+static UIColor *WQMChangesTone(long long change, UIColor *neutral)
+{
+    if (change > 0) return UIColor.systemRedColor;
+    if (change < 0) return UIColor.systemGreenColor;
+    return neutral;
+}
+
+static UILabel *WQMChangesLabel(UIFont *font, UIColor *color, NSInteger lines)
+{
+    UILabel *label = [UILabel new];
+    label.font = font;
+    label.textColor = color;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = lines;
+    return label;
+}
+
+/// "+1.20 GB" as a big number and a slightly smaller, lighter unit, in one colour.
+static NSAttributedString *WQMChangesFigureText(NSString *formatted, UIColor *color)
+{
+    UIFont *numberFont = WQMMotionTabularFont(WQMChangesFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *unitFont = WQMChangesFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
+    NSRange space = [formatted rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
+    NSString *number = space.location == NSNotFound ? formatted : [formatted substringToIndex:space.location];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:number attributes:@{
+        NSFontAttributeName: numberFont, NSForegroundColorAttributeName: color, NSKernAttributeName: @(-0.6)}];
+    if (space.location != NSNotFound) {
+        [text appendAttributedString:[[NSAttributedString alloc]
+            initWithString:[@" " stringByAppendingString:[formatted substringFromIndex:NSMaxRange(space)]]
+                attributes:@{NSFontAttributeName: unitFont,
+                             NSForegroundColorAttributeName: [color colorWithAlphaComponent:0.75]}]];
+    }
+    return text;
+}
+
+static NSString *WQMChangesSignedBytes(long long bytes)
+{
+    if (!bytes) return @"0 B";
+    return [NSString stringWithFormat:@"%@%@", bytes < 0 ? @"−" : @"+", WQMFormatBytes((unsigned long long)llabs(bytes))];
+}
+
+#pragma mark - Trend
+
+/// The measured sizes over time as one line with a soft fill under it. The line
+/// breaks where two samples do not describe the same thing, time drives the
+/// horizontal axis, and a long history is thinned. The newest point breathes.
 @interface WQMStorageTrendView : UIView
 @property (nonatomic, copy) NSArray<NSDictionary *> *samples;
-/// Drawn top-left: the newest measured size.
-@property (nonatomic, copy) NSString *caption;
-/// Drawn top-right in the colour of its direction: growth, shrinkage or flat.
-@property (nonatomic, copy) NSString *deltaText;
-@property (nonatomic) NSInteger deltaSign;
+/// The colour of the whole line: the direction of the newest change.
+@property (nonatomic, strong) UIColor *lineColor;
+/// Draws the line in from the left, fades the fill in and starts the breathing. Once.
+- (void)playEntrance;
 @end
-@implementation WQMStorageTrendView
-- (void)drawRect:(CGRect)rect
-{
-    NSUInteger count = self.samples.count;
-    CGFloat width = CGRectGetWidth(rect), height = CGRectGetHeight(rect);
-    if (!count || width < 48 || height < 32) return;
 
-    BOOL hasCaption = self.caption.length > 0 || self.deltaText.length > 0;
-    CGFloat top = hasCaption ? 20 : 6;
-    CGFloat bottom = 12, left = 12, right = 12;
+@implementation WQMStorageTrendView {
+    CAShapeLayer *_baseline;
+    CAGradientLayer *_fill;
+    CAShapeLayer *_fillMask;
+    CAShapeLayer *_line;
+    CAShapeLayer *_dots;
+    CAShapeLayer *_ring;
+    CAShapeLayer *_endDot;
+    BOOL _played;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        _lineColor = UIColor.secondaryLabelColor;
+        _baseline = [CAShapeLayer layer];
+        _baseline.lineWidth = 1;
+        _fill = [CAGradientLayer layer];
+        _fillMask = [CAShapeLayer layer];
+        _fill.mask = _fillMask;
+        _line = [CAShapeLayer layer];
+        _line.fillColor = UIColor.clearColor.CGColor;
+        _line.lineWidth = 2.4;
+        _line.lineCap = kCALineCapRound;
+        _line.lineJoin = kCALineJoinRound;
+        _dots = [CAShapeLayer layer];
+        _ring = [CAShapeLayer layer];
+        _ring.opacity = 0;
+        _endDot = [CAShapeLayer layer];
+        for (CALayer *layer in @[_baseline, _fill, _line, _dots, _ring, _endDot]) [self.layer addSublayer:layer];
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(WQMStorageTrendView *view, __unused UITraitCollection *previous) { [view setNeedsLayout]; }];
+    }
+    return self;
+}
+
+- (void)setSamples:(NSArray<NSDictionary *> *)samples
+{
+    _samples = [samples copy];
+    [self setNeedsLayout];
+}
+
+- (void)setLineColor:(UIColor *)lineColor
+{
+    _lineColor = lineColor ?: UIColor.secondaryLabelColor;
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self drawSeries];
+    [CATransaction commit];
+}
+
+- (void)drawSeries
+{
+    CGRect bounds = self.bounds;
+    for (CALayer *layer in @[_fill, _fillMask, _baseline, _line, _dots, _ring, _endDot]) layer.frame = bounds;
+    NSUInteger count = self.samples.count;
+    CGFloat width = CGRectGetWidth(bounds), height = CGRectGetHeight(bounds);
+    if (!count || width < 48 || height < 32) {
+        _line.path = nil; _fillMask.path = nil; _dots.path = nil; _endDot.path = nil; _ring.path = nil; _baseline.path = nil;
+        return;
+    }
+    UITraitCollection *traits = self.traitCollection;
+    UIColor *tone = [self.lineColor resolvedColorWithTraitCollection:traits];
+
+    CGFloat top = 8, bottom = 6, left = 4, right = 8;
     CGFloat plotHeight = height - top - bottom;
     CGFloat plotWidth = width - left - right;
     if (plotHeight <= 1 || plotWidth <= 1) return;
@@ -97,8 +237,7 @@ typedef struct {
         for (NSUInteger k = 0; k < nodes; k++) node[k].point.x -= overflow * ((node[k].point.x - left) / span);
     }
 
-    // Breathing room above and below keeps a flat-looking series off the edges
-    // instead of pinning it to the top or bottom of the box.
+    // Breathing room above and below keeps a flat-looking series off the edges.
     CGFloat range = (CGFloat)(maximum - minimum);
     CGFloat breathing = range > 0 ? range * 0.14 : MAX(fabs(maximum) * 0.02, 1024.0);
     CGFloat lower = (CGFloat)minimum - breathing, upper = (CGFloat)maximum + breathing;
@@ -111,62 +250,484 @@ typedef struct {
     UIBezierPath *baseline = [UIBezierPath bezierPath];
     [baseline moveToPoint:CGPointMake(left, baseY + 0.5)];
     [baseline addLineToPoint:CGPointMake(width - right, baseY + 0.5)];
-    [WQMTheme.separatorColor setStroke]; baseline.lineWidth = 1; [baseline stroke];
+    _baseline.path = baseline.CGPath;
+    _baseline.strokeColor = [WQMChangesHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
 
-    // Direction decides the colour of each segment: growth uses the alert red,
-    // shrinkage the calm green, so a glance separates "using more space" from
-    // "freed space" without reading the numbers.
-    for (NSUInteger k = 1; k < nodes; k++) {
-        if (!node[k].connectsPrevious) continue;
-        UIBezierPath *segment = [UIBezierPath bezierPath];
-        [segment moveToPoint:node[k - 1].point];
-        [segment addLineToPoint:node[k].point];
-        segment.lineWidth = 2;
-        segment.lineCapStyle = kCGLineCapRound;
-        segment.lineJoinStyle = kCGLineJoinRound;
-        UIColor *color = WQMTheme.textSecondaryColor;
-        if (node[k].bytes > node[k - 1].bytes) color = WQMTheme.dangerColor;
-        else if (node[k].bytes < node[k - 1].bytes) color = WQMTheme.highlightColor;
-        [color setStroke];
-        [segment stroke];
-    }
-
-    // An isolated sample keeps a dot: a single measurement is still a data
-    // point even when nothing can be connected to it.
+    // One path for the line, broken where samples are not comparable; the fill
+    // closes each connected run down to the baseline.
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    UIBezierPath *area = [UIBezierPath bezierPath];
     UIBezierPath *dots = [UIBezierPath bezierPath];
-    for (NSUInteger k = 0; k + 1 < nodes; k++) {
-        BOOL connectsNext = node[k + 1].connectsPrevious;
-        if (node[k].connectsPrevious || connectsNext) continue;
-        [dots appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(node[k].point.x - 2.5, node[k].point.y - 2.5, 5, 5)]];
+    NSUInteger runStart = 0;
+    for (NSUInteger k = 0; k < nodes; k++) {
+        if (k == 0 || !node[k].connectsPrevious) [line moveToPoint:node[k].point];
+        else [line addLineToPoint:node[k].point];
+        BOOL runEnds = k + 1 == nodes || !node[k + 1].connectsPrevious;
+        if (!runEnds) continue;
+        if (k > runStart) {
+            [area moveToPoint:CGPointMake(node[runStart].point.x, baseY)];
+            for (NSUInteger r = runStart; r <= k; r++) [area addLineToPoint:node[r].point];
+            [area addLineToPoint:CGPointMake(node[k].point.x, baseY)];
+            [area closePath];
+        } else if (k + 1 < nodes) {
+            // An isolated sample keeps a dot: a single measurement is still a data point.
+            [dots appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(node[k].point.x - 2.5, node[k].point.y - 2.5, 5, 5)]];
+        }
+        runStart = k + 1;
     }
-    [WQMTheme.textSecondaryColor setFill]; [dots fill];
+    _line.path = line.CGPath;
+    _line.strokeColor = tone.CGColor;
+    _fillMask.path = area.CGPath;
+    _fill.colors = @[(id)[tone colorWithAlphaComponent:0.2].CGColor, (id)[tone colorWithAlphaComponent:0].CGColor];
+    _dots.path = dots.CGPath;
+    _dots.fillColor = [UIColor.secondaryLabelColor resolvedColorWithTraitCollection:traits].CGColor;
 
-    NSUInteger last = nodes - 1;
-    UIColor *lastColor = WQMTheme.textPrimaryColor;
-    if (last > 0 && node[last].connectsPrevious) {
-        if (node[last].bytes > node[last - 1].bytes) lastColor = WQMTheme.dangerColor;
-        else if (node[last].bytes < node[last - 1].bytes) lastColor = WQMTheme.highlightColor;
-    }
-    [lastColor setFill];
-    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(node[last].point.x - 3.5, node[last].point.y - 3.5, 7, 7)] fill];
+    CGPoint last = node[nodes - 1].point;
     free(node);
-
-    UIFont *captionFont = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
-    if (self.caption.length) {
-        [self.caption drawInRect:CGRectMake(left, 2, width * 0.6, 14)
-                 withAttributes:@{NSFontAttributeName: captionFont,
-                                  NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}];
-    }
-    if (self.deltaText.length) {
-        NSMutableParagraphStyle *rightAligned = [NSMutableParagraphStyle new];
-        rightAligned.alignment = NSTextAlignmentRight;
-        [self.deltaText drawInRect:CGRectMake(width * 0.5, 1, width * 0.5 - right, 15)
-                   withAttributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold],
-                                    NSForegroundColorAttributeName: self.deltaSign > 0 ? WQMTheme.dangerColor : (self.deltaSign < 0 ? WQMTheme.highlightColor : WQMTheme.textSecondaryColor),
-                                    NSParagraphStyleAttributeName: rightAligned}];
-    }
+    CGRect dot = CGRectMake(last.x - 4, last.y - 4, 8, 8);
+    _endDot.path = [UIBezierPath bezierPathWithOvalInRect:dot].CGPath;
+    _endDot.fillColor = tone.CGColor;
+    // The ring is drawn around its own centre so it can grow in place.
+    _ring.frame = dot;
+    _ring.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 8, 8)].CGPath;
+    _ring.fillColor = tone.CGColor;
 }
+
+- (void)didMoveToWindow
+{
+    [super didMoveToWindow];
+    // The system drops endless animations when the view leaves the screen or the app goes away.
+    if (self.window && _played) [self startBreathing];
+}
+
+- (void)startBreathing
+{
+    if (WQMTheme.shouldReduceMotion || [_ring animationForKey:@"wqm.breathe"]) return;
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    grow.fromValue = @1;
+    grow.toValue = @3.2;
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @0.5;
+    fade.toValue = @0;
+    CAAnimationGroup *breathe = [CAAnimationGroup animation];
+    breathe.animations = @[grow, fade];
+    breathe.duration = 1.8;
+    breathe.repeatCount = HUGE_VALF;
+    breathe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [_ring addAnimation:breathe forKey:@"wqm.breathe"];
+}
+
+- (void)playEntrance
+{
+    if (_played) return;
+    _played = YES;
+    if (WQMTheme.shouldReduceMotion || !self.window) return;
+    [self layoutIfNeeded];
+    CFTimeInterval now = CACurrentMediaTime();
+
+    CABasicAnimation *draw = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+    draw.fromValue = @0;
+    draw.toValue = @1;
+    draw.duration = 1.1;
+    draw.timingFunction = WQMMotionEaseOutFunction();
+    [_line addAnimation:draw forKey:@"wqm.draw"];
+
+    CABasicAnimation *fill = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fill.fromValue = @0;
+    fill.toValue = @1;
+    fill.duration = 0.6;
+    fill.beginTime = now + 0.6;
+    fill.fillMode = kCAFillModeBackwards;
+    [_fill addAnimation:fill forKey:@"wqm.fill"];
+
+    for (CALayer *layer in @[_endDot, _dots]) {
+        CABasicAnimation *appear = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        appear.fromValue = @0;
+        appear.toValue = @1;
+        appear.duration = 0.25;
+        appear.beginTime = now + 0.95;
+        appear.fillMode = kCAFillModeBackwards;
+        [layer addAnimation:appear forKey:@"wqm.appear"];
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf startBreathing];
+    });
+}
+
 @end
+
+#pragma mark - Divergence bar
+
+/// A thin centre line; growth grows a red bar to the right of it, shrinkage a
+/// green bar to the left, as long as the change against the largest one.
+@interface WQMDivergenceBarView : UIView
+/// -1…1; NaN hides the bar (nothing to compare).
+- (void)setShare:(double)share animated:(BOOL)animated delay:(NSTimeInterval)delay;
+/// Holds the bar at the centre line until the next setShare, so it can grow out.
+- (void)collapse;
+@end
+
+@implementation WQMDivergenceBarView {
+    UIView *_centre;
+    UIView *_bar;
+    double _share;
+    BOOL _collapsed;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        _centre = [UIView new];
+        _centre.backgroundColor = WQMChangesHairlineColor();
+        _bar = [UIView new];
+        _bar.layer.cornerRadius = 4;
+        _bar.layer.cornerCurve = kCACornerCurveContinuous;
+        [self addSubview:_centre];
+        [self addSubview:_bar];
+        _share = 0;
+    }
+    return self;
+}
+
+- (CGSize)intrinsicContentSize
+{
+    return CGSizeMake(UIViewNoIntrinsicMetric, 22);
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    CGRect bounds = self.bounds;
+    CGFloat mid = round(CGRectGetMidX(bounds));
+    _centre.frame = CGRectMake(mid - 0.5, 0, 1, bounds.size.height);
+    [self placeBar];
+}
+
+- (void)placeBar
+{
+    CGRect bounds = self.bounds;
+    CGFloat mid = round(CGRectGetMidX(bounds));
+    CGFloat half = MAX(0, bounds.size.width / 2 - 2);
+    CGFloat y = round((bounds.size.height - 8) / 2);
+    if (isnan(_share)) {
+        _bar.hidden = YES;
+        _bar.frame = CGRectMake(mid, y, 0, 8);
+        return;
+    }
+    _bar.hidden = NO;
+    if (_collapsed) {
+        _bar.frame = CGRectMake(mid, y, 0, 8);
+        return;
+    }
+    CGFloat length = (CGFloat)fabs(_share) * half;
+    // No change still shows a small mark on the line.
+    if (_share == 0) {
+        _bar.frame = CGRectMake(mid - 2, y, 4, 8);
+        _bar.backgroundColor = UIColor.tertiaryLabelColor;
+        return;
+    }
+    length = MAX(length, 4);
+    _bar.backgroundColor = _share > 0 ? UIColor.systemRedColor : UIColor.systemGreenColor;
+    _bar.frame = _share > 0 ? CGRectMake(mid, y, length, 8) : CGRectMake(mid - length, y, length, 8);
+}
+
+- (void)setShare:(double)share animated:(BOOL)animated delay:(NSTimeInterval)delay
+{
+    _share = share;
+    _collapsed = NO;
+    if (!animated || WQMTheme.shouldReduceMotion || !self.window) {
+        [self placeBar];
+        return;
+    }
+    [UIView animateWithDuration:0.6 delay:delay usingSpringWithDamping:0.72 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{ [self placeBar]; } completion:nil];
+}
+
+/// Starts the bar at the centre line, so a later animated share grows it out.
+- (void)collapse
+{
+    _collapsed = YES;
+    [self placeBar];
+}
+
+@end
+
+#pragma mark - Cells
+
+/// One app on a soft grey capsule: icon disc, name and size, the divergence
+/// bar, the signed change and a chevron.
+@interface WQMChangeRankCell : UITableViewCell
+@property (nonatomic, strong, readonly) WQMDivergenceBarView *barView;
+- (void)configureWithApp:(WQMAppModel *)app change:(nullable NSNumber *)change share:(double)share
+                animated:(BOOL)animated delay:(NSTimeInterval)delay;
+@end
+
+@implementation WQMChangeRankCell {
+    UIView *_capsule;
+    WQMBackupIconDisc *_disc;
+    UILabel *_nameLabel;
+    UILabel *_sizeLabel;
+    UILabel *_valueLabel;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _capsule = [UIView new];
+        _capsule.backgroundColor = WQMChangesSoftColor();
+        _capsule.layer.cornerRadius = 30;
+        _capsule.layer.cornerCurve = kCACornerCurveContinuous;
+        _capsule.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:_capsule];
+
+        _disc = [[WQMBackupIconDisc alloc] initWithDiameter:44 iconSide:28];
+        _disc.translatesAutoresizingMaskIntoConstraints = NO;
+        [NSLayoutConstraint activateConstraints:@[[_disc.widthAnchor constraintEqualToConstant:44],
+                                                  [_disc.heightAnchor constraintEqualToConstant:44]]];
+        [_disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_disc setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        _nameLabel = WQMChangesLabel(WQMChangesFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _sizeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20)),
+                                     UIColor.secondaryLabelColor, 1);
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _sizeLabel]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 2;
+        NSLayoutConstraint *textWidth = [texts.widthAnchor constraintEqualToConstant:88];
+        textWidth.priority = UILayoutPriorityDefaultHigh;
+        textWidth.active = YES;
+        [texts.widthAnchor constraintGreaterThanOrEqualToConstant:64].active = YES;
+
+        _barView = [WQMDivergenceBarView new];
+        [_barView.widthAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+        [_barView.heightAnchor constraintEqualToConstant:22].active = YES;
+        [_barView setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+        [_barView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+        _valueLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
+                                      UIColor.secondaryLabelColor, 1);
+        _valueLabel.textAlignment = NSTextAlignmentRight;
+        [_valueLabel.widthAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
+        [_valueLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_valueLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote scale:UIImageSymbolScaleMedium]]];
+        chevron.tintColor = UIColor.tertiaryLabelColor;
+        [chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [chevron setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, texts, _barView, _valueLabel, chevron]];
+        row.spacing = 10;
+        row.alignment = UIStackViewAlignmentCenter;
+        [row setCustomSpacing:12 afterView:_disc];
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [_capsule addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[
+            [_capsule.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [_capsule.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+            [_capsule.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+            [_capsule.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8],
+            [_capsule.heightAnchor constraintGreaterThanOrEqualToConstant:64],
+            [row.topAnchor constraintEqualToAnchor:_capsule.topAnchor constant:10],
+            [row.leadingAnchor constraintEqualToAnchor:_capsule.leadingAnchor constant:10],
+            [row.trailingAnchor constraintEqualToAnchor:_capsule.trailingAnchor constant:-14],
+            [row.bottomAnchor constraintEqualToAnchor:_capsule.bottomAnchor constant:-10],
+        ]];
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+    }
+    return self;
+}
+
+- (void)configureWithApp:(WQMAppModel *)app change:(NSNumber *)change share:(double)share
+                animated:(BOOL)animated delay:(NSTimeInterval)delay
+{
+    [_disc setBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
+    _nameLabel.text = app.displayName;
+    _sizeLabel.text = app.formattedSize;
+    long long delta = change.longLongValue;
+    NSString *value = change != nil ? WQMChangesSignedBytes(delta) : @"—";
+    UIColor *tone = change != nil ? WQMChangesTone(delta, UIColor.secondaryLabelColor) : UIColor.tertiaryLabelColor;
+    if (animated && ![_valueLabel.text isEqualToString:value] && !WQMTheme.shouldReduceMotion && self.window) {
+        UILabel *label = _valueLabel;
+        WQMMotionSwapText(label, ^{ label.text = value; label.textColor = tone; });
+    } else {
+        _valueLabel.text = value;
+        _valueLabel.textColor = tone;
+    }
+    [_barView setShare:change != nil ? share : NAN animated:animated delay:delay];
+    self.accessibilityLabel = app.displayName;
+    self.accessibilityValue = change != nil
+        ? [NSString stringWithFormat:@"%@，%@", app.formattedSize, value]
+        : [NSString stringWithFormat:@"%@，%@", app.formattedSize, WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描")];
+}
+
+- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated
+{
+    [super setHighlighted:highlighted animated:animated];
+    WQMMotionPress(_capsule, highlighted);
+}
+
+@end
+
+/// One scan of one app on a time line: a node on a vertical rule, the date,
+/// the size and the change from the scan before.
+@interface WQMChangeTimelineCell : UITableViewCell
+- (void)configureWithDate:(NSDate *)date bytes:(unsigned long long)bytes change:(nullable NSNumber *)change
+                    first:(BOOL)first last:(BOOL)last;
+@end
+
+@implementation WQMChangeTimelineCell {
+    UIView *_upper;
+    UIView *_lower;
+    UIView *_node;
+    UILabel *_dateLabel;
+    UILabel *_sizeLabel;
+    UILabel *_changeLabel;
+    UIColor *_nodeColor;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _nodeColor = UIColor.tertiaryLabelColor;
+        // The node's border is a CGColor and has to be resolved again in the other appearance.
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(WQMChangeTimelineCell *cell, __unused UITraitCollection *previous) { [cell updateNode]; }];
+        _upper = [UIView new];
+        _lower = [UIView new];
+        for (UIView *rule in @[_upper, _lower]) {
+            rule.backgroundColor = WQMChangesHairlineColor();
+            rule.translatesAutoresizingMaskIntoConstraints = NO;
+            [self.contentView addSubview:rule];
+        }
+        _node = [UIView new];
+        _node.layer.cornerRadius = 6;
+        _node.layer.borderWidth = 3;
+        _node.backgroundColor = UIColor.systemBackgroundColor;
+        _node.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:_node];
+
+        _dateLabel = WQMChangesLabel(WQMChangesFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
+        _sizeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22)),
+                                     UIColor.secondaryLabelColor, 1);
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_dateLabel, _sizeLabel]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 2;
+        _changeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
+                                       UIColor.secondaryLabelColor, 1);
+        [_changeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_changeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[texts, _changeLabel]];
+        row.spacing = 12;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:row];
+
+        UILayoutGuide *rail = [UILayoutGuide new];
+        [self.contentView addLayoutGuide:rail];
+        [NSLayoutConstraint activateConstraints:@[
+            [rail.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:22],
+            [rail.widthAnchor constraintEqualToConstant:12],
+            [_node.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
+            [_node.centerYAnchor constraintEqualToAnchor:_dateLabel.centerYAnchor],
+            [_node.widthAnchor constraintEqualToConstant:12],
+            [_node.heightAnchor constraintEqualToConstant:12],
+            [_upper.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
+            [_upper.widthAnchor constraintEqualToConstant:2],
+            [_upper.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [_upper.bottomAnchor constraintEqualToAnchor:_node.topAnchor],
+            [_lower.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
+            [_lower.widthAnchor constraintEqualToConstant:2],
+            [_lower.topAnchor constraintEqualToAnchor:_node.bottomAnchor],
+            [_lower.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+            [row.leadingAnchor constraintEqualToAnchor:rail.trailingAnchor constant:16],
+            [row.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
+            [row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
+            [row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12],
+        ]];
+        self.isAccessibilityElement = YES;
+    }
+    return self;
+}
+
+- (void)configureWithDate:(NSDate *)date bytes:(unsigned long long)bytes change:(NSNumber *)change
+                    first:(BOOL)first last:(BOOL)last
+{
+    _dateLabel.text = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle
+                                                     timeStyle:NSDateFormatterShortStyle];
+    _sizeLabel.text = WQMFormatBytes(bytes);
+    long long delta = change.longLongValue;
+    _changeLabel.text = change != nil ? WQMChangesSignedBytes(delta) : @"—";
+    UIColor *tone = change != nil ? WQMChangesTone(delta, UIColor.secondaryLabelColor) : UIColor.tertiaryLabelColor;
+    _changeLabel.textColor = tone;
+    // The newest scan's node takes the colour of its change; the rest stay quiet.
+    _nodeColor = first && change != nil && delta != 0 ? tone : UIColor.tertiaryLabelColor;
+    [self updateNode];
+    _upper.hidden = first;
+    _lower.hidden = last;
+    self.accessibilityLabel = _dateLabel.text;
+    self.accessibilityValue = [NSString stringWithFormat:@"%@，%@", _sizeLabel.text, _changeLabel.text];
+}
+
+- (void)updateNode
+{
+    _node.layer.borderColor = [_nodeColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+}
+
+@end
+
+/// The empty state of either list.
+@interface WQMChangeEmptyCell : UITableViewCell
+@property (nonatomic, strong, readonly) UILabel *messageLabel;
+@end
+
+@implementation WQMChangeEmptyCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        UIView *capsule = [UIView new];
+        capsule.backgroundColor = WQMChangesSoftColor();
+        capsule.layer.cornerRadius = 24;
+        capsule.layer.cornerCurve = kCACornerCurveContinuous;
+        capsule.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:capsule];
+        _messageLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 0);
+        _messageLabel.textAlignment = NSTextAlignmentCenter;
+        _messageLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        [capsule addSubview:_messageLabel];
+        [NSLayoutConstraint activateConstraints:@[
+            [capsule.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [capsule.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+            [capsule.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+            [capsule.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8],
+            [_messageLabel.topAnchor constraintEqualToAnchor:capsule.topAnchor constant:20],
+            [_messageLabel.leadingAnchor constraintEqualToAnchor:capsule.leadingAnchor constant:16],
+            [_messageLabel.trailingAnchor constraintEqualToAnchor:capsule.trailingAnchor constant:-16],
+            [_messageLabel.bottomAnchor constraintEqualToAnchor:capsule.bottomAnchor constant:-20],
+        ]];
+    }
+    return self;
+}
+
+@end
+
+#pragma mark - Controller
 
 @interface WQMStorageChangesViewController ()
 @property (nonatomic, copy) NSArray<WQMAppModel *> *apps;
@@ -178,32 +739,63 @@ typedef struct {
 @property (nonatomic) long long totalDelta;
 @property (nonatomic) BOOL hasTotalDelta;
 @end
-@implementation WQMStorageChangesViewController
+
+@implementation WQMStorageChangesViewController {
+    NSArray<NSDictionary *> *_totals;
+    UIView *_headerContainer;
+    UILabel *_windowLabel;
+    UILabel *_countLabel;
+    UILabel *_figureLabel;
+    UILabel *_detailSummaryLabel;
+    WQMStorageTrendView *_trend;
+    WQMSlidingSegmentView *_windowControl;
+    UIView *_footerContainer;
+    UILabel *_footerLabel;
+    WQMMotionCounter *_counter;
+    double _figureShown;
+    /// The figure is a change (signed) in the overview, a size in the detail.
+    BOOL _figureSigned;
+    /// Until the entrance runs, the divergence bars wait at the centre line.
+    BOOL _barsRevealed;
+    BOOL _entered;
+}
+
 - (instancetype)initWithApps:(NSArray<WQMAppModel *> *)apps
 {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) self.apps = apps;
+    if ((self = [super initWithStyle:UITableViewStylePlain])) self.apps = apps;
     return self;
 }
+
 - (instancetype)initWithApp:(WQMAppModel *)app
 {
     self = [self initWithApps:@[]];
     if (self) self.selectedApp = app;
     return self;
 }
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     self.title = self.selectedApp ? self.selectedApp.displayName : WQML(@"SPACE_CHANGES", @"空间变化");
-    self.tableView.backgroundColor = WQMTheme.canvasColor;
+    WQMInstallLeadingTitle(self);
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     self.view.tintColor = WQMTheme.accentColor;
     self.tableView.accessibilityIdentifier = @"storage.changes.table";
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 68;
+    self.tableView.estimatedRowHeight = 72;
+    self.tableView.sectionHeaderTopPadding = 0;
     self.tableView.contentInset = UIEdgeInsetsMake(4, 0, 82, 0);
     self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 82, 0);
+    [self.tableView registerClass:WQMChangeRankCell.class forCellReuseIdentifier:@"rank"];
+    [self.tableView registerClass:WQMChangeTimelineCell.class forCellReuseIdentifier:@"timeline"];
+    [self.tableView registerClass:WQMChangeEmptyCell.class forCellReuseIdentifier:@"empty"];
+    _counter = [WQMMotionCounter new];
+    _barsRevealed = WQMTheme.shouldReduceMotion;
+
     if (self.selectedApp) {
         self.samples = [[[WQMScanHistory samplesForApp:self.selectedApp] reverseObjectEnumerator] allObjects];
-        [self configureDetailHeader];
         UIBarButtonItem *lens = [[UIBarButtonItem alloc] initWithTitle:WQML(@"LENS_TITLE", @"空间透镜")
                                                                  style:UIBarButtonItemStylePlain
                                                                 target:self
@@ -214,122 +806,415 @@ typedef struct {
                                                                       action:@selector(openDirectories)];
         directories.accessibilityIdentifier = @"storage.detail.directories";
         self.navigationItem.rightBarButtonItems = @[lens, directories];
+        [self configureDetailHeader];
     } else {
+        _totals = [WQMScanHistory totalSamples];
         [self configureWindowHeader];
-        [self reloadRanking];
+        [self reloadRankingAnimated:NO];
     }
+    [self configureFooter];
+}
+
+- (void)viewIsAppearing:(BOOL)animated
+{
+    [super viewIsAppearing:animated];
+    if (_entered) return;
+    _entered = YES;
+    [self.tableView layoutIfNeeded];
+    [self playEntrance];
 }
 
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    if (self.selectedApp) return;
-    UIView *header = self.tableView.tableHeaderView;
+    [self fitTableView:self.tableView.tableHeaderView header:YES];
+    [self fitTableView:self.tableView.tableFooterView header:NO];
+}
+
+- (void)fitTableView:(UIView *)view header:(BOOL)header
+{
     CGFloat width = self.tableView.bounds.size.width;
-    if (!header || width <= 0) return;
-    CGSize size = [header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
-                       withHorizontalFittingPriority:UILayoutPriorityRequired
-                             verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    if (header.frame.size.width != width || header.frame.size.height != ceil(size.height)) {
-        header.frame = CGRectMake(0, 0, width, ceil(size.height));
-        self.tableView.tableHeaderView = header;
+    if (!view || width <= 0) return;
+    CGSize size = [view systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                     withHorizontalFittingPriority:UILayoutPriorityRequired
+                           verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (view.frame.size.width == width && view.frame.size.height == ceil(size.height)) return;
+    view.frame = CGRectMake(0, 0, width, ceil(size.height));
+    if (header) self.tableView.tableHeaderView = view;
+    else self.tableView.tableFooterView = view;
+}
+
+#pragma mark Header
+
+/// The white card and the title of the list under it, in one header.
+- (UIView *)headerWithCard:(UIView *)card title:(NSString *)title note:(nullable NSString *)note
+{
+    UILabel *heading = WQMChangesLabel(WQMChangesFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+    heading.text = title;
+    heading.accessibilityTraits = UIAccessibilityTraitHeader;
+    NSMutableArray<UIView *> *parts = [NSMutableArray arrayWithObject:heading];
+    if (note.length) {
+        UILabel *legend = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
+        legend.text = note;
+        [legend setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [legend setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [parts addObject:legend];
     }
+    UIStackView *headingRow = [[UIStackView alloc] initWithArrangedSubviews:parts];
+    headingRow.alignment = UIStackViewAlignmentFirstBaseline;
+    headingRow.spacing = 8;
+    headingRow.layoutMarginsRelativeArrangement = YES;
+    headingRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 4, 0, 4);
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[card, headingRow]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 24;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 300)];
+    [container addSubview:stack];
+    NSLayoutConstraint *fill = [stack.widthAnchor constraintEqualToAnchor:container.widthAnchor constant:-32];
+    fill.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:4],
+        [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-12],
+        [stack.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
+        [stack.widthAnchor constraintLessThanOrEqualToConstant:760],
+        fill,
+    ]];
+    _headerContainer = container;
+    return container;
+}
+
+/// The card: a line of context, the big figure, the chart with its dates, and whatever follows.
+- (WQMHeroCardView *)cardWithTrendSamples:(NSArray<NSDictionary *> *)samples
+                                 coverage:(nullable NSString *)coverage
+                              figureTrail:(nullable NSString *)figureTrail
+                                  summary:(nullable UIView *)summary
+                                   extras:(NSArray<UIView *> *)extras
+{
+    WQMHeroCardView *card = [WQMHeroCardView new];
+    card.layer.cornerRadius = 24;
+    UIFont *small = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    _windowLabel = WQMChangesLabel(small, UIColor.secondaryLabelColor, 1);
+    _countLabel = WQMChangesLabel(small, UIColor.secondaryLabelColor, 1);
+    _countLabel.textAlignment = NSTextAlignmentRight;
+    [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *context = [[UIStackView alloc] initWithArrangedSubviews:@[_windowLabel, _countLabel]];
+    context.spacing = 8;
+
+    _figureLabel = [UILabel new];
+    _figureLabel.numberOfLines = 1;
+    _figureLabel.adjustsFontSizeToFitWidth = YES;
+    _figureLabel.minimumScaleFactor = 0.6;
+    [_figureLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    NSMutableArray<UIView *> *figureParts = [NSMutableArray arrayWithObject:_figureLabel];
+    if (figureTrail.length) {
+        UILabel *trail = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 1);
+        trail.text = figureTrail;
+        [figureParts addObject:trail];
+    } else {
+        // Something has to take the rest of the row, or the figure's tight hugging narrows the whole card.
+        UIView *rest = [UIView new];
+        [rest setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        [figureParts addObject:rest];
+    }
+    UIStackView *figure = [[UIStackView alloc] initWithArrangedSubviews:figureParts];
+    figure.alignment = UIStackViewAlignmentLastBaseline;
+    figure.spacing = 8;
+
+    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObjects:context, figure, nil];
+    if (summary) [views addObject:summary];
+    if (samples.count >= 2) {
+        _trend = [WQMStorageTrendView new];
+        _trend.samples = samples;
+        _trend.isAccessibilityElement = YES;
+        [_trend.heightAnchor constraintEqualToConstant:118].active = YES;
+        [views addObject:_trend];
+
+        UIFont *axisFont = WQMChangesFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18);
+        UILabel *from = WQMChangesLabel(axisFont, UIColor.tertiaryLabelColor, 1);
+        UILabel *to = WQMChangesLabel(axisFont, UIColor.tertiaryLabelColor, 1);
+        to.textAlignment = NSTextAlignmentRight;
+        from.text = [self axisTextForDate:samples.firstObject[@"Date"]];
+        to.text = [self axisTextForDate:samples.lastObject[@"Date"]];
+        UIStackView *axis = [[UIStackView alloc] initWithArrangedSubviews:@[from, to]];
+        axis.distribution = UIStackViewDistributionFillEqually;
+        axis.isAccessibilityElement = NO;
+        axis.accessibilityElementsHidden = YES;
+        [views addObject:axis];
+        if (coverage.length) {
+            UILabel *coverageLabel = WQMChangesLabel(WQMChangesFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20),
+                                                     UIColor.tertiaryLabelColor, 0);
+            coverageLabel.accessibilityIdentifier = @"storage.total.coverage";
+            coverageLabel.text = coverage;
+            [views addObject:coverageLabel];
+        }
+    }
+    [views addObjectsFromArray:extras];
+
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:views];
+    content.axis = UILayoutConstraintAxisVertical;
+    content.spacing = 4;
+    [content setCustomSpacing:8 afterView:figure];
+    if (summary) [content setCustomSpacing:10 afterView:summary];
+    if (_trend) [content setCustomSpacing:2 afterView:_trend];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [content.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [content.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
+    ]];
+    if (extras.count) [content setCustomSpacing:14 afterView:views[views.count - extras.count - 1]];
+    return card;
+}
+
+- (NSString *)axisTextForDate:(NSDate *)date
+{
+    if (!date) return @"";
+    if ([NSCalendar.currentCalendar isDateInToday:date]) return WQML(@"SPACE_AXIS_TODAY", @"今天");
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = WQMLanguageManager.sharedManager.locale;
+    [formatter setLocalizedDateFormatFromTemplate:@"MMMd"];
+    return [formatter stringFromDate:date];
+}
+
+- (NSString *)relativeTextForDate:(NSDate *)date
+{
+    if (!date) return nil;
+    // A scan stamped a moment ahead of the clock still reads as just now, never "in 0 seconds".
+    if (date.timeIntervalSinceNow > -60) return WQML(@"TIME_JUST_NOW", @"刚刚");
+    NSRelativeDateTimeFormatter *formatter = [NSRelativeDateTimeFormatter new];
+    formatter.locale = WQMLanguageManager.sharedManager.locale;
+    formatter.unitsStyle = NSRelativeDateTimeFormatterUnitsStyleFull;
+    return [formatter localizedStringForDate:date relativeToDate:[NSDate date]];
 }
 
 - (void)configureWindowHeader
 {
-    UISegmentedControl *control = [[UISegmentedControl alloc] initWithItems:@[
+    NSArray<NSDictionary *> *totals = _totals;
+    _windowControl = [[WQMSlidingSegmentView alloc] initWithTitles:@[
         WQML(@"SPACE_WINDOW_PREVIOUS", @"较上次"),
         WQML(@"SPACE_WINDOW_7D", @"近 7 天"),
         WQML(@"SPACE_WINDOW_30D", @"近 30 天"),
     ]];
-    control.selectedSegmentIndex = WQMStorageWindowPrevious;
-    control.accessibilityIdentifier = @"storage.window";
-    [control addTarget:self action:@selector(windowChanged:) forControlEvents:UIControlEventValueChanged];
+    _windowControl.onCard = YES;
+    _windowControl.accessibilityIdentifier = @"storage.window";
+    [_windowControl addTarget:self action:@selector(windowChanged:) forControlEvents:UIControlEventValueChanged];
 
-    NSMutableArray<UIView *> *views = [NSMutableArray new];
-    NSArray<NSDictionary *> *totals = [WQMScanHistory totalSamples];
-    if (totals.count >= 2) {
-        UILabel *caption = [UILabel new];
-        caption.text = WQML(@"SPACE_TOTAL_TREND", @"已测 App 占用趋势");
-        caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        caption.adjustsFontForContentSizeCategory = YES;
-        caption.textColor = WQMTheme.textSecondaryColor;
-        caption.numberOfLines = 0;
-        [views addObject:caption];
-        WQMStorageTrendView *chart = [[WQMStorageTrendView alloc] init];
-        chart.samples = totals;
-        [self decorateChart:chart withSamples:totals];
-        chart.backgroundColor = UIColor.clearColor;
-        chart.isAccessibilityElement = YES;
-        chart.accessibilityLabel = WQML(@"SPACE_TOTAL_TREND_ACCESSIBILITY", @"已测 App 合计占用趋势图。");
-        chart.accessibilityIdentifier = @"storage.total.trend";
-        [chart.heightAnchor constraintEqualToConstant:120].active = YES;
-        [views addObject:chart];
-        UILabel *coverage = [UILabel new];
-        coverage.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        coverage.adjustsFontForContentSizeCategory = YES;
-        coverage.textColor = WQMTheme.textSecondaryColor;
-        coverage.numberOfLines = 0;
-        coverage.accessibilityIdentifier = @"storage.total.coverage";
-        coverage.text = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_TREND_COVERAGE", @"最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。"),
-                         (unsigned long)[totals.lastObject[@"AppCount"] unsignedIntegerValue]];
-        [views addObject:coverage];
+    NSString *coverage = totals.count >= 2
+        ? [NSString stringWithFormat:WQML(@"SPACE_TOTAL_TREND_COVERAGE", @"最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。"),
+           (unsigned long)[totals.lastObject[@"AppCount"] unsignedIntegerValue]]
+        : nil;
+    WQMHeroCardView *card = [self cardWithTrendSamples:totals
+                                              coverage:coverage
+                                           figureTrail:WQML(@"SPACE_ALL_APP_DATA", @"全部 App 数据")
+                                               summary:nil
+                                                extras:@[_windowControl]];
+    _figureSigned = YES;
+    if (_trend) {
+        _trend.accessibilityLabel = WQML(@"SPACE_TOTAL_TREND_ACCESSIBILITY", @"已测 App 合计占用趋势图。");
+        _trend.accessibilityIdentifier = @"storage.total.trend";
+        [self decorateChart:_trend withSamples:totals];
     }
-    [views addObject:control];
-    [control.heightAnchor constraintEqualToConstant:32].active = YES;
-
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:views];
-    header.axis = UILayoutConstraintAxisVertical;
-    header.spacing = 8;
-    header.layoutMarginsRelativeArrangement = YES;
-    header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16);
-    header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 56);
-    header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.tableView.tableHeaderView = header;
+    NSUInteger apps = totals.count ? [totals.lastObject[@"AppCount"] unsignedIntegerValue] : 0;
+    _countLabel.text = apps ? [NSString stringWithFormat:WQML(@"APP_DATA_CAPTION_COUNT", @"%lu 个 App"), (unsigned long)apps] : nil;
+    _countLabel.hidden = apps == 0;
+    self.tableView.tableHeaderView = [self headerWithCard:card
+                                                    title:WQML(@"SPACE_WHO_CHANGED", @"谁变了")
+                                                     note:WQML(@"SPACE_DIVERGE_LEGEND", @"← 变小 · 变大 →")];
 }
 
 - (void)configureDetailHeader
 {
-    UILabel *summary = [UILabel new];
-    summary.numberOfLines = 0;
-    summary.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    summary.textColor = WQMTheme.textSecondaryColor;
-    summary.accessibilityIdentifier = @"storage.detail.summary";
-
-    NSString *current = self.samples.count
-        ? WQMFormatBytes([self.samples.firstObject[@"Bytes"] unsignedLongLongValue])
-        : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
-    summary.attributedText = [self detailSummaryTextWithCurrent:current];
-
-    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:summary];
-    if (self.samples.count >= 2) {
-        WQMStorageTrendView *chart = [[WQMStorageTrendView alloc] init];
-        NSArray<NSDictionary *> *chronological = [[self.samples reverseObjectEnumerator] allObjects];
-        chart.samples = chronological;
-        [self decorateChart:chart withSamples:chronological];
-        chart.backgroundColor = UIColor.clearColor;
-        chart.isAccessibilityElement = YES;
-        chart.accessibilityLabel = WQML(@"SPACE_TREND_ACCESSIBILITY", @"占用趋势图，具体时间和大小见下方记录。");
-        chart.accessibilityIdentifier = @"storage.trend.chart";
-        [chart.heightAnchor constraintEqualToConstant:140].active = YES;
-        [views addObject:chart];
+    NSArray<NSDictionary *> *chronological = [[self.samples reverseObjectEnumerator] allObjects];
+    _detailSummaryLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+    _detailSummaryLabel.accessibilityIdentifier = @"storage.detail.summary";
+    _detailSummaryLabel.attributedText = [self detailSummaryText];
+    // VoiceOver hears the whole sentence, current size first: the card shows the size apart.
+    _detailSummaryLabel.accessibilityLabel = [NSString stringWithFormat:
+        WQML(@"SPACE_DETAIL_SUMMARY", @"当前 %@ · 较上次 %@ · 近 7 天 %@"),
+        self.samples.count ? WQMFormatBytes([self.samples.firstObject[@"Bytes"] unsignedLongLongValue])
+                           : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描"),
+        [self changeTextForDays:0], [self changeTextForDays:7]];
+    WQMHeroCardView *card = [self cardWithTrendSamples:chronological coverage:nil figureTrail:nil
+                                               summary:_detailSummaryLabel extras:@[]];
+    _figureSigned = NO;
+    _windowLabel.text = WQML(@"SPACE_DETAIL_CURRENT", @"当前占用");
+    NSString *latest = [self relativeTextForDate:self.samples.firstObject[@"Date"]];
+    _countLabel.text = latest;
+    _countLabel.hidden = latest.length == 0;
+    if (_trend) {
+        _trend.accessibilityLabel = WQML(@"SPACE_TREND_ACCESSIBILITY", @"占用趋势图，具体时间和大小见下方记录。");
+        _trend.accessibilityIdentifier = @"storage.trend.chart";
+        [self decorateChart:_trend withSamples:chronological];
     }
-
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:views];
-    header.axis = UILayoutConstraintAxisVertical;
-    header.spacing = 8;
-    header.layoutMarginsRelativeArrangement = YES;
-    header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16);
-    header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, self.samples.count >= 2 ? 214 : 66);
-    header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.tableView.tableHeaderView = header;
+    [self showFigureAnimated:NO];
+    self.tableView.tableHeaderView = [self headerWithCard:card title:WQML(@"SPACE_SAMPLES", @"扫描记录") note:nil];
 }
 
-- (void)windowChanged:(UISegmentedControl *)control
+- (void)configureFooter
 {
-    self.window = (WQMStorageWindow)control.selectedSegmentIndex;
-    [self reloadRanking];
+    _footerLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+    _footerLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 80)];
+    [container addSubview:_footerLabel];
+    NSLayoutConstraint *fill = [_footerLabel.widthAnchor constraintEqualToAnchor:container.widthAnchor constant:-48];
+    fill.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [_footerLabel.topAnchor constraintEqualToAnchor:container.topAnchor constant:8],
+        [_footerLabel.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-16],
+        [_footerLabel.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
+        [_footerLabel.widthAnchor constraintLessThanOrEqualToConstant:744],
+        fill,
+    ]];
+    _footerContainer = container;
+    [self updateFooter];
+    self.tableView.tableFooterView = container;
+}
+
+- (void)updateFooter
+{
+    NSString *history = WQML(@"SPACE_HISTORY_FOOTER", @"仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。");
+    if (self.selectedApp) {
+        _footerLabel.text = history;
+    } else {
+        NSString *change = self.hasTotalDelta ? [self signedBytes:self.totalDelta] : @"—";
+        NSString *summary = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_SUMMARY", @"已知占用 %@ · 可比 App 合计变化 %@"),
+                             WQMFormatBytes(self.knownBytes), change];
+        _footerLabel.text = [summary stringByAppendingFormat:@"\n%@", history];
+    }
+    [_footerContainer setNeedsLayout];
+    [self.view setNeedsLayout];
+}
+
+#pragma mark Figure
+
+/// The overview's context line: the window, and when the latest scan was or how many scans it spans.
+- (void)updateWindowLabel
+{
+    NSString *name = @[WQML(@"SPACE_WINDOW_PREVIOUS", @"较上次"),
+                       WQML(@"SPACE_WINDOW_7D", @"近 7 天"),
+                       WQML(@"SPACE_WINDOW_30D", @"近 30 天")][(NSUInteger)self.window];
+    NSString *detail = nil;
+    NSDate *latest = _totals.lastObject[@"Date"];
+    if (latest) {
+        NSInteger days = [self windowDays];
+        if (days == 0) {
+            detail = [self relativeTextForDate:latest];
+        } else {
+            NSDate *cutoff = [latest dateByAddingTimeInterval:-(NSTimeInterval)days * 24 * 60 * 60];
+            NSUInteger scans = 0;
+            for (NSDictionary *sample in _totals) if ([sample[@"Date"] compare:cutoff] != NSOrderedAscending) scans++;
+            detail = [NSString stringWithFormat:WQML(@"SPACE_SCAN_COUNT", @"%lu 次扫描"), (unsigned long)scans];
+        }
+    }
+    NSString *text = detail.length ? [NSString stringWithFormat:@"%@ · %@", name, detail] : name;
+    BOOL animated = _entered && !WQMTheme.shouldReduceMotion && self.view.window && _windowLabel.text.length;
+    if (animated && ![_windowLabel.text isEqualToString:text]) {
+        UILabel *label = _windowLabel;
+        WQMMotionSwapText(label, ^{ label.text = text; });
+    } else {
+        _windowLabel.text = text;
+    }
+}
+
+- (double)figureTarget
+{
+    if (_figureSigned) return self.hasTotalDelta ? (double)self.totalDelta : 0;
+    return self.samples.count ? [self.samples.firstObject[@"Bytes"] doubleValue] : 0;
+}
+
+- (BOOL)figureKnown
+{
+    return _figureSigned ? self.hasTotalDelta : self.samples.count > 0;
+}
+
+/// Counts the figure from what is on screen to its target, or sets it straight.
+- (void)showFigureAnimated:(BOOL)animated
+{
+    double target = [self figureTarget];
+    if (![self figureKnown]) {
+        [_counter stop];
+        _figureShown = 0;
+        [self renderFigure:0];
+        return;
+    }
+    if (!animated || WQMTheme.shouldReduceMotion || target == _figureShown) {
+        [_counter stop];
+        _figureShown = target;
+        [self renderFigure:target];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [_counter countFrom:_figureShown to:target duration:_entered ? 0.5 : 0.9 update:^(double value, __unused BOOL finished) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self->_figureShown = value;
+        [self renderFigure:value];
+    }];
+}
+
+- (void)renderFigure:(double)value
+{
+    if (![self figureKnown]) {
+        _figureLabel.attributedText = WQMChangesFigureText(@"—", UIColor.labelColor);
+        _figureLabel.accessibilityLabel = WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
+        return;
+    }
+    if (_figureSigned) {
+        long long change = llround(value);
+        // The colour follows the target, so a count from red to green does not flicker through grey.
+        long long target = self.totalDelta;
+        _figureLabel.attributedText = WQMChangesFigureText(WQMChangesSignedBytes(change), WQMChangesTone(target, UIColor.labelColor));
+        _figureLabel.accessibilityLabel = WQMChangesSignedBytes(target);
+    } else {
+        unsigned long long bytes = value > 0 ? (unsigned long long)llround(value) : 0;
+        _figureLabel.attributedText = WQMChangesFigureText(WQMFormatBytes(bytes), UIColor.labelColor);
+        _figureLabel.accessibilityLabel = WQMFormatBytes((unsigned long long)[self figureTarget]);
+    }
+}
+
+#pragma mark Entrance
+
+- (void)playEntrance
+{
+    BOOL motion = !WQMTheme.shouldReduceMotion;
+    [_trend playEntrance];
+    if (motion && [self figureKnown]) {
+        _figureShown = 0;
+        [self renderFigure:0];
+        [self showFigureAnimated:YES];
+    } else {
+        [self showFigureAnimated:NO];
+    }
+    if (self.selectedApp) {
+        if (!motion) return;
+        NSArray<UITableViewCell *> *cells = [self.tableView.visibleCells sortedArrayUsingComparator:^NSComparisonResult(UITableViewCell *a, UITableViewCell *b) {
+            return a.frame.origin.y < b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending;
+        }];
+        [cells enumerateObjectsUsingBlock:^(UITableViewCell *cell, NSUInteger index, __unused BOOL *stop) {
+            WQMMotionRiseIn(cell, 0.5, 0.15 + MIN(index, 8) * 0.05);
+        }];
+        return;
+    }
+    _barsRevealed = YES;
+    NSArray<NSIndexPath *> *visible = [self.tableView.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)];
+    [visible enumerateObjectsUsingBlock:^(NSIndexPath *indexPath, NSUInteger index, __unused BOOL *stop) {
+        WQMChangeRankCell *cell = (WQMChangeRankCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+        if (![cell isKindOfClass:WQMChangeRankCell.class]) return;
+        [self configureRankCell:cell atIndexPath:indexPath animated:motion delay:0.2 + MIN(index, 10) * 0.07];
+    }];
+}
+
+#pragma mark Ranking
+
+- (void)windowChanged:(WQMSlidingSegmentView *)control
+{
+    self.window = (WQMStorageWindow)control.selectedIndex;
+    [self reloadRankingAnimated:YES];
 }
 
 - (NSInteger)windowDays
@@ -339,8 +1224,9 @@ typedef struct {
     return 0;
 }
 
-- (void)reloadRanking
+- (void)reloadRankingAnimated:(BOOL)animated
 {
+    NSArray<WQMAppModel *> *before = self.apps;
     NSInteger days = [self windowDays];
     NSMutableDictionary<NSString *, NSNumber *> *deltas = [NSMutableDictionary new];
     unsigned long long knownBytes = 0;
@@ -369,8 +1255,52 @@ typedef struct {
         NSComparisonResult name = [a.displayName localizedStandardCompare:b.displayName];
         return name != NSOrderedSame ? name : [a.bundleIdentifier compare:b.bundleIdentifier];
     }];
-    [self.tableView reloadData];
+    [self updateWindowLabel];
+    [self updateFooter];
+
+    BOOL motion = animated && self.isViewLoaded && self.view.window && !WQMTheme.shouldReduceMotion && self.apps.count;
+    [self showFigureAnimated:motion];
+    if (!motion) {
+        [self.tableView reloadData];
+        return;
+    }
+    // Rows move to their new places instead of the table blinking; then each
+    // visible row grows or shrinks its bar to the new window.
+    NSArray<WQMAppModel *> *after = self.apps;
+    [self.tableView performBatchUpdates:^{
+        [before enumerateObjectsUsingBlock:^(WQMAppModel *app, NSUInteger from, __unused BOOL *stop) {
+            NSUInteger to = [after indexOfObjectIdenticalTo:app];
+            if (to == NSNotFound || to == from) return;
+            [self.tableView moveRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger)from inSection:0]
+                                   toIndexPath:[NSIndexPath indexPathForRow:(NSInteger)to inSection:0]];
+        }];
+    } completion:nil];
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        WQMChangeRankCell *cell = (WQMChangeRankCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+        if ([cell isKindOfClass:WQMChangeRankCell.class]) [self configureRankCell:cell atIndexPath:indexPath animated:YES delay:0];
+    }
 }
+
+/// The largest change of this window, for the bar lengths.
+- (double)largestChange
+{
+    double largest = 0;
+    for (NSNumber *delta in self.deltas.allValues) largest = MAX(largest, fabs(delta.doubleValue));
+    return largest;
+}
+
+- (void)configureRankCell:(WQMChangeRankCell *)cell atIndexPath:(NSIndexPath *)indexPath
+                 animated:(BOOL)animated delay:(NSTimeInterval)delay
+{
+    WQMAppModel *app = self.apps[(NSUInteger)indexPath.row];
+    NSNumber *delta = self.deltas[app.bundleIdentifier];
+    double largest = [self largestChange];
+    double share = delta != nil && largest > 0 ? delta.doubleValue / largest : 0;
+    [cell configureWithApp:app change:delta share:share animated:animated delay:delay];
+    cell.accessibilityIdentifier = [NSString stringWithFormat:@"storage.rank.%ld", (long)indexPath.row];
+}
+
+#pragma mark Actions
 
 - (void)openLens { [self.navigationController pushViewController:[[WQMSpaceLensViewController alloc] initWithApp:self.selectedApp] animated:YES]; }
 
@@ -380,28 +1310,31 @@ typedef struct {
     [self.navigationController pushViewController:[[WQMDirectoryChangesViewController alloc] initWithApp:self.selectedApp] animated:YES];
 }
 
+#pragma mark Text
+
 - (NSString *)signedBytes:(long long)bytes
 {
-    if (!bytes) return @"0 B";
-    return [NSString stringWithFormat:@"%@%@", bytes < 0 ? @"−" : @"+", WQMFormatBytes((unsigned long long)llabs(bytes))];
+    return WQMChangesSignedBytes(bytes);
 }
 
-/// The chart prints the newest size on the left and the latest comparable
-/// change on the right, in the colour of its direction.
+/// The chart takes the colour of the newest comparable change; VoiceOver reads
+/// the newest size and that change.
 - (void)decorateChart:(WQMStorageTrendView *)chart withSamples:(NSArray<NSDictionary *> *)samples
 {
     NSDictionary *newest = samples.lastObject;
-    if (newest) {
-        chart.caption = [NSString stringWithFormat:WQML(@"SPACE_TREND_LATEST", @"最新 %@"),
-                         WQMFormatBytes([newest[@"Bytes"] unsignedLongLongValue])];
-    }
+    NSString *caption = newest
+        ? [NSString stringWithFormat:WQML(@"SPACE_TREND_LATEST", @"最新 %@"), WQMFormatBytes([newest[@"Bytes"] unsignedLongLongValue])]
+        : @"";
     long long change = 0;
+    NSString *deltaText = nil;
     if ([self latestChange:&change forSamples:samples]) {
-        chart.deltaText = [self signedBytes:change];
-        chart.deltaSign = change > 0 ? 1 : (change < 0 ? -1 : 0);
+        deltaText = [self signedBytes:change];
+        chart.lineColor = WQMChangesTone(change, UIColor.secondaryLabelColor);
+    } else {
+        chart.lineColor = UIColor.secondaryLabelColor;
     }
-    NSString *spoken = chart.caption ?: @"";
-    if (chart.deltaText.length) spoken = [spoken stringByAppendingFormat:@" · %@", chart.deltaText];
+    NSString *spoken = caption;
+    if (deltaText.length) spoken = [spoken stringByAppendingFormat:@" · %@", deltaText];
     chart.accessibilityValue = spoken;
 }
 
@@ -420,45 +1353,32 @@ typedef struct {
     return YES;
 }
 
-- (NSAttributedString *)detailSummaryTextWithCurrent:(NSString *)current
+/// "较上次 +12 MB · 近 7 天 −3 MB", each change in the colour of its direction.
+- (NSAttributedString *)detailSummaryText
 {
     NSString *recent = [self changeTextForDays:0];
     NSString *weekly = [self changeTextForDays:7];
-    NSString *text = [NSString stringWithFormat:WQML(@"SPACE_DETAIL_SUMMARY", @"当前 %@ · 较上次 %@ · 近 7 天 %@"),
-                      current, recent, weekly];
+    NSString *text = [NSString stringWithFormat:WQML(@"SPACE_DETAIL_CHANGES", @"较上次 %@ · 近 7 天 %@"), recent, weekly];
     NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:text
-                                                                                  attributes:@{NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}];
-    // Growth and shrinkage keep their colour wherever a number appears, so the
-    // summary reads the same way as the chart underneath it.
+        attributes:@{NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
     NSRange search = NSMakeRange(0, text.length);
     for (NSString *value in @[recent, weekly]) {
         if (!value.length) continue;
         NSRange found = [text rangeOfString:value options:0 range:search];
         if (found.location == NSNotFound) continue;
-        [attributed addAttribute:NSForegroundColorAttributeName value:[self colorForChangeText:value] range:found];
+        [attributed addAttributes:@{NSForegroundColorAttributeName: [self colorForChangeText:value],
+                                    NSFontAttributeName: WQMMotionTabularFont([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote])}
+                            range:found];
         search = NSMakeRange(NSMaxRange(found), text.length - NSMaxRange(found));
-    }
-    return attributed;
-}
-
-/// The size stays secondary; only the change carries a colour, so a red number
-/// on the ranking row means the same thing as a red segment in the chart.
-- (NSAttributedString *)secondaryTextWithSize:(NSString *)size change:(NSString *)change
-{
-    NSString *text = [NSString stringWithFormat:@"%@ · %@", size, change];
-    NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:text];
-    NSRange found = [text rangeOfString:change options:NSBackwardsSearch];
-    if (found.location != NSNotFound) {
-        [attributed addAttribute:NSForegroundColorAttributeName value:[self colorForChangeText:change] range:found];
     }
     return attributed;
 }
 
 - (UIColor *)colorForChangeText:(NSString *)text
 {
-    if ([text hasPrefix:@"+"]) return WQMTheme.dangerColor;
-    if ([text hasPrefix:@"−"]) return WQMTheme.highlightColor;
-    return WQMTheme.textSecondaryColor;
+    if ([text hasPrefix:@"+"]) return UIColor.systemRedColor;
+    if ([text hasPrefix:@"−"]) return UIColor.systemGreenColor;
+    return UIColor.secondaryLabelColor;
 }
 
 - (NSString *)changeTextForDays:(NSInteger)days
@@ -467,50 +1387,49 @@ typedef struct {
     return change != nil ? [self signedBytes:change.longLongValue] : @"—";
 }
 
-- (NSString *)rankingTitle
+#pragma mark Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    if (self.window == WQMStorageWindowSevenDays) return WQML(@"SPACE_RANKING_7D", @"近 7 天 · 按增长排序");
-    if (self.window == WQMStorageWindowThirtyDays) return WQML(@"SPACE_RANKING_30D", @"近 30 天 · 按增长排序");
-    return WQML(@"SPACE_GROWTH_RANKING", @"较上次扫描 · 按增长排序");
+    return MAX(1, self.selectedApp ? self.samples.count : self.apps.count);
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return MAX(1, self.selectedApp ? self.samples.count : self.apps.count); }
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return self.selectedApp ? WQML(@"SPACE_SAMPLES", @"扫描记录") : [self rankingTitle]; }
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
-{
-    if (self.selectedApp) return WQML(@"SPACE_HISTORY_FOOTER", @"仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。");
-    NSString *change = self.hasTotalDelta ? [self signedBytes:self.totalDelta] : @"—";
-    NSString *summary = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_SUMMARY", @"已知占用 %@ · 可比 App 合计变化 %@"),
-                         WQMFormatBytes(self.knownBytes), change];
-    return [summary stringByAppendingFormat:@"\n%@",
-            WQML(@"SPACE_HISTORY_FOOTER", @"仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。")];
-}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-    UIListContentConfiguration *content = [cell defaultContentConfiguration];
     if (self.selectedApp && self.samples.count) {
-        NSDictionary *sample = self.samples[indexPath.row];
-        content.text = [NSDateFormatter localizedStringFromDate:sample[@"Date"] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
-        content.secondaryText = WQMFormatBytes([sample[@"Bytes"] unsignedLongLongValue]);
-    } else if (!self.selectedApp && self.apps.count) {
-        WQMAppModel *app = self.apps[indexPath.row];
-        NSNumber *delta = self.deltas[app.bundleIdentifier];
-        NSString *change = delta != nil ? [self signedBytes:delta.longLongValue] : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
-        content.text = app.displayName;
-        content.secondaryAttributedText = [self secondaryTextWithSize:app.formattedSize change:change];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else { content.text = WQML(@"SPACE_HISTORY_EMPTY", @"还没有扫描记录"); }
-    content.textProperties.color = WQMTheme.textPrimaryColor;
-    content.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    cell.contentConfiguration = content;
+        WQMChangeTimelineCell *cell = [tableView dequeueReusableCellWithIdentifier:@"timeline" forIndexPath:indexPath];
+        NSUInteger row = (NSUInteger)indexPath.row;
+        NSDictionary *sample = self.samples[row];
+        NSNumber *change = nil;
+        // Samples are newest first; one app's series is continuous, so each
+        // scan compares with the one after it in the list.
+        if (row + 1 < self.samples.count) {
+            unsigned long long now = [sample[@"Bytes"] unsignedLongLongValue];
+            unsigned long long before = [self.samples[row + 1][@"Bytes"] unsignedLongLongValue];
+            if (now <= LLONG_MAX && before <= LLONG_MAX) change = @((long long)now - (long long)before);
+        }
+        [cell configureWithDate:sample[@"Date"] bytes:[sample[@"Bytes"] unsignedLongLongValue] change:change
+                          first:row == 0 last:row + 1 == self.samples.count];
+        return cell;
+    }
+    if (!self.selectedApp && self.apps.count) {
+        WQMChangeRankCell *cell = [tableView dequeueReusableCellWithIdentifier:@"rank" forIndexPath:indexPath];
+        [self configureRankCell:cell atIndexPath:indexPath animated:NO delay:0];
+        // Before the entrance, the bars wait on the centre line to grow out.
+        if (!_barsRevealed) [cell.barView collapse];
+        return cell;
+    }
+    WQMChangeEmptyCell *cell = [tableView dequeueReusableCellWithIdentifier:@"empty" forIndexPath:indexPath];
+    cell.messageLabel.text = WQML(@"SPACE_HISTORY_EMPTY", @"还没有扫描记录");
     return cell;
 }
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (self.selectedApp || !self.apps.count) return;
-    WQMStorageChangesViewController *detail = [[WQMStorageChangesViewController alloc] initWithApp:self.apps[indexPath.row]];
+    WQMStorageChangesViewController *detail = [[WQMStorageChangesViewController alloc] initWithApp:self.apps[(NSUInteger)indexPath.row]];
     [self.navigationController pushViewController:detail animated:YES];
 }
+
 @end
