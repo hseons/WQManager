@@ -211,6 +211,16 @@ NSDictionary<NSString *, NSString *> *_Nullable wq_app_group_container_map(void)
 // Best-effort check through FrontBoardServices. Returns 0 when the private API
 // is unavailable, so callers must treat 0 as "unknown", not "not running".
 int wq_process_id_for_bundle(NSString *bundleID);
+
+// The same check with "could not tell" kept apart from "not running", for
+// callers that must not act on a guess. Unknown when the private API or its
+// service is unavailable, or when bundleID is empty.
+typedef NS_ENUM(NSInteger, WQAppRunState) {
+    WQAppRunStateUnknown = 0,
+    WQAppRunStateNotRunning,
+    WQAppRunStateRunning,
+};
+WQAppRunState wq_app_run_state(NSString *bundleID);
 // Extra source for wq_container_label, tried after the identifier attribute and
 // the container-manager table: path (/private/var/...) -> identifier or nil.
 // iOS 26: where a full scan takes far too long, the App Data and Extensions

@@ -5,8 +5,12 @@
 
 #import "WQMTrashStore.h"
 #import "WQAppsSupport.h"
+#import "WQAccessSafety.h"
 #import "WQMSharedInbox.h"
+#include <stdio.h>
 #include <unistd.h>
+
+NSString *const WQMTrashStoreErrorDomain = @"WQMTrash";
 
 static NSString *const kWQMTrashFolder = @"SpaceLensTrash";
 static NSString *const kWQMTrashManifest = @"manifest.plist";
@@ -22,6 +26,7 @@ static NSString *const kWQMTrashItemContainerDevice = @"ContainerDevice";
 static NSString *const kWQMTrashItemContainerInode = @"ContainerInode";
 static NSString *const kWQMTrashItemBytes = @"Bytes";
 static NSString *const kWQMTrashItemDirectory = @"Directory";
+static NSString *const kWQMTrashItemOwners = @"Owners";
 
 @implementation WQMTrashItem
 @end
@@ -159,6 +164,14 @@ static NSString *const kWQMTrashItemDirectory = @"Directory";
                 item.containerPath = [container isKindOfClass:NSString.class] && container.isAbsolutePath ? container : nil;
                 item.containerDevice = (dev_t)[entry[kWQMTrashItemContainerDevice] unsignedLongLongValue];
                 item.containerInode = (ino_t)[entry[kWQMTrashItemContainerInode] unsignedLongLongValue];
+                id ownerList = entry[kWQMTrashItemOwners];
+                if ([ownerList isKindOfClass:NSArray.class]) {
+                    NSMutableArray<NSString *> *owners = [NSMutableArray new];
+                    for (id owner in ownerList) {
+                        if ([owner isKindOfClass:NSString.class] && [owner length]) [owners addObject:owner];
+                    }
+                    item.owners = owners;
+                }
                 if (![manager fileExistsAtPath:item.path]) continue;
                 total += item.bytes;
                 [items addObject:item];
@@ -208,32 +221,81 @@ static NSString *const kWQMTrashItemDirectory = @"Directory";
     return total;
 }
 
+static BOOL WQMTrashFail(NSError *_Nullable *_Nullable error, WQMTrashRestoreError code, NSString *reason)
+{
+    if (error) {
+        *error = [NSError errorWithDomain:WQMTrashStoreErrorDomain
+                                     code:code
+                                 userInfo:@{NSLocalizedDescriptionKey: reason}];
+    }
+    return NO;
+}
+
+static BOOL WQMTrashLeafValid(NSString *leaf)
+{
+    return leaf.length && ![leaf isEqualToString:@"."] && ![leaf isEqualToString:@".."] &&
+        [leaf rangeOfString:@"/"].location == NSNotFound && [leaf rangeOfString:@"\0"].location == NSNotFound;
+}
+
 + (BOOL)restoreItem:(WQMTrashItem *)item error:(NSError *_Nullable *_Nullable)error
 {
-    if (!item.originalPath.length) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"WQMTrash"
-                                         code:1
-                                     userInfo:@{NSLocalizedDescriptionKey: @"unknown destination"}];
+    if (!item.originalPath.length || !item.originalPath.isAbsolutePath) {
+        return WQMTrashFail(error, WQMTrashRestoreErrorUnknownDestination, @"unknown destination");
+    }
+    NSString *leaf = item.originalPath.lastPathComponent;
+    NSString *storedLeaf = item.path.lastPathComponent;
+    if (!WQMTrashLeafValid(leaf) || !WQMTrashLeafValid(storedLeaf)) {
+        return WQMTrashFail(error, WQMTrashRestoreErrorUnknownDestination, @"unknown destination");
+    }
+    NSString *folder = item.originalPath.stringByDeletingLastPathComponent;
+
+    // The destination folder is opened, never created: a folder that is gone
+    // was deleted on purpose, and rebuilding it would put data where no app
+    // expects it.
+    int parent = -1;
+    if (item.containerPath.length) {
+        int root = WQOpenDirectoryNoLinks(item.containerPath);
+        struct stat st;
+        if (root < 0 || fstat(root, &st) != 0 || !S_ISDIR(st.st_mode) ||
+            st.st_dev != item.containerDevice || st.st_ino != item.containerInode) {
+            if (root >= 0) close(root);
+            return WQMTrashFail(error, WQMTrashRestoreErrorContainerChanged, @"container changed");
         }
-        return NO;
+        NSString *relative = WQRelativePathInside(item.containerPath, folder);
+        parent = relative ? WQOpenDirectoryBelow(root, relative) : -1;
+        close(root);
+    } else {
+        parent = WQOpenDirectoryNoLinks(folder);
     }
-    NSFileManager *manager = NSFileManager.defaultManager;
-    if ([manager fileExistsAtPath:item.originalPath]) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"WQMTrash"
-                                         code:2
-                                     userInfo:@{NSLocalizedDescriptionKey: @"destination exists"}];
-        }
-        return NO;
+    if (parent < 0) {
+        return WQMTrashFail(error, WQMTrashRestoreErrorDestinationFolderUnavailable, @"destination folder unavailable");
     }
-    NSString *parent = [item.originalPath stringByDeletingLastPathComponent];
-    [manager createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:NULL];
-    BOOL ok = [manager moveItemAtPath:item.path toPath:item.originalPath error:error];
-    if (ok) {
-        [self removeEmptySessionDirectoriesForItem:item];
+    struct stat existing;
+    if (fstatat(parent, leaf.fileSystemRepresentation, &existing, AT_SYMLINK_NOFOLLOW) == 0) {
+        close(parent);
+        return WQMTrashFail(error, WQMTrashRestoreErrorDestinationExists, @"destination exists");
     }
-    return ok;
+    int session = WQOpenDirectoryNoLinks(item.path.stringByDeletingLastPathComponent);
+    if (session < 0) {
+        close(parent);
+        return WQMTrashFail(error, WQMTrashRestoreErrorItemMissing, @"item missing");
+    }
+    // RENAME_EXCL closes the window between the check above and the move.
+    if (renameatx_np(session, storedLeaf.fileSystemRepresentation,
+                     parent, leaf.fileSystemRepresentation, RENAME_EXCL) != 0) {
+        int err = errno;
+        close(session);
+        close(parent);
+        if (err == EEXIST) return WQMTrashFail(error, WQMTrashRestoreErrorDestinationExists, @"destination exists");
+        if (err == ENOENT) return WQMTrashFail(error, WQMTrashRestoreErrorItemMissing, @"item missing");
+        if (err == EXDEV) return WQMTrashFail(error, WQMTrashRestoreErrorCrossDevice, @"cross device");
+        return WQMTrashFail(error, WQMTrashRestoreErrorFailed, [NSString stringWithUTF8String:strerror(err)] ?: @"failed");
+    }
+    WQSyncDirectory(parent);
+    close(session);
+    close(parent);
+    [self removeEmptySessionDirectoriesForItem:item];
+    return YES;
 }
 
 + (void)removeEmptySessionDirectoriesForItem:(WQMTrashItem *)item

@@ -9,6 +9,7 @@
 #import "WQMLanguageManager.h"
 #import "WQAccess.h"
 #import "WQAccessSafety.h"
+#import "WQMLongOperationBanner.h"
 
 #import <sys/stat.h>
 #import <unistd.h>
@@ -197,34 +198,96 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
 - (void)restoreItem:(WQMTrashItem *)item
 {
     if (item.containerPath.length) {
-        BOOL granted = wq_grant(item.containerPath);
-        int fd = granted ? WQOpenDirectoryNoLinks(item.containerPath) : -1;
-        struct stat st;
-        BOOL same = fd >= 0 && fstat(fd, &st) == 0 &&
-            st.st_dev == item.containerDevice && st.st_ino == item.containerInode &&
-            (!item.bundleIdentifier.length || [wq_container_label(item.containerPath) isEqual:item.bundleIdentifier]);
-        if (fd >= 0) close(fd);
-        int parent = WQOpenDirectoryNoLinks(item.originalPath.stringByDeletingLastPathComponent);
-        same = same && parent >= 0;
-        if (parent >= 0) close(parent);
-        if (!same) {
-            wq_drop_grant(item.containerPath);
+        [self performRestoreOfItem:item];
+        return;
+    }
+    // Older records (and items whose container was never recorded) cannot prove
+    // the destination is still the same app's folder. Say so and let the user decide.
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:WQML(@"LENS_TRASH_LEGACY_TITLE", @"无法核对原位置")
+                         message:[NSString stringWithFormat:WQML(@"LENS_TRASH_LEGACY_MESSAGE",
+                                  @"这条记录没有保存原容器的身份信息，WQManager 无法确认原位置仍属于同一个 App。"
+                                  @"仍要还原到「%@」吗？"),
+                                  item.originalPath ?: @""]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
+                                              style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_TRASH_LEGACY_CONFIRM", @"仍要还原")
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf performRestoreOfItem:item];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+/// Apps that must be closed before the item goes back.
+- (NSArray<NSString *> *)runningCheckIdentifiersForItem:(WQMTrashItem *)item
+{
+    if (item.owners) return item.owners;
+    // Records without an owner list come from one app's container (duplicate
+    // cleanup), whose bundle id is the container identifier.
+    return item.bundleIdentifier.length ? @[item.bundleIdentifier] : @[];
+}
+
+- (void)performRestoreOfItem:(WQMTrashItem *)item
+{
+    // An app seen running stops the restore; so does one that could not be
+    // checked, since "could not tell" is not "closed".
+    BOOL unknown = NO;
+    for (NSString *bundleIdentifier in [self runningCheckIdentifiersForItem:item]) {
+        if (!bundleIdentifier.length) continue;
+        WQAppRunState state = wq_app_run_state(bundleIdentifier);
+        if (state == WQAppRunStateRunning) {
             [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败")
-                            body:WQML(@"LENS_TRASH_RESTORE_FAILED", @"无法还原这个项目。")];
+                            body:WQML(@"LENS_TRASH_RESTORE_RUNNING", @"相关 App 正在运行。请先在多任务界面完全关闭它，再还原。")];
+            return;
+        }
+        if (state == WQAppRunStateUnknown) unknown = YES;
+    }
+    if (unknown) {
+        [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败")
+                        body:WQML(@"LENS_TRASH_RESTORE_UNKNOWN", @"无法确认相关 App 是否已关闭，没有还原。")];
+        return;
+    }
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"LENS_TRASH_RESTORING", @"正在还原…")
+                                                  status:nil cancelHandler:nil]) return;
+    if (item.containerPath.length) {
+        wq_grant(item.containerPath);
+        if (item.bundleIdentifier.length &&
+            ![wq_container_label(item.containerPath) isEqual:item.bundleIdentifier]) {
+            wq_drop_grant(item.containerPath);
+            [WQMLongOperationBanner.shared hide];
+            [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败")
+                            body:WQML(@"LENS_TRASH_RESTORE_CHANGED", @"原来的容器已被替换或无法访问，没有还原。")];
             return;
         }
     }
     NSError *error = nil;
     BOOL ok = [WQMTrashStore restoreItem:item error:&error];
     if (item.containerPath.length) wq_drop_grant(item.containerPath);
+    [WQMLongOperationBanner.shared hide];
     [self reloadTrash];
     if (ok) {
         [self presentMessage:WQML(@"LENS_TRASH_RESTORED", @"已还原") body:item.name];
         return;
     }
-    NSString *reason = [error.userInfo[NSLocalizedDescriptionKey] isEqualToString:@"destination exists"]
-        ? WQML(@"LENS_TRASH_RESTORE_CONFLICT", @"原位置已有同名文件，未覆盖。")
-        : WQML(@"LENS_TRASH_RESTORE_FAILED", @"无法还原这个项目。");
+    NSString *reason;
+    switch ((WQMTrashRestoreError)error.code) {
+        case WQMTrashRestoreErrorDestinationExists:
+            reason = WQML(@"LENS_TRASH_RESTORE_CONFLICT", @"原位置已有同名文件，未覆盖。");
+            break;
+        case WQMTrashRestoreErrorContainerChanged:
+            reason = WQML(@"LENS_TRASH_RESTORE_CHANGED", @"原来的容器已被替换或无法访问，没有还原。");
+            break;
+        case WQMTrashRestoreErrorDestinationFolderUnavailable:
+            reason = WQML(@"LENS_TRASH_RESTORE_NO_FOLDER",
+                          @"原来的文件夹已不存在，或途经的文件夹是链接。WQManager 不会自动重建已删除的文件夹，没有还原。");
+            break;
+        default:
+            reason = WQML(@"LENS_TRASH_RESTORE_FAILED", @"无法还原这个项目。");
+            break;
+    }
     [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败") body:reason];
 }
 

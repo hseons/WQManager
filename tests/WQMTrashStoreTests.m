@@ -8,6 +8,8 @@
 
 #import <Foundation/Foundation.h>
 #import "WQMTrashStore.h"
+#include <sys/stat.h>
+#include <unistd.h>
 
 static NSUInteger WQMFailures = 0;
 
@@ -181,6 +183,83 @@ int main(void)
         [WQMTrashStore emptyAll];
         WQMAssert([WQMTrashStore sessions].count == 0, @"bin emptied");
         WQMAssert([WQMTrashStore totalBytes] == 0, @"no bytes left");
+
+        // Restores that carry the container's identity must match it, open the
+        // destination folder below it without links, and never rebuild folders.
+        NSString *box = [scratch stringByAppendingPathComponent:@"Box"];
+        NSString *boxLevel = [box stringByAppendingPathComponent:@"Documents/Inbox"];
+        [manager createDirectoryAtPath:boxLevel withIntermediateDirectories:YES attributes:nil error:NULL];
+        struct stat boxStat;
+        stat(box.fileSystemRepresentation, &boxStat);
+        NSString *(^binItem)(NSString *, NSString *, NSDictionary *) =
+            ^NSString *(NSString *label, NSString *original, NSDictionary *extra) {
+            NSString *bin = [WQMTrashStore createSessionForLevel:label];
+            WQMWriteFile(bin, @"item-0", 128);
+            NSMutableDictionary *row = [@{@"Name": @"item-0", @"DisplayName": original.lastPathComponent,
+                                          @"OriginalPath": original, @"Bytes": @128, @"Directory": @NO} mutableCopy];
+            [row addEntriesFromDictionary:extra];
+            [WQMTrashStore recordSession:bin source:label items:@[row]];
+            return bin;
+        };
+        WQMTrashItem *(^itemIn)(NSString *) = ^WQMTrashItem *(NSString *bin) {
+            for (WQMTrashSession *candidate in [WQMTrashStore sessions]) {
+                if ([candidate.path isEqualToString:bin]) return candidate.items.firstObject;
+            }
+            return nil;
+        };
+        NSDictionary *identity = @{@"Container": box, @"BundleID": @"com.fixture.box",
+                                   @"ContainerDevice": @((unsigned long long)boxStat.st_dev),
+                                   @"ContainerInode": @((unsigned long long)boxStat.st_ino),
+                                   @"Owners": @[@"com.fixture.box"]};
+
+        NSString *home = [boxLevel stringByAppendingPathComponent:@"note.txt"];
+        WQMTrashItem *verified = itemIn(binItem(@"verified", home, identity));
+        WQMAssert([verified.owners isEqual:@[@"com.fixture.box"]], @"owners are read back");
+        WQMAssert(itemIn(binItem(@"no-owners", home, @{})).owners == nil, @"records without owners report nil");
+        NSError *restoreError = nil;
+        WQMAssert([WQMTrashStore restoreItem:verified error:&restoreError], @"identity-checked restore succeeds");
+        WQMAssert([manager fileExistsAtPath:home], @"identity-checked restore put the file back");
+
+        NSMutableDictionary *wrong = [identity mutableCopy];
+        wrong[@"ContainerInode"] = @((unsigned long long)boxStat.st_ino + 1);
+        NSString *other = [boxLevel stringByAppendingPathComponent:@"other.txt"];
+        WQMTrashItem *mismatch = itemIn(binItem(@"mismatch", other, wrong));
+        restoreError = nil;
+        WQMAssert(![WQMTrashStore restoreItem:mismatch error:&restoreError], @"container mismatch is refused");
+        WQMAssert(restoreError.code == WQMTrashRestoreErrorContainerChanged, @"container mismatch error code");
+        WQMAssert([manager fileExistsAtPath:mismatch.path] && ![manager fileExistsAtPath:other],
+                  @"refused restore leaves the item in the bin");
+
+        NSString *goneFolder = [box stringByAppendingPathComponent:@"Documents/Deleted/old.txt"];
+        WQMTrashItem *orphaned = itemIn(binItem(@"gone-folder", goneFolder, identity));
+        restoreError = nil;
+        WQMAssert(![WQMTrashStore restoreItem:orphaned error:&restoreError], @"missing folder is refused");
+        WQMAssert(restoreError.code == WQMTrashRestoreErrorDestinationFolderUnavailable, @"missing folder error code");
+        WQMAssert(![manager fileExistsAtPath:[box stringByAppendingPathComponent:@"Documents/Deleted"]],
+                  @"a deleted folder is not recreated");
+
+        NSString *elsewhere = [scratch stringByAppendingPathComponent:@"Elsewhere"];
+        [manager createDirectoryAtPath:elsewhere withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *linked = [box stringByAppendingPathComponent:@"Documents/Linked"];
+        symlink(elsewhere.fileSystemRepresentation, linked.fileSystemRepresentation);
+        WQMTrashItem *throughLink = itemIn(binItem(@"link", [linked stringByAppendingPathComponent:@"x.txt"], identity));
+        restoreError = nil;
+        WQMAssert(![WQMTrashStore restoreItem:throughLink error:&restoreError], @"link in the destination is refused");
+        WQMAssert(restoreError.code == WQMTrashRestoreErrorDestinationFolderUnavailable, @"link error code");
+        WQMAssert(![manager fileExistsAtPath:[elsewhere stringByAppendingPathComponent:@"x.txt"]],
+                  @"nothing written through the link");
+
+        WQMTrashItem *outsideBox = itemIn(binItem(@"outside", [elsewhere stringByAppendingPathComponent:@"y.txt"], identity));
+        restoreError = nil;
+        WQMAssert(![WQMTrashStore restoreItem:outsideBox error:&restoreError], @"destination outside the container is refused");
+        WQMAssert(restoreError.code == WQMTrashRestoreErrorDestinationFolderUnavailable, @"outside error code");
+
+        NSString *legacyGone = [scratch stringByAppendingPathComponent:@"NoSuchFolder/z.txt"];
+        WQMTrashItem *legacyItem = itemIn(binItem(@"legacy-gone", legacyGone, @{}));
+        restoreError = nil;
+        WQMAssert(![WQMTrashStore restoreItem:legacyItem error:&restoreError], @"legacy restore into a missing folder fails");
+        WQMAssert(![manager fileExistsAtPath:[scratch stringByAppendingPathComponent:@"NoSuchFolder"]],
+                  @"legacy restore no longer recreates folders");
 
         [[NSFileManager defaultManager] removeItemAtPath:scratch error:NULL];
     }

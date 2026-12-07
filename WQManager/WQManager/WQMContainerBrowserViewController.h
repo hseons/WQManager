@@ -9,6 +9,8 @@
 
 #import <UIKit/UIKit.h>
 
+@class WQMSafeTrashContainer;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface WQMContainerBrowserViewController : UITableViewController
@@ -20,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// YES when the container belongs to another app. Cleanup is still possible
 /// because the sandbox allows it, but the confirmation says so out loud.
 @property (nonatomic) BOOL foreignContainer;
+/// The container this level belongs to, as it was when the user opened it.
+/// Moving to the bin re-checks against it; without it nothing can be moved.
+@property (nonatomic, strong, nullable) WQMSafeTrashContainer *trashContainer;
 
 - (instancetype)initWithRootPath:(NSString *)path title:(NSString *)title;
 - (instancetype)initWithStyle:(UITableViewStyle)style NS_UNAVAILABLE;

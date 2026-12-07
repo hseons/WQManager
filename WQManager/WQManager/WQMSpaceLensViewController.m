@@ -12,6 +12,9 @@
 #import "WQMSafetyPolicy.h"
 #import "WQMOperationStore.h"
 #import "WQMTrashStore.h"
+#import "WQMSafeTrashMover.h"
+#import "WQMContainerAccess.h"
+#import "WQMLongOperationBanner.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMSharedInbox.h"
 #import "WQMPreferences.h"
@@ -675,7 +678,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             NSArray *target = [[self pickedChildren] copy];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
-                [self performDelete:target operation:NSUUID.UUID.UUIDString];
+                [self performDelete:[self captureChildrenForTrash:target] operation:NSUUID.UUID.UUIDString];
             });
         }
     }
@@ -950,6 +953,9 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     if (!picked.count) return;
     unsigned long long bytes = 0;
     for (NSDictionary *child in picked) bytes += [child[WQChildBytesKey] unsignedLongLongValue];
+    // Pin down exactly what is being confirmed: a later swap of any of these
+    // paths makes that item fail instead of moving something else.
+    NSArray<WQMSafeTrashItem *> *items = [self captureChildrenForTrash:picked];
     NSString *operation = NSUUID.UUID.UUIDString;
     [_deleteGate beginForOperation:operation];
 
@@ -983,15 +989,16 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
         BOOL needsTypedConfirmation = WQMCleanDoubleConfirmEnabled() && (picked.count > 1 || folder);
         if (!needsTypedConfirmation) {
             if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-            [self performDelete:picked operation:operation];
+            [self performDelete:items operation:operation];
             return;
         }
-        [self showFinalDeleteConfirmation:picked operation:operation];
+        [self showFinalDeleteConfirmation:picked items:items operation:operation];
     }]];
     [self presentViewController:scope animated:YES completion:nil];
 }
 
 - (void)showFinalDeleteConfirmation:(NSArray<NSDictionary<NSString *, id> *> *)picked
+                              items:(NSArray<WQMSafeTrashItem *> *)items
                           operation:(NSString *)operation
 {
     NSString *word = WQML(@"LENS_DELETE_WORD", @"删除");
@@ -1025,81 +1032,133 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             return;
         }
         if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-        [self performDelete:picked operation:operation];
+        [self performDelete:items operation:operation];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)performDelete:(NSArray<NSDictionary<NSString *, id> *> *)picked operation:(NSString *)operation
+/// The container exactly as the scan recorded it. Nil when its identity was
+/// never established, in which case nothing may leave it.
+- (nullable WQMSafeTrashContainer *)trashContainer
 {
+    if (!_app.accessAvailable || !_app.identityKnown || !_app.bundleIdentifier.length ||
+        !_app.containerPath.length) return nil;
+    NSString *identifier = WQMAppContainerIsUIFixture(_app) ? nil : _app.bundleIdentifier;
+    return [[WQMSafeTrashContainer alloc] initWithPath:_app.containerPath
+                                                device:_app.containerDevice
+                                                 inode:_app.containerInode
+                                            identifier:identifier
+                              runningBundleIdentifiers:@[_app.bundleIdentifier]];
+}
+
+- (NSArray<WQMSafeTrashItem *> *)captureChildrenForTrash:(NSArray<NSDictionary<NSString *, id> *> *)children
+{
+    WQMSafeTrashContainer *container = [self trashContainer];
     NSString *level = [self currentPath];
-    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
-    for (NSDictionary *child in picked) {
+    if (!container || !level.length) return @[];
+    NSMutableArray<NSString *> *names = [NSMutableArray new];
+    NSMutableArray<NSNumber *> *bytes = [NSMutableArray new];
+    for (NSDictionary *child in children) {
         NSString *name = child[WQChildNameKey];
         if (!name.length) continue;
-        [planned addObject:@{
-            @"Name": [NSString stringWithFormat:@"item-%lu", (unsigned long)planned.count],
-            @"DisplayName": name,
-            @"OriginalPath": [level stringByAppendingPathComponent:name],
-            @"Bytes": child[WQChildBytesKey] ?: @0,
-            @"Directory": child[WQChildIsDirectoryKey] ?: @NO,
-        }];
+        [names addObject:name];
+        [bytes addObject:child[WQChildBytesKey] ?: @0];
     }
-    NSString *trash = [WQMTrashStore prepareSessionForLevel:level source:level items:planned];
-    if (!trash) {
+    NSArray<WQMSafeTrashItem *> *items = [WQMSafeTrashMover captureItemsNamed:names inLevel:level container:container];
+    for (NSUInteger i = 0; i < items.count; i++) items[i].bytes = bytes[i].unsignedLongLongValue;
+    return items;
+}
+
+- (void)performDelete:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
+{
+    WQMSafeTrashContainer *container = [self trashContainer];
+    if (!container) {
         [self presentMessage:WQML(@"LENS_DELETE", @"删除")
-                        body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
+                        body:[WQMSafeTrashMover failureSummaryForOutcomes:@[@(WQMSafeTrashOutcomeContainerChanged)]]];
         return;
+    }
+    if (!items.count) return;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"TRASH_MOVING", @"正在移入回收站…")
+                                                  status:nil cancelHandler:nil]) return;
+    NSString *level = [self currentPath];
+    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
+    for (WQMSafeTrashItem *item in items) {
+        if (item.captured) [planned addObject:[item manifestEntryForContainer:container]];
+    }
+    NSString *trash = nil;
+    if (planned.count) {
+        trash = [WQMTrashStore prepareSessionForLevel:level source:level items:planned];
+        if (!trash) {
+            [WQMLongOperationBanner.shared hide];
+            [self presentMessage:WQML(@"LENS_DELETE", @"删除")
+                            body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
+            return;
+        }
     }
     WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindDeleteFiles
                                                           appName:_app.displayName
                                                  bundleIdentifier:_app.bundleIdentifier];
     record.scope = [_titles componentsJoinedByString:@" / "];
-    record.safetyBackupPath = trash;
+    record.safetyBackupPath = trash ?: @"";
     [WQMOperationStore updateRecord:record];
-
-    unsigned long long freed = 0;
-    NSUInteger removed = 0;
-    NSMutableSet<NSString *> *names = [NSMutableSet new];
-    for (NSDictionary *entry in planned) {
-        NSString *target = [trash stringByAppendingPathComponent:entry[@"Name"]];
-        if ([NSFileManager.defaultManager moveItemAtPath:entry[@"OriginalPath"] toPath:target error:NULL]) {
-            freed += [entry[@"Bytes"] unsignedLongLongValue];
-            removed += 1;
-            [names addObject:entry[@"DisplayName"]];
-        }
-    }
-    if (!removed) {
-        [WQMTrashStore discardEmptySessionAtPath:trash];
-        record.safetyBackupPath = @"";
-    }
-    record.bytes = freed;
-    record.finishedAt = NSDate.date;
-    record.status = removed == picked.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-    record.message = [NSString stringWithFormat:@"删除 %lu 项", (unsigned long)removed];
-    if (record.status == WQMOperationStatusFailure) {
-        record.errorMessage = [NSString stringWithFormat:@"%lu 项未能删除",
-                               (unsigned long)(picked.count - removed)];
-    }
-    [WQMOperationStore updateRecord:record];
-
-    NSMutableArray<NSDictionary<NSString *, id> *> *kept = [NSMutableArray new];
-    for (NSDictionary<NSString *, id> *child in _children) {
-        if (![names containsObject:child[WQChildNameKey] ?: @""]) [kept addObject:child];
-    }
-    _children = kept;
-    if (level.length) _cache[level] = kept;
     [self setPicking:NO];
-    [self applyChildren:kept result:WQMeasureResultKnown];
-    if (removed) {
-        UINotificationFeedbackGenerator *generator = [UINotificationFeedbackGenerator new];
-        [generator notificationOccurred:UINotificationFeedbackTypeSuccess];
-    }
-    if (removed < picked.count) {
-        [self presentMessage:WQML(@"LENS_DELETE", @"删除")
-                        body:[NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
-                              (unsigned long)(picked.count - removed)]];
-    }
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSMutableArray<NSNumber *> *outcomes = [NSMutableArray new];
+        if (trash) {
+            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:trash]];
+        } else {
+            for (NSUInteger i = 0; i < items.count; i++) [outcomes addObject:@(WQMSafeTrashOutcomeItemChanged)];
+        }
+        unsigned long long freed = 0;
+        NSUInteger removed = 0;
+        NSMutableSet<NSString *> *names = [NSMutableSet new];
+        for (NSUInteger i = 0; i < items.count; i++) {
+            if (outcomes[i].integerValue != WQMSafeTrashOutcomeMoved) continue;
+            freed += items[i].bytes;
+            removed += 1;
+            [names addObject:items[i].displayName];
+        }
+        if (trash && !removed) [WQMTrashStore discardEmptySessionAtPath:trash];
+        NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [WQMLongOperationBanner.shared hide];
+            if (!removed) record.safetyBackupPath = @"";
+            record.bytes = freed;
+            record.finishedAt = NSDate.date;
+            record.status = removed == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
+            record.message = [NSString stringWithFormat:@"删除 %lu 项", (unsigned long)removed];
+            if (record.status == WQMOperationStatusFailure) {
+                record.errorMessage = summary ?: [NSString stringWithFormat:@"%lu 项未能删除",
+                                                  (unsigned long)(items.count - removed)];
+            }
+            [WQMOperationStore updateRecord:record];
+
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            NSArray<NSDictionary<NSString *, id> *> *source = self->_cache[level] ?: @[];
+            if ([[self currentPath] isEqualToString:level]) source = self->_children ?: source;
+            NSMutableArray<NSDictionary<NSString *, id> *> *kept = [NSMutableArray new];
+            for (NSDictionary<NSString *, id> *child in source) {
+                if (![names containsObject:child[WQChildNameKey] ?: @""]) [kept addObject:child];
+            }
+            if (level.length) self->_cache[level] = kept;
+            if ([[self currentPath] isEqualToString:level]) {
+                self->_children = kept;
+                [self applyChildren:kept result:WQMeasureResultKnown];
+            }
+            if (removed) {
+                UINotificationFeedbackGenerator *generator = [UINotificationFeedbackGenerator new];
+                [generator notificationOccurred:UINotificationFeedbackTypeSuccess];
+            }
+            if (removed < items.count) {
+                [self presentMessage:WQML(@"LENS_DELETE", @"删除")
+                                body:summary ?: [NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
+                                                 (unsigned long)(items.count - removed)]];
+            }
+        });
+    });
 }
 
 - (void)presentMessage:(NSString *)title body:(NSString *)body

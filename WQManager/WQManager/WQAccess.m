@@ -191,8 +191,11 @@ static int64_t wq_query_token(NSString *group, BOOL altFlags)
     }
 }
 
-int wq_process_id_for_bundle(NSString *bundleID)
+/// The process id FrontBoardServices reports for a bundle, or 0. `answered` is
+/// set to whether the service could be asked at all.
+static int wq_process_lookup(NSString *bundleID, BOOL *answered)
 {
+    if (answered) *answered = NO;
     if (!bundleID.length) return 0;
     static dispatch_once_t onceToken;
     static SEL pidSelector;
@@ -220,7 +223,21 @@ int wq_process_id_for_bundle(NSString *bundleID)
     id service = sharedServiceFunction(serviceClass, NSSelectorFromString(@"sharedService"));
     if (!service) return 0;
     int pid = pidFunction(service, pidSelector, bundleID);
+    if (answered) *answered = YES;
     return pid > 0 ? pid : 0;
+}
+
+int wq_process_id_for_bundle(NSString *bundleID)
+{
+    return wq_process_lookup(bundleID, NULL);
+}
+
+WQAppRunState wq_app_run_state(NSString *bundleID)
+{
+    BOOL answered = NO;
+    int pid = wq_process_lookup(bundleID, &answered);
+    if (!answered) return WQAppRunStateUnknown;
+    return pid > 0 ? WQAppRunStateRunning : WQAppRunStateNotRunning;
 }
 
 BOOL wq_system_areas_reachable(void)
