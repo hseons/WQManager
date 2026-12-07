@@ -42,7 +42,7 @@ WQManager is built around three workflows:
 2. **Restore** that package back into the same app, with an automatic safety
    backup, a recovery journal, post-write hash verification and rollback.
 3. **Clean** the selected app's `Library/Caches` and `tmp` directories from the
-   Cleaner tab, with per-directory selection and optional typed confirmation.
+   Cleaner tab, with per-directory selection and a hold-to-confirm sheet.
 
 Everything is local. No account, no analytics, no cloud.
 
@@ -125,11 +125,11 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 - Cleans only `Library/Caches` and `tmp` inside the selected app's data
   container.
-- Per-app, per-directory (cache / temporary) selection with a "clean selected"
-  total.
+- Per-app, per-directory (cache / temporary) selection; a ring and a floating
+  bar show the selected total, with the clean button beside it.
 - Container identity re-checked immediately before deletion.
-- Two-stage confirmation (scope confirmation + typed confirmation), and the
-  second stage can be turned off in Settings.
+- A confirmation sheet lists the apps, the amount and the risks; cleaning starts
+  only after holding the button for 1 second (Settings can make it a tap).
 - Live cancellation and operation history.
 
 ### Space Lens
