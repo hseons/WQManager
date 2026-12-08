@@ -3,11 +3,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <dirent.h>
 #import <string.h>
-#import <sys/attr.h>
+#import "WQBulkListing.h"
 
-// Object types of ATTR_CMN_OBJTYPE (enum vtype in <sys/vnode.h>, which the iOS
-// SDK does not ship). The values are part of the getattrlist ABI.
-enum { WQMCatalogTypeRegular = 1, WQMCatalogTypeDirectory = 2 };
 
 @implementation WQMFileCatalogCancellation {
     BOOL _cancelled;
@@ -63,63 +60,6 @@ static NSDictionary *WQMCatalogIdentity(const struct stat *st)
         @"CTime": @(st->st_ctimespec.tv_sec), @"CTimeNS": @(st->st_ctimespec.tv_nsec)};
 }
 
-/// What one directory listing reports about an entry.
-typedef struct {
-    uint32_t error;
-    fsobj_type_t type;
-    dev_t device;
-    uint64_t inode;
-    off_t size;
-    struct timespec modified;
-    struct timespec changed;
-    const char *name;
-    size_t nameLength;
-} WQMCatalogItem;
-
-/// Reads one entry of a getattrlistbulk buffer. Only the attributes the file
-/// system reports as returned are packed, in attribute-bit order, each on a
-/// 4-byte boundary, so they are read in turn with memcpy.
-static BOOL WQMCatalogReadItem(const char *record, WQMCatalogItem *item)
-{
-    memset(item, 0, sizeof(*item));
-    const char *cursor = record + sizeof(uint32_t);
-    attribute_set_t returned;
-    memcpy(&returned, cursor, sizeof(returned));
-    cursor += sizeof(returned);
-    if (returned.commonattr & ATTR_CMN_ERROR) {
-        memcpy(&item->error, cursor, sizeof(uint32_t));
-        cursor += sizeof(uint32_t);
-    }
-    if (!(returned.commonattr & ATTR_CMN_NAME)) return NO;
-    attrreference_t reference;
-    memcpy(&reference, cursor, sizeof(reference));
-    item->name = cursor + reference.attr_dataoffset;
-    item->nameLength = reference.attr_length ? strnlen(item->name, reference.attr_length) : 0;
-    cursor += sizeof(reference);
-    if (item->error) return YES;
-    if (!(returned.commonattr & ATTR_CMN_DEVID) || !(returned.commonattr & ATTR_CMN_OBJTYPE) ||
-        !(returned.commonattr & ATTR_CMN_MODTIME) || !(returned.commonattr & ATTR_CMN_CHGTIME) ||
-        !(returned.commonattr & ATTR_CMN_FILEID)) {
-        item->error = EINVAL;
-        return YES;
-    }
-    memcpy(&item->device, cursor, sizeof(dev_t));
-    cursor += sizeof(dev_t);
-    memcpy(&item->type, cursor, sizeof(fsobj_type_t));
-    cursor += sizeof(fsobj_type_t);
-    memcpy(&item->modified, cursor, sizeof(struct timespec));
-    cursor += sizeof(struct timespec);
-    memcpy(&item->changed, cursor, sizeof(struct timespec));
-    cursor += sizeof(struct timespec);
-    memcpy(&item->inode, cursor, sizeof(uint64_t));
-    cursor += sizeof(uint64_t);
-    if (item->type == WQMCatalogTypeRegular) {
-        if (!(returned.fileattr & ATTR_FILE_DATALENGTH)) { item->error = EINVAL; return YES; }
-        memcpy(&item->size, cursor, sizeof(off_t));
-    }
-    return YES;
-}
-
 /// Lists a directory with getattrlistbulk: the metadata of many entries per
 /// call, instead of one fstatat per entry. Every subdirectory is still opened
 /// without following links and checked to be the directory that was listed.
@@ -129,55 +69,32 @@ static void WQMCatalogWalk(int fd, NSString *relative, NSMutableArray *files,
                           WQMFileCatalogCancellation *cancellation, NSUInteger depth)
 {
     if (depth > 64) { *complete = NO; return; }
-    struct attrlist request = {
-        .bitmapcount = ATTR_BIT_MAP_COUNT,
-        .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_ERROR | ATTR_CMN_DEVID |
-                      ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME | ATTR_CMN_FILEID,
-        .fileattr = ATTR_FILE_DATALENGTH,
-    };
-    static const size_t kBufferSize = 64 * 1024;
-    char *buffer = malloc(kBufferSize);
-    if (!buffer) { *complete = NO; return; }
     NSString *prefix = relative.length ? [relative stringByAppendingString:@"/"] : @"";
     NSMutableArray<NSArray *> *directories = [NSMutableArray new];
-    BOOL stopped = NO;
-    while (!stopped) {
-        int count = getattrlistbulk(fd, &request, buffer, kBufferSize, 0);
-        if (count < 0) { if (errno == EINTR) continue; *complete = NO; break; }
-        if (count == 0) break;
+    __block BOOL capped = NO;
+    int status = WQBulkList(fd, ^BOOL(const WQBulkEntry *item) {
+        if (cancellation.cancelled || *visited >= 100000 || files.count >= 50000) { capped = YES; return NO; }
+        (*visited)++;
         @autoreleasepool {
-            const char *record = buffer;
-            for (int index = 0; index < count; index++) {
-                uint32_t length = 0;
-                memcpy(&length, record, sizeof(length));
-                WQMCatalogItem item;
-                BOOL readable = length > 0 && WQMCatalogReadItem(record, &item);
-                record += length;
-                if (cancellation.cancelled || *visited >= 100000 || files.count >= 50000) {
-                    *complete = NO; stopped = YES; break;
-                }
-                if (!readable) { *complete = NO; break; }
-                if (!item.nameLength || (item.nameLength == 1 && item.name[0] == '.') ||
-                    (item.nameLength == 2 && item.name[0] == '.' && item.name[1] == '.')) continue;
-                (*visited)++;
-                NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:item.name
-                                                                                           length:item.nameLength];
-                if (!name || item.error) { *complete = NO; (*skipped)++; continue; }
-                if (item.type == WQMCatalogTypeDirectory) {
-                    [directories addObject:@[name, [NSData dataWithBytes:item.name length:item.nameLength],
-                                             @(item.device), @(item.inode)]];
-                } else if (item.type == WQMCatalogTypeRegular) {
-                    WQMFileEntry *file = [WQMFileEntry new];
-                    file.relativePath = [prefix stringByAppendingString:name];
-                    file.bytes = MAX(0, item.size);
-                    [file wq_setDevice:item.device inode:item.inode size:item.size
-                              modified:item.modified changed:item.changed];
-                    [files addObject:file];
-                } else { (*skipped)++; }
-            }
+            NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:item->name
+                                                                                       length:item->nameLength];
+            if (!name || item->error) { *complete = NO; (*skipped)++; return YES; }
+            if (item->type == WQBulkTypeDirectory) {
+                [directories addObject:@[name, [NSData dataWithBytes:item->name length:item->nameLength],
+                                         @(item->device), @(item->inode)]];
+            } else if (item->type == WQBulkTypeRegular) {
+                WQMFileEntry *file = [WQMFileEntry new];
+                file.relativePath = [prefix stringByAppendingString:name];
+                file.bytes = MAX(0, item->size);
+                [file wq_setDevice:item->device inode:item->inode size:item->size
+                          modified:item->modified changed:item->changed];
+                [files addObject:file];
+            } else { (*skipped)++; }
         }
-    }
-    free(buffer);
+        return YES;
+    });
+    if (status != 0 || capped) *complete = NO;
+    if (capped) return;
     for (NSArray *directory in directories) {
         if (cancellation.cancelled || *visited >= 100000 || files.count >= 50000) { *complete = NO; return; }
         NSData *rawName = directory[1];

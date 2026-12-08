@@ -13,6 +13,7 @@
 //
 
 #import "WQAccess.h"
+#import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQCore.h"
 #import "WQAccessSafety.h"
@@ -1557,51 +1558,26 @@ WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *canc
     if (!S_ISDIR(st.st_mode)) return WQMeasureResultLimited;
     if (![NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) wq_grant(dir);
 
-    NSURL *root = [NSURL fileURLWithPath:dir isDirectory:YES];
-    NSArray<NSURLResourceKey> *keys = @[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey,
-                                       NSURLFileSizeKey, NSURLIsDirectoryKey];
-    __block BOOL limited = NO;
-    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
-        enumeratorAtURL:root includingPropertiesForKeys:keys options:0
-           errorHandler:^BOOL(NSURL *errorURL, NSError *error) {
-        limited = YES;
-        wq_log(@"measure: cannot enumerate %@ (%@)", errorURL.path, error.localizedDescription ?: @"unknown error");
-        return YES;
-    }];
-    if (!enumerator) return WQMeasureResultLimited;
-
-    unsigned long long total = 0;
-    unsigned long entries = 0;
-    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
-    for (NSURL *item in enumerator) {
-        if (cancellation.isCancelled) return WQMeasureResultCancelled;
-        entries++;
-        if (budget.maxEntries > 0 && entries >= budget.maxEntries) {
-            if (bytes) *bytes = total;
-            return WQMeasureResultBudgetExceeded;
-        }
-        if (budget.maxSeconds > 0 && (entries & 0x3F) == 0 &&
-            CFAbsoluteTimeGetCurrent() - started >= budget.maxSeconds) {
-            if (bytes) *bytes = total;
-            return WQMeasureResultBudgetExceeded;
-        }
-        NSNumber *isLink = nil, *isRegular = nil, *size = nil;
-        NSError *error = nil;
-        if (![item getResourceValue:&isLink forKey:NSURLIsSymbolicLinkKey error:&error] ||
-            ![item getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:&error]) {
-            limited = YES;
-            continue;
-        }
-        if (isLink.boolValue || !isRegular.boolValue) continue;
-        if (![item getResourceValue:&size forKey:NSURLFileSizeKey error:&error]) {
-            limited = YES;
-            continue;
-        }
-        total += size.unsignedLongLongValue;
+    // Listed with getattrlistbulk: many entries per system call. The system
+    // enumerator used before was slower on a device and left some files out of
+    // the total (docs/SCAN_INDEX_PLAN.md §9.1).
+    int fd = open(dir.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        wq_log(@"measure: cannot open %@ (%@)", dir, wq_errno(errno));
+        return WQMeasureResultLimited;
     }
-    if (cancellation.isCancelled) return WQMeasureResultCancelled;
+    unsigned long long total = 0;
+    WQBulkMeasureOutcome outcome = WQBulkMeasure(fd, budget.maxEntries, budget.maxSeconds,
+                                                 ^BOOL { return cancellation.isCancelled; }, &total, NULL);
+    close(fd);
+    if (cancellation.isCancelled || outcome == WQBulkMeasureStopped) return WQMeasureResultCancelled;
     if (bytes) *bytes = total;
-    return limited ? WQMeasureResultLimited : WQMeasureResultKnown;
+    if (outcome == WQBulkMeasureOverBudget) return WQMeasureResultBudgetExceeded;
+    if (outcome == WQBulkMeasureLimited) {
+        wq_log(@"measure: part of %@ could not be read", dir);
+        return WQMeasureResultLimited;
+    }
+    return WQMeasureResultKnown;
 }
 
 WQMeasureResult wq_measure_tree(NSString *dir, WQScanCancellation *cancellation, unsigned long long *bytes)

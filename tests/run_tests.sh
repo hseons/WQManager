@@ -224,17 +224,17 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
 "$OUTPUT_DIR/WQMScanHistoryTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
-  "$SOURCE_DIR/WQMFileCatalog.m" "$ROOT/tests/WQMFileCatalogTests.m" -o "$OUTPUT_DIR/WQMFileCatalogTests"
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$ROOT/tests/WQMFileCatalogTests.m" -o "$OUTPUT_DIR/WQMFileCatalogTests"
 "$OUTPUT_DIR/WQMFileCatalogTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupStore.m" \
-  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMFileAudit.m" "$SOURCE_DIR/WQMBackupFileRecovery.m" \
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMFileAudit.m" "$SOURCE_DIR/WQMBackupFileRecovery.m" \
   "$ROOT/tests/WQMBackupFileRecoveryTests.m" -o "$OUTPUT_DIR/WQMBackupFileRecoveryTests"
 "$OUTPUT_DIR/WQMBackupFileRecoveryTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
-  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMFileAudit.m" \
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMFileAudit.m" \
   "$ROOT/tests/WQMFileAuditTests.m" -o "$OUTPUT_DIR/WQMFileAuditTests"
 "$OUTPUT_DIR/WQMFileAuditTests"
 
@@ -273,7 +273,7 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
 "$OUTPUT_DIR/WQMAppScannerTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
-  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMDirectorySnapshot.m" \
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMDirectorySnapshot.m" \
   "$ROOT/tests/WQMDirectorySnapshotTests.m" -o "$OUTPUT_DIR/WQMDirectorySnapshotTests"
 "$OUTPUT_DIR/WQMDirectorySnapshotTests"
 
@@ -314,3 +314,8 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreG
   "$SOURCE_DIR/WQMRenderedIconData.m" \
   "$ROOT/tests/WQMRenderedIconDataTests.m" -o "$OUTPUT_DIR/WQMRenderedIconDataTests"
 "$OUTPUT_DIR/WQMRenderedIconDataTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQBulkListing.m" \
+  "$ROOT/tests/WQBulkListingTests.m" -o "$OUTPUT_DIR/WQBulkListingTests"
+"$OUTPUT_DIR/WQBulkListingTests"
