@@ -88,8 +88,13 @@ your GitHub theme: light or dark.
 
 ### Backup
 
-- Quick backup: `Documents` + `Library`.
-- Full backup: `Documents` + `Library` + `tmp`.
+- Quick backup: `Documents` + `Library`, without `Library/Caches` (as Apple's
+  own backups leave it out).
+- Full backup: `Documents` + `Library` (including `Library/Caches`) + `tmp`.
+- Checked entry by entry after copying: each file is compared with its source by
+  size, modification time, permissions and type. A file that changed meanwhile
+  is read again, up to three times; one that keeps changing is listed in the
+  manifest and the backup still completes with its last version.
 - Staged publication: data is copied to a temporary directory, verified, and
   only then moved into the backup store.
 - Every part is content-hashed; the manifest records the app name, bundle ID,
@@ -105,11 +110,14 @@ your GitHub theme: light or dark.
 
 ### Restore
 
-- Open Restore Center from Apps to view an app's backup timeline. Select a version
-  to verify its content hashes and see which folders will be added, replaced, or
-  cleared. The Backups tab also opens the timeline for integrity checks.
+- Open Restore Center from Apps, or from a backup in Backups. Select a version to
+  verify its content hashes and see which folders will be added, replaced, or
+  cleared. From Backups, the app's current container is looked up by Bundle ID
+  first; without one the timeline stays read-only and says why.
 - Restores always target the same app (same Bundle ID).
-- Target app must be installed, closed, accessible and identity-verified.
+- Target app must be installed, closed, accessible and identity-verified. An app
+  seen running is refused; when iOS will not say whether it runs, you are asked
+  to confirm it is closed before anything is written.
 - Automatic safety backup before writing.
 - Recovery journal, post-write hash verification, immediate rollback on
   failure, and a manual crash-recovery path.
@@ -202,13 +210,63 @@ your GitHub theme: light or dark.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
 
+## New in 0.7.0
+
+0.7.0 is a full redesign of the interface. It also connects the backup and history workflows, and makes restore, the recycle bin and backups safer and more reliable.
+
+**Apps**
+
+- An overview card at the top shows how much space all apps' data takes and how much of the iPhone is in use, with Storage Changes and Backups cards and a way into the tools below it.
+- Tap an app and its actions slide up from the bottom. **At a glance** in that panel shows the 7-day change, backups, cache and recycle bin; tap any tile to go straight to it.
+- The list has more sort orders, and the cards at the top tuck away while you search so the keyboard no longer covers the results.
+
+**Tools**
+
+- A new Tools screen brings together Storage Changes, Large Files, Find Files, Batch Backup and Shared Data.
+- Find Files now matches and sorts in the background, so typing stays smooth while it scans.
+
+**Backups**
+
+- The overview can be grouped by app or by time, and every app has its own backup list.
+- New Backup and Back Up Current Data mean you no longer have to find the app on the Apps screen first.
+- Choose Verify Backup Contents to check that a backup is intact; each version shows when it was last verified.
+- Backups that cannot be read are gathered under Anomalous Backups, with the reason.
+- You can now restore straight from Backups: the app is looked up on the device by Bundle ID first, then Restore Center opens.
+- Quick backups no longer include `Library/Caches`, matching Apple's own backups.
+- Files that change while a backup is running are read again instead of failing the whole backup.
+- Batch backups now run one after another in a queue, and when a backup or an import finishes you are shown what you can do next.
+
+**Cleaner**
+
+- The space you have selected is shown live in the ring and the bottom bar.
+- Cleaning is confirmed with a long press to avoid accidental taps, and progress is shown app by app.
+- When cleaning finishes, you can jump straight to the operation history.
+
+**History and Settings**
+
+- Tap a record to see the details of that operation; swipe left to delete it or to copy its path or error.
+- History, Settings and the consent screen have the new look; the consent screen is split into sections and opens the full documents.
+
+**Safety**
+
+- Restoring, repairing an interrupted restore, and moving items into or out of the recycle bin are refused while the target app is running.
+- When iOS cannot tell whether an app is running, you are asked to confirm it is closed before anything continues.
+- Moving items out of a shared container whose apps are not known also asks for confirmation first.
+- The recycle bin checks items before deleting them and tells you when a deletion fails.
+
+**Other improvements**
+
+- The tab bar shrinks as you scroll, and tapping the current tab again scrolls back to the top.
+- Fixes apps not being listed, and names appearing garbled, on iOS 26.5.
+- Fixes a crash on iOS 26 when the Apps and Backups screens placed the search button.
+- The share inbox and the recycle bin now use the App Group the build is actually signed with.
+
 ## New in 0.6.2
 
-- **Restore Center** opens from an app in **Apps**, or straight from a backup
-  in **Backups**. Both routes verify the package, show what restoring would add,
-  replace or clear, and can run the restore through the same two confirmations.
-  The Backups entry looks the app up by bundle identifier first; when there is
-  no writable container it stays read-only and says why.
+- **Restore Center** opens from an app in **Apps** and lists its backups newest
+  first. It verifies the package before showing what restoring would add,
+  replace or clear, so the decision is made on evidence rather than on a
+  filename.
 - **Wi-Fi Share** sends a single file version from **Find Files** to another
   device on the same network, by QR code or link. The session ends after 15
   minutes or as soon as you leave the screen.
@@ -331,7 +389,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.6.2, build 8; release revisions remain
+marked. The displayed version is 0.7.0, build 8; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
