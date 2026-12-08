@@ -16,6 +16,7 @@ void WQMPerfProbeRunIfRequested(void) {}
 #import "WQMAppModel.h"
 #import "WQMContainerAccess.h"
 #import "WQMFileCatalog.h"
+#import "WQBulkListing.h"
 
 typedef struct {
     uint64_t files, directories, other, errors, calls;
@@ -363,6 +364,122 @@ static void WQMProbeIndexSize(WQMAppModel *app)
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
 }
 
+
+/// Which files the system enumerator leaves out: every regular file the bulk
+/// listing sees, minus those the enumerator reports, with what is known about
+/// each (docs/SCAN_INDEX_PLAN.md §9.6).
+static void WQMProbeEnumeratorGap(WQMAppModel *app)
+{
+    if (WQMOpenAppContainer(app) < 0) return;
+    NSString *root = app.containerPath;
+    NSMutableSet<NSString *> *seen = [NSMutableSet new];
+    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
+        enumeratorAtURL:[NSURL fileURLWithPath:root isDirectory:YES]
+        includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:0
+        errorHandler:^BOOL(NSURL *url, NSError *error) {
+            WQMPerfNote(@"probe.gap enumerator error at %@: %@", url.path.lastPathComponent, error.localizedDescription);
+            return YES;
+        }];
+    NSUInteger rootLength = root.stringByResolvingSymlinksInPath.length;
+    for (NSURL *item in enumerator) {
+        NSNumber *regular = nil;
+        [item getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];
+        if (!regular.boolValue) continue;
+        NSString *path = item.path.stringByResolvingSymlinksInPath;
+        [seen addObject:path.length > rootLength ? [path substringFromIndex:rootLength + 1] : path];
+    }
+    NSMutableArray<NSString *> *missing = [NSMutableArray new];
+    __block NSUInteger bulkFiles = 0;
+    __block void (^walk)(int, NSString *);
+    __block __weak void (^weakWalk)(int, NSString *);
+    weakWalk = walk = ^(int fd, NSString *relative) {
+        NSMutableArray<NSString *> *children = [NSMutableArray new];
+        WQBulkList(fd, ^BOOL(const WQBulkEntry *entry) {
+            NSString *name = [[NSString alloc] initWithBytes:entry->name length:entry->nameLength encoding:NSUTF8StringEncoding] ?: @"?";
+            NSString *path = relative.length ? [relative stringByAppendingFormat:@"/%@", name] : name;
+            if (entry->type == WQBulkTypeDirectory) [children addObject:name];
+            else if (entry->type == WQBulkTypeRegular) {
+                bulkFiles++;
+                if (![seen containsObject:path] && missing.count < 10) {
+                    [missing addObject:[NSString stringWithFormat:@"depth %lu, %lld bytes, name length %lu, ends \"%@\"",
+                        (unsigned long)[path componentsSeparatedByString:@"/"].count, (long long)entry->size,
+                        (unsigned long)entry->nameLength, name.length > 12 ? [name substringFromIndex:name.length - 12] : name]];
+                }
+            }
+            return YES;
+        });
+        for (NSString *child in children) {
+            int sub = openat(fd, child.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (sub < 0) continue;
+            weakWalk(sub, relative.length ? [relative stringByAppendingFormat:@"/%@", child] : child);
+            close(sub);
+        }
+    };
+    int fd = WQOpenDirectoryNoLinks(root);
+    if (fd >= 0) { walk(fd, @""); close(fd); }
+    wq_drop_grant(root);
+    WQMPerfNote(@"probe.gap %@: bulk %lu files, enumerator %lu files", app.bundleIdentifier,
+                (unsigned long)bulkFiles, (unsigned long)seen.count);
+    for (NSString *line in missing) WQMPerfNote(@"probe.gap missing: %@", line);
+}
+
+
+/// Why a catalog that did not reach its caps is still incomplete: the walk of
+/// WQMFileCatalog again, reporting each place where it would give up
+/// (docs/SCAN_INDEX_PLAN.md §9.7). Names are not logged, only what kind of
+/// entry it was and how deep.
+static void WQMProbeIncompleteReasons(NSArray<WQMAppModel *> *apps)
+{
+    NSUInteger checked = 0, incomplete = 0;
+    for (WQMAppModel *app in apps) {
+        if (WQMOpenAppContainer(app) < 0) continue;
+        checked++;
+        WQMFileCatalog *catalog = [WQMFileCatalog scanRoot:app.containerPath cancellation:[WQMFileCatalogCancellation new]];
+        if (catalog.complete || catalog.files.count >= 50000) { wq_drop_grant(app.containerPath); continue; }
+        incomplete++;
+        __block NSUInteger reported = 0;
+        void (^report)(NSString *) = ^(NSString *reason) {
+            if (reported++ < 8) WQMPerfNote(@"probe.incomplete %@: %@", app.bundleIdentifier, reason);
+        };
+        __block void (^walk)(int, NSUInteger);
+        __block __weak void (^weakWalk)(int, NSUInteger);
+        weakWalk = walk = ^(int fd, NSUInteger depth) {
+            if (depth > 64) { report(@"deeper than 64 levels"); return; }
+            NSMutableArray<NSArray *> *children = [NSMutableArray new];
+            int status = WQBulkList(fd, ^BOOL(const WQBulkEntry *entry) {
+                NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:entry->name length:entry->nameLength];
+                if (!name) report([NSString stringWithFormat:@"depth %lu: name not convertible (%lu bytes)", (unsigned long)depth, (unsigned long)entry->nameLength]);
+                else if (entry->error) report([NSString stringWithFormat:@"depth %lu: entry error %u (%s)", (unsigned long)depth, entry->error, strerror((int)entry->error)]);
+                else if (entry->type == WQBulkTypeDirectory)
+                    [children addObject:@[[NSData dataWithBytes:entry->name length:entry->nameLength], @(entry->device), @(entry->inode)]];
+                return YES;
+            });
+            if (status != 0) report([NSString stringWithFormat:@"depth %lu: listing failed, errno %d (%s)", (unsigned long)depth, errno, strerror(errno)]);
+            for (NSArray *child in children) {
+                NSMutableData *cName = [child[0] mutableCopy];
+                [cName appendBytes:"" length:1];
+                int sub = openat(fd, cName.bytes, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+                if (sub < 0) { report([NSString stringWithFormat:@"depth %lu: cannot open a folder, errno %d (%s)", (unsigned long)depth + 1, errno, strerror(errno)]); continue; }
+                struct stat opened;
+                if (fstat(sub, &opened) != 0 || opened.st_dev != (dev_t)[child[1] intValue] || (uint64_t)opened.st_ino != [child[2] unsignedLongLongValue]) {
+                    report([NSString stringWithFormat:@"depth %lu: folder identity differs (listed dev %d ino %llu, opened dev %d ino %llu)",
+                            (unsigned long)depth + 1, [child[1] intValue], [child[2] unsignedLongLongValue], opened.st_dev, (unsigned long long)opened.st_ino]);
+                    close(sub);
+                    continue;
+                }
+                weakWalk(sub, depth + 1);
+                close(sub);
+            }
+        };
+        int fd = WQOpenDirectoryNoLinks(app.containerPath);
+        if (fd >= 0) { walk(fd, 0); close(fd); } else report(@"cannot open the container root");
+        WQMPerfNote(@"probe.incomplete %@: %lu files, %lu skipped, %lu reasons", app.bundleIdentifier,
+                    (unsigned long)catalog.files.count, (unsigned long)catalog.skippedEntries, (unsigned long)reported);
+        wq_drop_grant(app.containerPath);
+    }
+    WQMPerfNote(@"probe.incomplete checked %lu apps, %lu incomplete below the caps", (unsigned long)checked, (unsigned long)incomplete);
+}
+
 void WQMPerfProbeRunIfRequested(void)
 {
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
@@ -379,6 +496,8 @@ void WQMPerfProbeRunIfRequested(void)
         WQMProbeWalks(walkTargets);
         WQMProbeConcurrency(WQMProbeTargets(8));
         if (walkTargets.count) WQMProbeIndexSize(walkTargets.firstObject);
+        for (WQMAppModel *app in walkTargets) WQMProbeEnumeratorGap(app);
+        WQMProbeIncompleteReasons(WQMProbeTargets(NSUIntegerMax));
         WQM_PERF_END(t, @"probe.done", @"all experiments finished");
     });
 }
