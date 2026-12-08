@@ -2254,8 +2254,16 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     _filterItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] menu:nil];
     _filterItem.accessibilityIdentifier = @"apps.filter";
     [self updateToolsMenu];
-    // Rightmost first: the bar reads [search | filter | tools].
-    item.rightBarButtonItems = @[_toolsItem, _filterItem, search];
+    if (@available(iOS 27.0, *)) {
+        // Rightmost first: the bar reads [search | filter | tools].
+        item.rightBarButtonItems = @[_toolsItem, _filterItem, search];
+    } else {
+        // iOS 26 throws NSInvalidArgumentException ("searchBarPlacementBarButtonItem
+        // is only supported in UIToolbar") when this item goes into a navigation
+        // item. Leave it out; the integrated-button placement puts the search
+        // button in the bar on its own.
+        item.rightBarButtonItems = @[_toolsItem, _filterItem];
+    }
 }
 
 /// The tools button: a menu of the tools, led by the app that grew most since

@@ -657,7 +657,13 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     item.searchBarPlacementAllowsToolbarIntegration = NO;
     UIBarButtonItem *search = item.searchBarPlacementBarButtonItem;
     search.accessibilityIdentifier = @"backups.search";
-    item.rightBarButtonItems = @[search];
+    if (@available(iOS 27.0, *)) {
+        item.rightBarButtonItems = @[search];
+    }
+    // iOS 26 throws NSInvalidArgumentException ("searchBarPlacementBarButtonItem
+    // is only supported in UIToolbar") when this item goes into a navigation
+    // item. There the integrated-button placement puts the search button in the
+    // bar on its own.
     self.definesPresentationContext = YES;
 }
 
