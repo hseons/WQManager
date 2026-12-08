@@ -50,8 +50,11 @@ lookups are negatively cached for 7 days so the app does not hammer the network.
 
 ### What is a quick backup vs. a full backup?
 
-Quick: `Documents` + `Library`. Full: also `tmp`. `Library/Caches` can contain
-offline content, so a quick backup is not automatically "cache-free".
+Quick: `Documents` + `Library`, without `Library/Caches`. Full: `Documents`,
+all of `Library` including `Library/Caches`, and `tmp`. Some apps keep offline
+content (downloaded videos, maps) in `Library/Caches`; use a full backup when you
+want that kept. Restoring a quick backup leaves the app's cache empty, and the
+app rebuilds it.
 
 ### Can I restore a backup to a different app?
 

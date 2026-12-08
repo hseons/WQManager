@@ -107,7 +107,7 @@ file is removed after the share sheet finishes. Other container categories and
 write capability are explicitly untested. Simulator fixtures are marked as
 synthetic and do not establish device compatibility.
 
-The app and share extension display version `0.6.2` (build `8`). Update checks
+The app and share extension display version `0.7.0` (build `8`). Update checks
 compare `WQMReleaseVersion` with the GitHub release tag. See
 [Building](BUILDING.md#identifiers-used-by-this-repository) for version metadata.
 
@@ -243,8 +243,30 @@ the payload as corruption.
 
 Writing is staged: copy to a temporary directory, hash, then atomically move into
 the store. A backup is only visible once `Complete` is true and every part hash
-matches. Identity, shape and byte total come from one tree walk, so a backup
-uses four metadata passes per part instead of six.
+matches.
+
+After a part is copied, `WQMBackupSettleCopy` compares the source and the copy
+entry by entry: kind, permissions and link target, plus size and modification
+time for files. Inode numbers, change times and folder times are left out —
+copying sets them, and system services touch them without changing what a
+reader of the backup sees. Entries that differ are read again with
+`wq_copy_entry` (staged, then swapped into place) and removed from the copy when
+they are gone from the source, for up to three rounds. What still differs after
+that is listed in the manifest as `ChangedDuringBackup` (at most 200 paths, with
+`ChangedDuringBackupCount`), and the backup completes with the last version read.
+Until 0.7.0 a single changed identity field anywhere in the tree failed the whole
+backup, which made some apps impossible to back up on device.
+
+Quick backups copy `Library` with `wq_copy_contents_paced_excluding`, leaving
+out `Library/Caches`, and record it in `ExcludedPaths`. Restoring such a backup
+replaces `Library` as a whole, so the target's caches end up empty.
+
+Restore, interrupted-restore repair, duplicate cleanup and recycle-bin moves
+use `wq_app_run_state`: running refuses, not running proceeds, and unknown
+proceeds only with the user's confirmation (`WQMAppClosedPrompt`, passed down
+as `targetConfirmedClosed` / `appsConfirmedClosed`). A container with no known
+owners counts as unknown. Backup refuses an app seen running; cache cleanup
+skips it.
 
 `.wqbackup` export is a copy of the backup directory with the manifest intact;
 import copies the package into a temporary location, re-validates the manifest
