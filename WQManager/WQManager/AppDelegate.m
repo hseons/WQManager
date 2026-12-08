@@ -9,6 +9,7 @@
 #import "WQMBackupStore.h"
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
+#import "WQMPerfProbe.h"
 #if DEBUG
 #import "WQAppsSupport.h"
 #endif
@@ -21,6 +22,8 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
+    WQMPerfProbeRunIfRequested();
 #if DEBUG
     if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
         [WQMOperationStore allOperations].count == 0) {

@@ -41,6 +41,15 @@ static void WQMPerfWrite(NSString *line)
     });
 }
 
+void WQMPerfNote(NSString *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:arguments];
+    va_end(arguments);
+    WQMPerfWrite(line);
+}
+
 void WQMPerfRecord(NSString *name, uint64_t start, NSString *detail)
 {
     WQMPerfWrite([NSString stringWithFormat:@"%@ %.1f ms %@", name, WQMPerfMilliseconds(start), detail]);

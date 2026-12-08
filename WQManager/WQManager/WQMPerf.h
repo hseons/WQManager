@@ -31,6 +31,8 @@ FOUNDATION_EXPORT uint64_t WQMPerfNow(void);
 FOUNDATION_EXPORT void WQMPerfRecord(NSString *name, uint64_t start, NSString *detail);
 FOUNDATION_EXPORT void WQMPerfItem(NSString *group, uint64_t start, NSString *item, NSString *detail);
 FOUNDATION_EXPORT void WQMPerfFlush(NSString *group, uint64_t start, NSString *detail);
+/// One line with no timing, written the same way as the others.
+FOUNDATION_EXPORT void WQMPerfNote(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
 #define WQM_PERF_BEGIN(var) uint64_t var = WQMPerfNow()
 #define WQM_PERF_RESTART(var) (var = WQMPerfNow())
