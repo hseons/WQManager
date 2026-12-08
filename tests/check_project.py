@@ -36,6 +36,8 @@ for language in ('en', 'zh-Hans'):
     data = subprocess.check_output(['plutil', '-convert', 'json', '-o', '-', str(SOURCE / f'{language}.lproj/Localizable.strings')])
     strings[language] = json.loads(data)
 for key in used:
-    pattern = r'%(?:\d+\$)?(?:[-+0 #]*\d*(?:\.\d+)?)?(?:hh|ll|h|l|z|t|j)?[@diuoxXfFeEgGcCsSpaA]'
+    # "%%" is consumed first: in "%ld%% of used" the second "%" is a literal
+    # percent sign, not the start of a "% o" conversion.
+    pattern = r'%%|%(?:\d+\$)?(?:[-+0 #]*\d*(?:\.\d+)?)?(?:hh|ll|h|l|z|t|j)?[@diuoxXfFeEgGcCsSpaA]'
     assert re.findall(pattern, strings['en'][key]) == re.findall(pattern, strings['zh-Hans'][key]), f'format mismatch: {key}'
 print('Project configuration and localization checks passed')
