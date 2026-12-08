@@ -23,30 +23,6 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     return @"app.action.unknown";
 }
 
-/// The soft grey of the home screen's cards, shared by the panel's rows and tiles.
-static UIColor *WQMActionsSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
-static UIColor *WQMActionsHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12] : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
-static UIFont *WQMActionsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 /// A symbol on a white disc, as the home screen draws app icons.
 static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
@@ -82,7 +58,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = WQMActionsSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         self.layer.cornerRadius = tile ? 22 : 28;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.isAccessibilityElement = YES;
@@ -95,8 +71,8 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         titleLabel.text = title;
         titleLabel.textColor = UIColor.labelColor;
         titleLabel.numberOfLines = 0;
-        titleLabel.font = tile ? WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
-                               : WQMActionsFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
+        titleLabel.font = tile ? WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
+                               : WQMScaledFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
         titleLabel.textAlignment = tile ? NSTextAlignmentCenter : NSTextAlignmentNatural;
 
         UIStackView *stack;
@@ -327,7 +303,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 - (UIView *)headerView
 {
     UIView *disc = [UIView new];
-    disc.backgroundColor = WQMActionsSoftColor();
+    disc.backgroundColor = WQMSoftFillColor();
     disc.layer.cornerRadius = 32;
     disc.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *icon = [[UIImageView alloc] initWithImage:
@@ -349,7 +325,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 
     UILabel *name = [UILabel new];
     name.text = _app.displayName ?: _app.bundleIdentifier;
-    name.font = WQMActionsFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
+    name.font = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
     name.textColor = UIColor.labelColor;
     name.numberOfLines = 0;
     name.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -371,12 +347,12 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         UIButtonConfiguration *copy = [UIButtonConfiguration plainButtonConfiguration];
         copy.title = WQML(@"APP_ACTIONS_COPY_SHORT", @"复制");
         copy.baseForegroundColor = UIColor.labelColor;
-        copy.background.backgroundColor = WQMActionsSoftColor();
+        copy.background.backgroundColor = WQMSoftFillColor();
         copy.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         copy.contentInsets = NSDirectionalEdgeInsetsMake(3, 9, 3, 9);
         copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
             NSMutableDictionary *attributes = [incoming mutableCopy];
-            attributes[NSFontAttributeName] = WQMActionsFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
+            attributes[NSFontAttributeName] = WQMScaledFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
             return attributes;
         };
         UIButton *copyButton = [UIButton buttonWithConfiguration:copy primaryAction:nil];
@@ -406,7 +382,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     close.image = [UIImage systemImageNamed:@"xmark"
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
     close.baseForegroundColor = UIColor.secondaryLabelColor;
-    close.background.backgroundColor = WQMActionsSoftColor();
+    close.background.backgroundColor = WQMSoftFillColor();
     close.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     UIButton *closeButton = [UIButton buttonWithConfiguration:close primaryAction:nil];
     closeButton.accessibilityIdentifier = @"app.action.close";
@@ -428,7 +404,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 - (UIView *)metaView
 {
     NSMutableAttributedString *text = [NSMutableAttributedString new];
-    UIFont *font = WQMActionsFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    UIFont *font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     NSDictionary *plain = @{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor};
     NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:_app.formattedSize];
     [parts addObject:self.systemApp ? WQML(@"APP_SOURCE_SYSTEM", @"系统") : WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方")];
@@ -485,17 +461,17 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMActionsHairlineColor();
+        pill.background.strokeColor = WQMHairlineColor();
         pill.background.strokeWidth = 1;
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         return attributes;
     };
     pill.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
+        attributes[NSFontAttributeName] = WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];

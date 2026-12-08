@@ -372,7 +372,8 @@ static BOOL WQMAppIconIsKnownGenericPlaceholderImage(UIImage *image)
 {
     NSString *digest = WQMAppIconDigestOfImage(image);
     if (!digest) return NO;
-    @synchronized (WQMAppIconGenericPlaceholderDigests()) {
+    // The same lock as the writer below: the set and the owners table change together.
+    @synchronized (WQMAppIconDigestOwners()) {
         if ([WQMAppIconGenericPlaceholderDigests() containsObject:digest]) return YES;
     }
     NSString *systemDigest = WQMAppIconSystemPlaceholderDigest();

@@ -323,7 +323,7 @@
         self.navigationItem.rightBarButtonItems = @[trash, export];
     } else {
         UIBarButtonItem *export = [[UIBarButtonItem alloc]
-            initWithTitle:exportTitle style:UIBarButtonItemStyleDone
+            initWithTitle:exportTitle style:UIBarButtonItemStyleProminent
                    target:self action:@selector(exportSelection)];
         export.enabled = count > 0 && !self.exporting;
         export.accessibilityIdentifier = @"container.browser.export";
@@ -386,7 +386,7 @@
     // the destructive action into the overflow menu, where it is easy to miss.
     UIBarButtonItem *item = [[UIBarButtonItem alloc]
         initWithImage:[UIImage systemImageNamed:@"trash"]
-                style:UIBarButtonItemStyleDone
+                style:UIBarButtonItemStyleProminent
                target:self
                action:@selector(confirmMoveSelectionToTrash)];
     item.tintColor = WQMTheme.dangerColor;

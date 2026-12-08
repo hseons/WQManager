@@ -36,7 +36,9 @@ typedef NS_ENUM(NSInteger, WQMOperationStatus) {
 /// 所以新增写入型操作时必须一起更新这里，否则体积会停在旧值。
 FOUNDATION_EXPORT BOOL WQMOperationWritesContainer(WQMOperationKind kind);
 
-@interface WQMOperationRecord : NSObject
+/// A plain value. The store keeps its own copies and hands out copies, so a
+/// record a worker is still filling in is never read by another thread.
+@interface WQMOperationRecord : NSObject <NSCopying>
 
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic) WQMOperationKind kind;

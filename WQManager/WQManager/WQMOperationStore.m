@@ -41,6 +41,27 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
 
 @implementation WQMOperationRecord
 
+- (id)copyWithZone:(NSZone *)zone
+{
+    WQMOperationRecord *copy = [[WQMOperationRecord allocWithZone:zone] init];
+    copy.identifier = self.identifier;
+    copy.kind = self.kind;
+    copy.status = self.status;
+    copy.appName = self.appName;
+    copy.bundleIdentifier = self.bundleIdentifier;
+    copy.scope = self.scope;
+    copy.reason = self.reason;
+    copy.message = self.message;
+    copy.errorMessage = self.errorMessage;
+    copy.backupPath = self.backupPath;
+    copy.safetyBackupPath = self.safetyBackupPath;
+    copy.journalPath = self.journalPath;
+    copy.bytes = self.bytes;
+    copy.startedAt = self.startedAt;
+    copy.finishedAt = self.finishedAt;
+    return copy;
+}
+
 + (NSString *)displayNameForKind:(WQMOperationKind)kind
 {
     switch (kind) {
@@ -218,7 +239,8 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     NSLock *lock = WQMOperationLock();
     [lock lock];
     [self loadRecordsIfNeededLocked];
-    [gOperationRecords addObject:record];
+    // The caller keeps filling its record in on its own thread: store a snapshot.
+    [gOperationRecords addObject:[record copy]];
     [self persistLocked];
     [lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -238,8 +260,9 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
         ^BOOL(WQMOperationRecord *candidate, NSUInteger idx, BOOL *stop) {
             return [candidate.identifier isEqualToString:record.identifier];
         }];
-    if (index != NSNotFound) gOperationRecords[index] = record;
-    else [gOperationRecords addObject:record];
+    WQMOperationRecord *snapshot = [record copy];
+    if (index != NSNotFound) gOperationRecords[index] = snapshot;
+    else [gOperationRecords addObject:snapshot];
     [self persistLocked];
     [lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -254,7 +277,7 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     NSLock *lock = WQMOperationLock();
     [lock lock];
     [self loadRecordsIfNeededLocked];
-    NSArray *records = [gOperationRecords copy];
+    NSArray *records = [[NSArray alloc] initWithArray:gOperationRecords copyItems:YES];
     [lock unlock];
     return [records sortedArrayUsingComparator:^NSComparisonResult(WQMOperationRecord *a, WQMOperationRecord *b) {
         return [b.startedAt compare:a.startedAt];

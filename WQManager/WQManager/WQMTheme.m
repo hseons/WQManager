@@ -81,28 +81,16 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     return WQMDynamicColor([UIColor colorWithRed:0.10 green:0.34 blue:0.24 alpha:1.0],
                            [UIColor colorWithRed:0.36 green:0.78 blue:0.58 alpha:1.0]);
 }
-+ (UIColor *)warningColor { return self.textSecondaryColor; }
+
 + (CGFloat)smallRadius { return 14.0; }
 + (CGFloat)mediumRadius { return 20.0; }
 + (CGFloat)largeRadius { return 28.0; }
-
-+ (UIFont *)displayNumberFont
-{
-    UIFont *base = [UIFont monospacedDigitSystemFontOfSize:42 weight:UIFontWeightBold];
-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle] scaledFontForFont:base];
-}
 
 + (UIFont *)titleFont
 {
     UIFontDescriptor *descriptor = [UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleTitle2];
     descriptor = [descriptor fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold];
     return [UIFont fontWithDescriptor:descriptor size:0];
-}
-
-+ (UIFont *)sectionTitleFont
-{
-    UIFont *base = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:base];
 }
 
 + (BOOL)shouldReduceMotion { return UIAccessibilityIsReduceMotionEnabled(); }
@@ -125,21 +113,6 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     navigationBar.scrollEdgeAppearance = appearance;
     navigationBar.tintColor = self.textPrimaryColor;
     navigationBar.translucent = YES;
-}
-
-+ (void)animateLabelChange:(UILabel *)label update:(void (^)(void))update
-{
-    if (!label || !update) return;
-    if (self.shouldReduceMotion) {
-        update();
-        return;
-    }
-    [UIView transitionWithView:label
-                      duration:0.22
-                       options:UIViewAnimationOptionTransitionCrossDissolve |
-                               UIViewAnimationOptionAllowUserInteraction
-                    animations:update
-                    completion:nil];
 }
 
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay
@@ -308,6 +281,42 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 }
 
 @end
+
+#pragma mark - Shared styling
+
+UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+UIColor *WQMSoftFillColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+UIColor *WQMHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines)
+{
+    UILabel *label = [UILabel new];
+    label.font = font;
+    label.textColor = color;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = lines;
+    return label;
+}
 
 #pragma mark - Motion
 

@@ -5,10 +5,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The soft grey of the cards, shared with the Apps screen.
-UIColor *WQMBackupSoftColor(void);
-UIColor *WQMBackupHairlineColor(void);
-UIFont *WQMBackupFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
 /// "今天 18:20", "昨天 09:02", "12月3日 21:40" or, in another year, the full date.
 NSString *WQMBackupTimestampText(NSDate *_Nullable date);
 /// Only the clock time, for rows under a "今天" or "昨天" heading.

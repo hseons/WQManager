@@ -8,6 +8,7 @@
 
 #import <Foundation/Foundation.h>
 #import "WQMTrashStore.h"
+#import "WQMSharedInbox.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -176,13 +177,59 @@ int main(void)
         setenv("WQM_TRASH_ROOT", [scratch stringByAppendingPathComponent:@"Trash"].UTF8String, 1);
 
         WQMTrashItem *remaining = listed.items.lastObject;
-        [WQMTrashStore removeItem:remaining];
+        WQMAssert([WQMTrashStore removeItem:remaining], @"removal reports success");
         WQMAssert(![[NSFileManager defaultManager] fileExistsAtPath:remaining.path], @"item removed from bin");
 
+        // A manifest name that is a path is not an item: it could point outside the bin.
+        NSString *outside = WQMWriteFile(scratch, @"outside-the-bin", 1);
+        NSString *hostile = [WQMTrashStore createSessionForLevel:@"hostile"];
+        WQMWriteFile(hostile, @"item-0", 1);
+        NSDictionary *hostileManifest = @{@"Source": level, @"Created": NSDate.date, @"Items": @[
+            @{@"Name": @"../../outside-the-bin", @"Bytes": @1, @"Directory": @NO},
+            @{@"Name": @"..", @"Bytes": @1, @"Directory": @YES},
+            @{@"Name": @"item-0", @"Bytes": @1, @"Directory": @NO},
+        ]};
+        WQMAssert([hostileManifest writeToFile:[hostile stringByAppendingPathComponent:@"manifest.plist"] atomically:YES],
+                  @"hostile manifest written");
+        WQMTrashSession *hostileSession = nil;
+        for (WQMTrashSession *candidate in [WQMTrashStore sessions]) {
+            if ([candidate.path isEqualToString:hostile]) hostileSession = candidate;
+        }
+        WQMAssert(hostileSession.items.count == 1 && [hostileSession.items.firstObject.path hasPrefix:hostile],
+                  @"only the plain name is listed from a hostile manifest");
+        for (WQMTrashItem *item in hostileSession.items) [WQMTrashStore removeItem:item];
+        WQMAssert([[NSFileManager defaultManager] fileExistsAtPath:outside], @"nothing outside the bin is deleted");
+
         WQMAssert(WQMTrashStore.totalBytes == 4096, @"legacy and cross-app bytes still counted");
-        [WQMTrashStore emptyAll];
+        WQMAssert([WQMTrashStore emptyAll], @"emptying reports success");
         WQMAssert([WQMTrashStore sessions].count == 0, @"bin emptied");
         WQMAssert([WQMTrashStore totalBytes] == 0, @"no bytes left");
+
+        // The App Group comes from the signature: the first entitled group
+        // whose container exists, and the default only when none can be read.
+        BOOL (^onlyCustom)(NSString *) = ^BOOL(NSString *group) { return [group isEqualToString:@"group.custom.build"]; };
+        WQMAssert([WQMSharedAppGroupChoose(@[@"group.missing", @"group.custom.build"], onlyCustom) isEqualToString:@"group.custom.build"],
+                  @"the first entitled group with a container is chosen");
+        WQMAssert([WQMSharedAppGroupChoose(@[@7, @"", @"group.missing"], onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+                  @"no usable entitled group falls back to the default");
+        WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:@"group.mumu.wqmanager"] &&
+                  [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+                  @"unreadable or malformed entitlements fall back to the default");
+
+        // A bin kept in the old place moves into the new one, without replacing anything.
+        NSString *legacyBin = [scratch stringByAppendingPathComponent:@"LegacyBin"];
+        NSString *groupBin = [scratch stringByAppendingPathComponent:@"GroupBin"];
+        WQMWriteFile([legacyBin stringByAppendingPathComponent:@"session-a"], @"item-0", 16);
+        WQMWriteFile([legacyBin stringByAppendingPathComponent:@"session-b"], @"item-0", 16);
+        WQMWriteFile([groupBin stringByAppendingPathComponent:@"session-a"], @"kept", 8);
+        [WQMTrashStore adoptSessionsFromLegacyRoot:legacyBin intoRoot:groupBin];
+        NSFileManager *bins = NSFileManager.defaultManager;
+        WQMAssert([bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-a/kept"]],
+                  @"a session already in the bin is not replaced");
+        WQMAssert([bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-a-2/item-0"]] &&
+                  [bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-b/item-0"]],
+                  @"legacy sessions move into the bin");
+        WQMAssert(![bins fileExistsAtPath:legacyBin], @"the emptied legacy bin is removed");
 
         // Restores that carry the container's identity must match it, open the
         // destination folder below it without links, and never rebuild folders.

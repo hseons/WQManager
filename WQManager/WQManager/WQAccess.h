@@ -13,9 +13,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Log shared with the UI.
+// One line of the access and scan log, written to stderr.
 void wq_log(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
-NSString *wq_log_text(void);
 
 // Picks the app group the signer actually gave us. Nil when there is none.
 NSString *_Nullable wq_app_group(void);
@@ -48,28 +47,6 @@ NSData *_Nullable wq_read(NSString *path, NSUInteger maxBytes, NSString *_Nullab
 // A file's identity, size and change timestamps, for optimistic concurrency.
 NSDictionary<NSString *, NSNumber *> *_Nullable wq_file_version(NSString *path);
 
-// Overwrites a file in place (same inode, owner and xattrs). The previous
-// contents are backed up first, and a failed write attempts to roll back.
-// Mutation/backup/rollback use one verified regular-file descriptor and an
-// advisory lock where supported. The _if_unchanged forms reject a stale expected
-// version before mutation; nil keeps the legacy unconditional behavior. This is
-// not an atomic transaction against uncooperative external writers or crashes.
-// Backup-storage files cannot be overwritten/deleted through these generic APIs.
-BOOL wq_write(NSString *path, NSData *data, NSString *_Nullable *_Nullable errorText);
-BOOL wq_write_if_unchanged(NSString *path, NSData *data, NSDictionary<NSString *, NSNumber *> *_Nullable expected,
-                           NSString *_Nullable *_Nullable errorText);
-// Verifies saved bytes against the intended contents while the descriptor stays
-// locked, returning that descriptor's version (never a later pathname sample).
-// The returned snapshot still detects later external changes on the next save.
-BOOL wq_write_if_unchanged_get_version(NSString *path, NSData *data,
-    NSDictionary<NSString *, NSNumber *> *_Nullable expected,
-    NSDictionary<NSString *, NSNumber *> *_Nullable *_Nullable savedVersion,
-    NSString *_Nullable *_Nullable errorText);
-
-// Same as wq_write / wq_create_file, but streamed from a local file (for large
-// files; nothing is held in memory). A failed create leaves no partial file.
-BOOL wq_write_from_file(NSString *path, NSString *source, NSString *_Nullable *_Nullable errorText);
-BOOL wq_create_file_from(NSString *path, NSString *source, NSString *_Nullable *_Nullable errorText);
 // Streams a regular file into a staged local path, then replaces the destination.
 // Same-file aliases are refused; failed streaming leaves the destination intact.
 BOOL wq_copy_to_local(NSString *path, NSString *dest, NSString *_Nullable *_Nullable errorText);
@@ -77,35 +54,6 @@ BOOL wq_copy_to_local(NSString *path, NSString *dest, NSString *_Nullable *_Null
 // When Unix permissions (not the sandbox) keep this app out of `path`: an
 // explanation for the user; nil if the owner and mode allow it.
 NSString *_Nullable wq_permission_hint(NSString *path, BOOL forWriting);
-
-// Reads `length` bytes at `offset` (fewer at the end of the file).
-NSData *_Nullable wq_read_range(NSString *path, unsigned long long offset, NSUInteger length,
-                                NSString *_Nullable *_Nullable errorText);
-// Overwrites bytes in place: offset -> replacement bytes. The file keeps its
-// size; it is backed up first, and flush/close errors are reported.
-BOOL wq_patch(NSString *path, NSDictionary<NSNumber *, NSData *> *runs, NSString *_Nullable *_Nullable errorText);
-BOOL wq_patch_if_unchanged(NSString *path, NSDictionary<NSNumber *, NSData *> *runs,
-                           NSDictionary<NSString *, NSNumber *> *_Nullable expected, NSString *_Nullable *_Nullable errorText);
-BOOL wq_patch_if_unchanged_get_version(NSString *path, NSDictionary<NSNumber *, NSData *> *runs,
-    NSDictionary<NSString *, NSNumber *> *_Nullable expected,
-    NSDictionary<NSString *, NSNumber *> *_Nullable *_Nullable savedVersion,
-    NSString *_Nullable *_Nullable errorText);
-
-// Creates a new file or folder inside dir.
-BOOL wq_create_file(NSString *path, NSData *data, NSString *_Nullable *_Nullable errorText);
-BOOL wq_create_dir(NSString *path, NSString *_Nullable *_Nullable errorText);
-
-// Deletes a file (backed up first) or an empty folder.
-BOOL wq_delete(NSString *path, NSString *_Nullable *_Nullable errorText);
-// YES for a folder that represents one backup unit: a stamp directly under
-// the file backup root, or a bundle/date folder directly under the app backup
-// root. Used by the backup browser's multi-selection.
-BOOL wq_backup_unit_deletable(NSString *path);
-// Explicit, user-confirmed removal of one backup unit. Unlike wq_delete, this
-// is allowed inside a backup store and removes the whole subtree. No safety
-// copy is made.
-BOOL wq_delete_backup(NSString *path, NSString *_Nullable *_Nullable errorText);
-BOOL wq_rename(NSString *path, NSString *newName, NSString *_Nullable *_Nullable errorText);
 
 // lstat with access retry. Returns NO if the item does not exist.
 BOOL wq_stat(NSString *path, struct stat *st);
@@ -247,6 +195,5 @@ NSString *wq_app_backup_root(void);
 // refused there so a backup cannot be recursively backed up or silently
 // turned into a different restore source.
 BOOL wq_is_backup_storage_path(NSString *path);
-NSString *_Nullable wq_backup_original_path(NSString *backupPath);
 
 NS_ASSUME_NONNULL_END

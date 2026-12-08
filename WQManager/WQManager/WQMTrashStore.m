@@ -28,6 +28,13 @@ static NSString *const kWQMTrashItemBytes = @"Bytes";
 static NSString *const kWQMTrashItemDirectory = @"Directory";
 static NSString *const kWQMTrashItemOwners = @"Owners";
 
+/// One name inside a folder: never a path, so it cannot lead out of the folder.
+static BOOL WQMTrashLeafValid(NSString *leaf)
+{
+    return leaf.length && ![leaf isEqualToString:@"."] && ![leaf isEqualToString:@".."] &&
+        [leaf rangeOfString:@"/"].location == NSNotFound && [leaf rangeOfString:@"\0"].location == NSNotFound;
+}
+
 @implementation WQMTrashItem
 @end
 
@@ -43,12 +50,36 @@ static NSString *const kWQMTrashItemOwners = @"Owners";
     NSString *override = NSProcessInfo.processInfo.environment[@"WQM_TRASH_ROOT"];
     if (override.length) return override;
     NSURL *group = [NSFileManager.defaultManager
-                    containerURLForSecurityApplicationGroupIdentifier:WQMSharedAppGroupIdentifier];
-    NSString *base = group.path;
-    if (!base.length) {
-        base = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject;
+                    containerURLForSecurityApplicationGroupIdentifier:WQMSharedAppGroupIdentifier()];
+    NSString *library = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject;
+    if (!group.path.length) return [library stringByAppendingPathComponent:kWQMTrashFolder];
+    NSString *root = [group.path stringByAppendingPathComponent:kWQMTrashFolder];
+    // A build signed with a group of its own used to fall back to the app's
+    // Library, because only the default group was looked up. Bring that bin along.
+    static dispatch_once_t adopted;
+    dispatch_once(&adopted, ^{
+        [self adoptSessionsFromLegacyRoot:[library stringByAppendingPathComponent:kWQMTrashFolder] intoRoot:root];
+    });
+    return root;
+}
+
+/// Moves every session of `legacyRoot` into `root` by rename, never replacing
+/// one that is already there. What cannot be moved stays where it is.
++ (void)adoptSessionsFromLegacyRoot:(NSString *)legacyRoot intoRoot:(NSString *)root
+{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSArray<NSString *> *names = [manager contentsOfDirectoryAtPath:legacyRoot error:NULL];
+    if (!names.count || [legacyRoot isEqualToString:root]) return;
+    if (![manager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:NULL]) return;
+    for (NSString *name in names) {
+        NSString *source = [legacyRoot stringByAppendingPathComponent:name];
+        NSString *target = [root stringByAppendingPathComponent:name];
+        for (NSInteger suffix = 2; [manager fileExistsAtPath:target] && suffix < 100; suffix++) {
+            target = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%ld", name, (long)suffix]];
+        }
+        (void)renamex_np(source.fileSystemRepresentation, target.fileSystemRepresentation, RENAME_EXCL);
     }
-    return [base stringByAppendingPathComponent:kWQMTrashFolder];
+    (void)rmdir(legacyRoot.fileSystemRepresentation);
 }
 
 + (nullable NSString *)createSessionForLevel:(nullable NSString *)level
@@ -147,7 +178,9 @@ static NSString *const kWQMTrashItemOwners = @"Owners";
             for (id entry in entries) {
                 if (![entry isKindOfClass:NSDictionary.class]) continue;
                 NSString *itemName = entry[kWQMTrashItemName];
-                if (![itemName isKindOfClass:NSString.class] || !itemName.length) continue;
+                // The manifest sits in a container the share extension can also
+                // write to. A name that is a path could point outside the bin.
+                if (![itemName isKindOfClass:NSString.class] || !WQMTrashLeafValid(itemName)) continue;
                 WQMTrashItem *item = [WQMTrashItem new];
                 NSString *displayName = entry[kWQMTrashItemDisplayName];
                 item.name = [displayName isKindOfClass:NSString.class] && displayName.length ? displayName : itemName;
@@ -231,12 +264,6 @@ static BOOL WQMTrashFail(NSError *_Nullable *_Nullable error, WQMTrashRestoreErr
     return NO;
 }
 
-static BOOL WQMTrashLeafValid(NSString *leaf)
-{
-    return leaf.length && ![leaf isEqualToString:@"."] && ![leaf isEqualToString:@".."] &&
-        [leaf rangeOfString:@"/"].location == NSNotFound && [leaf rangeOfString:@"\0"].location == NSNotFound;
-}
-
 + (BOOL)restoreItem:(WQMTrashItem *)item error:(NSError *_Nullable *_Nullable)error
 {
     if (!item.originalPath.length || !item.originalPath.isAbsolutePath) {
@@ -312,20 +339,29 @@ static BOOL WQMTrashLeafValid(NSString *leaf)
     }
 }
 
-+ (void)removeItem:(WQMTrashItem *)item
++ (BOOL)removeItem:(WQMTrashItem *)item
 {
-    [NSFileManager.defaultManager removeItemAtPath:item.path error:NULL];
-    [self removeEmptySessionDirectoriesForItem:item];
+    if (!item.path.length) return NO;
+    struct stat st;
+    BOOL removed = [NSFileManager.defaultManager removeItemAtPath:item.path error:NULL] ||
+        (lstat(item.path.fileSystemRepresentation, &st) != 0 && errno == ENOENT);
+    if (removed) [self removeEmptySessionDirectoriesForItem:item];
+    return removed;
 }
 
-+ (void)emptyAll
++ (BOOL)emptyAll
 {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSString *root = [self rootPath];
     NSArray<NSString *> *names = [manager contentsOfDirectoryAtPath:root error:NULL] ?: @[];
+    BOOL emptied = YES;
     for (NSString *name in names) {
-        [manager removeItemAtPath:[root stringByAppendingPathComponent:name] error:NULL];
+        NSString *path = [root stringByAppendingPathComponent:name];
+        struct stat st;
+        if (![manager removeItemAtPath:path error:NULL] &&
+            !(lstat(path.fileSystemRepresentation, &st) != 0 && errno == ENOENT)) emptied = NO;
     }
+    return emptied;
 }
 
 @end

@@ -1,5 +1,6 @@
 #import "WQMRestoreConfirmationPresenter.h"
 
+#import "WQMAppClosedPrompt.h"
 #import <UIKit/UIKit.h>
 
 #import "WQMAccessViewController.h"
@@ -132,12 +133,28 @@ NSString *WQMLoadProfileConfirmationLine(void)
             return;
         }
         if (![self->_gate authorizeExecutionForOperation:operation]) return;
-        [self executeBackup:backup app:app];
+        [self confirmTargetClosedThenRestore:backup app:app];
     }]];
     [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)executeBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
+/// When the system will not say whether the target runs, the user has to vouch
+/// that it is closed before the restore starts. A target seen running is refused
+/// by WQMRestoreService itself, whatever the user says.
+- (void)confirmTargetClosedThenRestore:(WQMBackupRecord *)backup app:(WQMAppModel *)app
+{
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForApps:@{app.bundleIdentifier ?: @"": app.displayName ?: @""}
+                                     proceed:^(NSSet<NSString *> *confirmedClosed) {
+        [weakSelf executeBackup:backup app:app targetConfirmedClosed:confirmedClosed.count > 0];
+    } cancel:^{
+        // The user backed out: the restore never ran, so nothing is reported.
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) self->_completion = nil;
+    }];
+}
+
+- (void)executeBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app targetConfirmedClosed:(BOOL)targetConfirmedClosed
 {
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RESTORE_PROGRESS_TITLE", @"正在恢复")
@@ -145,7 +162,7 @@ NSString *WQMLoadProfileConfirmationLine(void)
                                            cancelHandler:nil]) return;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     WQMRestoreService *service = [WQMRestoreService new];
-    [service restoreBackup:backup toApp:app progress:^(NSString *status) {
+    [service restoreBackup:backup toApp:app targetConfirmedClosed:targetConfirmedClosed progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(BOOL success, NSString *message, NSError *error) {
         [UIApplication sharedApplication].idleTimerDisabled = NO;

@@ -17,19 +17,15 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIColor *)dangerColor;
 + (UIColor *)accentColor;
 + (UIColor *)highlightColor;
-+ (UIColor *)warningColor;
 
 + (CGFloat)smallRadius;
 + (CGFloat)mediumRadius;
 + (CGFloat)largeRadius;
 
-+ (UIFont *)displayNumberFont;
 + (UIFont *)titleFont;
-+ (UIFont *)sectionTitleFont;
 
 + (BOOL)shouldReduceMotion;
 + (void)configureNavigationBar:(UINavigationBar *)navigationBar;
-+ (void)animateLabelChange:(UILabel *)label update:(void (^)(void))update;
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay;
 + (void)animatePress:(UIView *)view pressed:(BOOL)pressed;
 
@@ -42,6 +38,18 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIEdgeInsets)tabContentInset;
 
 @end
+
+#pragma mark - Shared styling
+
+/// A system font of `size` and `weight` that follows Dynamic Type as `style`
+/// does, up to `maximum` points.
+FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
+/// The soft grey of list rows, capsules and the idle search field.
+FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
+/// The hairline around cards and between rows.
+FOUNDATION_EXPORT UIColor *WQMHairlineColor(void);
+/// A label that follows Dynamic Type. `lines` is numberOfLines (0 for no limit).
+FOUNDATION_EXPORT UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines);
 
 #pragma mark - Motion
 

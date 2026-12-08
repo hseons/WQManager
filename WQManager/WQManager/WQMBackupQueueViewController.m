@@ -13,16 +13,6 @@
 
 #pragma mark - Helpers
 
-/// The soft grey of the Apps list rows.
-static UIColor *WQMBatchSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// The empty part of the progress ring and of the step bar.
 static UIColor *WQMBatchTrackColor(void)
 {
@@ -31,22 +21,6 @@ static UIColor *WQMBatchTrackColor(void)
             ? [UIColor colorWithWhite:1 alpha:0.14]
             : [UIColor colorWithRed:0.47 green:0.47 blue:0.5 alpha:0.16];
     }];
-}
-
-static UIFont *WQMBatchFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
-static UILabel *WQMBatchLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    return label;
 }
 
 /// Only an app with a known, reachable container can be backed up.
@@ -171,10 +145,10 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         self.isAccessibilityElement = YES;
 
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:48 iconSide:32];
-        _nameLabel = WQMBatchLabel(WQMBatchFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 20), UIColor.labelColor, 1);
+        _nameLabel = WQMMakeLabel(WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 20), UIColor.labelColor, 1);
         _nameLabel.textAlignment = NSTextAlignmentCenter;
         _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        _sizeLabel = WQMBatchLabel(WQMBatchFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18), UIColor.secondaryLabelColor, 1);
+        _sizeLabel = WQMMakeLabel(WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18), UIColor.secondaryLabelColor, 1);
         _sizeLabel.textAlignment = NSTextAlignmentCenter;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, _nameLabel, _sizeLabel]];
         stack.axis = UILayoutConstraintAxisVertical;
@@ -279,7 +253,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 {
     UITraitCollection *traits = self.traitCollection;
     CGColorRef accent = [WQMTheme.accentColor resolvedColorWithTraitCollection:traits].CGColor;
-    self.backgroundColor = _checked ? WQMTheme.heroCardColor : WQMBatchSoftColor();
+    self.backgroundColor = _checked ? WQMTheme.heroCardColor : WQMSoftFillColor();
     self.layer.borderWidth = _checked ? 2 : 0;
     self.layer.borderColor = accent;
     _checkRing.backgroundColor = _checked ? WQMTheme.accentColor : UIColor.clearColor;
@@ -370,9 +344,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:34 iconSide:26];
-        _disc.backgroundColor = WQMBatchSoftColor();
-        _nameLabel = WQMBatchLabel(WQMBatchFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
-        _detailLabel = WQMBatchLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
+        _disc.backgroundColor = WQMSoftFillColor();
+        _nameLabel = WQMMakeLabel(WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _detailLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
@@ -759,10 +733,10 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 - (UIView *)noticeWithLabel:(UILabel *__strong *)labelOut button:(NSString *)title action:(SEL)action identifier:(NSString *)identifier
 {
     UIView *notice = [UIView new];
-    notice.backgroundColor = WQMBatchSoftColor();
+    notice.backgroundColor = WQMSoftFillColor();
     notice.layer.cornerRadius = 20;
     notice.layer.cornerCurve = kCACornerCurveContinuous;
-    UILabel *label = WQMBatchLabel(WQMBatchFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 0);
+    UILabel *label = WQMMakeLabel(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 0);
     UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     config.baseBackgroundColor = WQMTheme.accentColor;
@@ -774,7 +748,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     config.contentInsets = NSDirectionalEdgeInsetsMake(7, 14, 7, 14);
     config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBatchFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24);
+        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
@@ -807,9 +781,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
                                   action:@selector(retryTapped) identifier:@"backup.queue.retry"];
     _retryLabel = retryLabel;
 
-    _summaryLabel = WQMBatchLabel(WQMBatchFont(13.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 0);
+    _summaryLabel = WQMMakeLabel(WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 0);
     _summaryLabel.accessibilityIdentifier = @"backup.queue.summary";
-    _restrictedLabel = WQMBatchLabel(WQMBatchFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.tertiaryLabelColor, 0);
+    _restrictedLabel = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.tertiaryLabelColor, 0);
     _restrictedLabel.text = WQML(@"BATCH_RESTRICTED_HINT", @"受限的 App 不能选");
     _restrictedLabel.textAlignment = NSTextAlignmentRight;
     [_summaryLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -844,7 +818,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         NSString *text = [NSString stringWithFormat:WQML(@"BATCH_SUMMARY_SELECTED", @"已选 %@ 个 · 约 %@"), countText, sizeText];
         NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
             NSFontAttributeName: _summaryLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
-        UIFont *bold = WQMBatchFont(13.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
+        UIFont *bold = WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
         NSRange first = [text rangeOfString:countText];
         if (first.location != NSNotFound) [attributed addAttributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: UIColor.labelColor} range:first];
         NSRange second = [text rangeOfString:sizeText options:NSBackwardsSearch];
@@ -881,9 +855,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     _runCard = [WQMHeroCardView new];
     _runCard.layer.cornerRadius = 24;
     _ring = [WQMBatchRingView new];
-    _runTitle = WQMBatchLabel(WQMBatchFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30), UIColor.labelColor, 2);
+    _runTitle = WQMMakeLabel(WQMScaledFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30), UIColor.labelColor, 2);
     _runTitle.accessibilityIdentifier = @"backup.queue.current";
-    _runDetail = WQMBatchLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 3);
+    _runDetail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 3);
     UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_runTitle, _runDetail]];
     texts.axis = UILayoutConstraintAxisVertical;
     texts.spacing = 3;
@@ -907,13 +881,13 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 
     UIButtonConfiguration *finish = [UIButtonConfiguration filledButtonConfiguration];
     finish.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    finish.baseBackgroundColor = WQMBatchSoftColor();
+    finish.baseBackgroundColor = WQMSoftFillColor();
     finish.baseForegroundColor = UIColor.labelColor;
     finish.title = WQML(@"BATCH_FINISH", @"完成");
     finish.contentInsets = NSDirectionalEdgeInsetsMake(12, 20, 12, 20);
     finish.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBatchFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
         return attributes;
     };
     _finishButton = [UIButton buttonWithConfiguration:finish primaryAction:nil];
@@ -921,10 +895,10 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     [_finishButton addTarget:self action:@selector(finishRun) forControlEvents:UIControlEventPrimaryActionTriggered];
     _finishButton.hidden = YES;
 
-    UILabel *queueTitle = WQMBatchLabel(WQMBatchFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 1);
+    UILabel *queueTitle = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 1);
     queueTitle.text = WQML(@"BATCH_QUEUE", @"队列");
     queueTitle.accessibilityTraits = UIAccessibilityTraitHeader;
-    _queueProgress = WQMBatchLabel(WQMBatchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 1);
+    _queueProgress = WQMMakeLabel(WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 1);
     [_queueProgress setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *queueRow = [[UIStackView alloc] initWithArrangedSubviews:@[queueTitle, _queueProgress]];
     queueRow.alignment = UIStackViewAlignmentFirstBaseline;
@@ -1057,7 +1031,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     start.contentInsets = NSDirectionalEdgeInsetsMake(0, 20, 0, 22);
     start.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBatchFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 26);
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 26);
         return attributes;
     };
     _startButton = [UIButton buttonWithConfiguration:start primaryAction:nil];

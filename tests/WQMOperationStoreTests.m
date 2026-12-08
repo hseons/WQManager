@@ -22,6 +22,14 @@ int main(void)
                                                       bundleIdentifier:@"com.tencent.xin"];
         WQMAssert(record != nil, @"begin should return a record");
         WQMAssert([WQMOperationStore allOperations].count == 1, @"running record should persist");
+        // The store keeps snapshots: a worker's record reaches it only through
+        // updateRecord, and what it hands out can change without touching it.
+        record.scope = @"draft";
+        WQMAssert([WQMOperationStore allOperations].firstObject.scope.length == 0,
+                  @"a record being filled in is not visible before updateRecord");
+        [WQMOperationStore allOperations].firstObject.appName = @"changed outside";
+        WQMAssert([[WQMOperationStore allOperations].firstObject.appName isEqualToString:@"微信"],
+                  @"records handed out are copies");
         record.status = WQMOperationStatusSuccess;
         record.finishedAt = NSDate.date;
         record.bytes = 1024;

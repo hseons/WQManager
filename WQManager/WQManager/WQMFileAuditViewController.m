@@ -23,22 +23,6 @@ static const NSUInteger WQMTreemapLimit = 12;
 
 #pragma mark - Look
 
-static UIFont *WQMAuditFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
-/// The soft grey of the list capsules.
-static UIColor *WQMAuditSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// A capsule that has just been located from the treemap.
 static UIColor *WQMAuditFlashColor(void)
 {
@@ -123,16 +107,6 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
     return text;
 }
 
-static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    return label;
-}
-
 #pragma mark - Cells
 
 /// "从大到小" with a small hint on the trailing side.
@@ -151,9 +125,9 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _title = WQMAuditLabel(WQMAuditFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+        _title = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
         _title.accessibilityTraits = UIAccessibilityTraitHeader;
-        _hint = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
+        _hint = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
         [_hint setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _hint]];
         stack.alignment = UIStackViewAlignmentFirstBaseline;
@@ -204,7 +178,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMAuditSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 26;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.clipsToBounds = YES;
@@ -215,7 +189,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _square.layer.cornerRadius = 14;
         _square.layer.cornerCurve = kCACornerCurveContinuous;
         _square.translatesAutoresizingMaskIntoConstraints = NO;
-        _badge = WQMAuditLabel([UIFont systemFontOfSize:11 weight:UIFontWeightBold], UIColor.whiteColor, 1);
+        _badge = WQMMakeLabel([UIFont systemFontOfSize:11 weight:UIFontWeightBold], UIColor.whiteColor, 1);
         _badge.adjustsFontForContentSizeCategory = NO;
         _badge.textAlignment = NSTextAlignmentCenter;
         _badge.adjustsFontSizeToFitWidth = YES;
@@ -223,14 +197,14 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _badge.translatesAutoresizingMaskIntoConstraints = NO;
         [_square addSubview:_badge];
 
-        _name = WQMAuditLabel(WQMAuditFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _name = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
         _name.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        _detail = WQMAuditLabel(WQMAuditFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
+        _detail = WQMMakeLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
         _detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_name, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
-        _size = WQMAuditLabel(WQMMotionTabularFont(WQMAuditFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
+        _size = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
         [_size setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_size setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
@@ -278,7 +252,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     _size.text = WQMFormatBytes(file.bytes);
     _meter.backgroundColor = [color colorWithAlphaComponent:0.55];
     _fraction = MIN(MAX(fraction, 0), 1);
-    _capsule.backgroundColor = WQMAuditSoftColor();
+    _capsule.backgroundColor = WQMSoftFillColor();
     [_capsule.layer removeAllAnimations];
     _meter.layer.mask = nil;
     self.accessibilityLabel = _name.text;
@@ -304,7 +278,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 {
     _capsule.backgroundColor = WQMAuditFlashColor();
     [UIView animateWithDuration:0.6 delay:1.0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        self->_capsule.backgroundColor = WQMAuditSoftColor();
+        self->_capsule.backgroundColor = WQMSoftFillColor();
     } completion:nil];
 }
 
@@ -345,7 +319,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _near = [UIView new];
         UIView *front = [UIView new];
         for (UIView *card in @[_far, _near, front]) {
-            card.backgroundColor = WQMAuditSoftColor();
+            card.backgroundColor = WQMSoftFillColor();
             card.layer.cornerRadius = 24;
             card.layer.cornerCurve = kCACornerCurveContinuous;
             card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -362,13 +336,13 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         icon.backgroundColor = UIColor.systemBackgroundColor;
         icon.layer.cornerRadius = 21;
         icon.translatesAutoresizingMaskIntoConstraints = NO;
-        _title = WQMAuditLabel(WQMAuditFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
-        _detail = WQMAuditLabel(WQMAuditFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
+        _title = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
+        _detail = WQMMakeLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
 
-        _save = WQMAuditLabel(WQMAuditFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
+        _save = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
         _save.translatesAutoresizingMaskIntoConstraints = NO;
         UIView *saveBox = [UIView new];
         saveBox.backgroundColor = UIColor.systemBackgroundColor;
@@ -465,7 +439,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _label = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+        _label = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         _label.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:_label];
         [NSLayoutConstraint activateConstraints:@[
@@ -504,7 +478,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         UIView *disc = [UIView new];
-        disc.backgroundColor = WQMAuditSoftColor();
+        disc.backgroundColor = WQMSoftFillColor();
         disc.layer.cornerRadius = 32;
         disc.translatesAutoresizingMaskIntoConstraints = NO;
         _icon = [UIImageView new];
@@ -516,9 +490,9 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _spinner.translatesAutoresizingMaskIntoConstraints = NO;
         [disc addSubview:_icon];
         [disc addSubview:_spinner];
-        _title = WQMAuditLabel(WQMAuditFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
+        _title = WQMMakeLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
         _title.textAlignment = NSTextAlignmentCenter;
-        _detail = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+        _detail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         _detail.textAlignment = NSTextAlignmentCenter;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, _title, _detail]];
         stack.axis = UILayoutConstraintAxisVertical;
@@ -657,8 +631,8 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 - (void)configureHeader
 {
     UIFont *small = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    _captionLabel = WQMAuditLabel(small, UIColor.secondaryLabelColor, 0);
-    _cacheLabel = WQMAuditLabel(small, UIColor.secondaryLabelColor, 1);
+    _captionLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 0);
+    _cacheLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
     _cacheLabel.text = WQML(@"AUDIT_HERO_NO_CACHE", @"不含缓存");
     [_cacheLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_cacheLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -673,7 +647,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     [_treemap.heightAnchor constraintEqualToConstant:156].active = YES;
     __weak typeof(self) weakSelf = self;
     _treemap.selectionHandler = ^(NSUInteger index) { [weakSelf focusFileAtIndex:index]; };
-    _legendLabel = WQMAuditLabel(WQMAuditFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
+    _legendLabel = WQMMakeLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
 
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[caption, _totalLabel, _treemap, _legendLabel]];
     content.axis = UILayoutConstraintAxisVertical;
@@ -723,8 +697,8 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 
 - (void)renderTotal:(double)bytes
 {
-    UIFont *number = WQMMotionTabularFont(WQMAuditFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *unit = WQMAuditFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
+    UIFont *number = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *unit = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
     if (_loading || (!_largeFiles.count && bytes < 1)) {
         _totalLabel.attributedText = [[NSAttributedString alloc] initWithString:@"—" attributes:@{
             NSFontAttributeName: number, NSForegroundColorAttributeName: UIColor.labelColor}];
@@ -876,7 +850,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<WQMAuditFile *> *allFiles = [NSMutableArray new];
-        NSUInteger scanned = 0, skipped = 0;
         for (NSUInteger index = 0; index < apps.count; index++) {
             if (cancellation.cancelled) break;
             WQMAppModel *app = apps[index];
@@ -885,7 +858,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
                     WQML(@"AUDIT_PROGRESS", @"正在扫描 %lu/%lu · %@"),
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
-            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) { skipped++; continue; }
+            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) continue;
             int access = WQMOpenAppContainer(app);
             WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
             if (access >= 0) close(access);
@@ -893,9 +866,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
                 [allFiles addObjectsFromArray:[WQMFileAudit filesFromCatalog:catalog appName:app.displayName
                                                             bundleIdentifier:app.bundleIdentifier
                                                                containerPath:app.containerPath includeCaches:NO]];
-                scanned++;
-            } else {
-                skipped++;
             }
             wq_drop_grant(app.containerPath);
         }
@@ -914,7 +884,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
             self->_cancelled = cancellation.cancelled;
             self->_largeFiles = large;
             self->_duplicateGroups = duplicates;
-            self->_captionLabel.accessibilityValue = [NSString stringWithFormat:@"scanned:%lu skipped:%lu", (unsigned long)scanned, (unsigned long)skipped];
             // The first full result plays the entrance; a rescan just settles in.
             BOOL entrance = !self->_entered && !self->_cancelled && self.view.window != nil;
             if (entrance) self->_entered = YES;

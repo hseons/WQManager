@@ -177,7 +177,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
-        self.backgroundColor = WQMBackupSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         UIView *pressed = [UIView new];
         pressed.backgroundColor = UIColor.tertiarySystemFillColor;
         self.selectedBackgroundView = pressed;
@@ -196,12 +196,12 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
         [disc addSubview:_icon];
 
         _titleLabel = [UILabel new];
-        _titleLabel.font = WQMBackupFont(16, UIFontWeightMedium, UIFontTextStyleBody, 30);
+        _titleLabel.font = WQMScaledFont(16, UIFontWeightMedium, UIFontTextStyleBody, 30);
         _titleLabel.adjustsFontForContentSizeCategory = YES;
         _titleLabel.textColor = UIColor.labelColor;
         _titleLabel.numberOfLines = 0;
         _detailLabel = [UILabel new];
-        _detailLabel.font = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _detailLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
         _detailLabel.adjustsFontForContentSizeCategory = YES;
         _detailLabel.textColor = UIColor.secondaryLabelColor;
         _detailLabel.numberOfLines = 0;
@@ -322,14 +322,14 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
         _iconView.clipsToBounds = YES;
         _iconView.isAccessibilityElement = NO;
         UILabel *nameLabel = [UILabel new];
-        nameLabel.font = WQMBackupFont(19, UIFontWeightBold, UIFontTextStyleTitle3, 32);
+        nameLabel.font = WQMScaledFont(19, UIFontWeightBold, UIFontTextStyleTitle3, 32);
         nameLabel.adjustsFontForContentSizeCategory = YES;
         nameLabel.textColor = UIColor.labelColor;
         nameLabel.numberOfLines = 0;
         nameLabel.text = name;
         nameLabel.accessibilityTraits = UIAccessibilityTraitHeader;
         _versionLabel = [UILabel new];
-        _versionLabel.font = WQMBackupFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+        _versionLabel.font = WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
         _versionLabel.adjustsFontForContentSizeCategory = YES;
         _versionLabel.textColor = UIColor.secondaryLabelColor;
         _versionLabel.numberOfLines = 0;
@@ -345,7 +345,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
         _dot.layer.cornerRadius = 3.5;
         _dot.backgroundColor = UIColor.systemOrangeColor;
         _signingLabel = [UILabel new];
-        _signingLabel.font = WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _signingLabel.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
         _signingLabel.adjustsFontForContentSizeCategory = YES;
         _signingLabel.textColor = UIColor.secondaryLabelColor;
         _signingLabel.numberOfLines = 0;
@@ -366,7 +366,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
         pill.baseForegroundColor = UIColor.labelColor;
         pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
             NSMutableDictionary *attributes = [incoming mutableCopy];
-            attributes[NSFontAttributeName] = WQMBackupFont(15, UIFontWeightMedium, UIFontTextStyleSubheadline, 28);
+            attributes[NSFontAttributeName] = WQMScaledFont(15, UIFontWeightMedium, UIFontTextStyleSubheadline, 28);
             return attributes;
         };
         _updateButton = [UIButton buttonWithConfiguration:pill primaryAction:nil];
@@ -518,7 +518,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     item.titleView = [UIView new];
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMBackupFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
@@ -704,7 +704,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
     UIListContentConfiguration *content = [UIListContentConfiguration headerConfiguration];
     content.text = [self tableView:tableView titleForHeaderInSection:section];
-    content.textProperties.font = WQMBackupFont(13.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26);
+    content.textProperties.font = WQMScaledFont(13.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26);
     content.textProperties.color = UIColor.secondaryLabelColor;
     content.textProperties.transform = UIListContentTextTransformNone;
     // In line with the day headings of the other lists: a little inside the group's edge.

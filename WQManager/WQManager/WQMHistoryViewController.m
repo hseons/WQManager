@@ -184,17 +184,6 @@ static UIView *WQMHistoryDisc(CGFloat diameter, CGFloat pointSize, UIColor *fill
     return disc;
 }
 
-static UILabel *WQMHistoryLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    label.lineBreakMode = NSLineBreakByTruncatingTail;
-    return label;
-}
-
 #pragma mark - Rows
 
 typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
@@ -254,8 +243,8 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         UIImageView *symbol = nil;
         UIView *disc = WQMHistoryDisc(48, 17, UIColor.systemBackgroundColor, &symbol);
         _symbol = symbol;
-        _titleLabel = WQMHistoryLabel(WQMBackupFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor, 2);
-        _detailLabel = WQMHistoryLabel(WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 2);
+        _titleLabel = WQMMakeLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor, 2);
+        _detailLabel = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
@@ -273,7 +262,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         _countPill.backgroundColor = UIColor.systemBackgroundColor;
         _countPill.layer.cornerRadius = 16;
         _countPill.layer.cornerCurve = kCACornerCurveContinuous;
-        _countLabel = WQMHistoryLabel(WQMMotionTabularFont(WQMBackupFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
+        _countLabel = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
                                       UIColor.labelColor, 1);
         _countLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [_countPill addSubview:_countLabel];
@@ -412,10 +401,10 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [self.body addSubview:_row];
 
         UIImageView *symbol = nil;
-        UIView *disc = WQMHistoryDisc(34, 13, WQMBackupSoftColor(), &symbol);
+        UIView *disc = WQMHistoryDisc(34, 13, WQMSoftFillColor(), &symbol);
         _symbol = symbol;
-        _titleLabel = WQMHistoryLabel(WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28), UIColor.labelColor, 2);
-        _detailLabel = WQMHistoryLabel(WQMBackupFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 2);
+        _titleLabel = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28), UIColor.labelColor, 2);
+        _detailLabel = WQMMakeLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 1;
@@ -510,10 +499,10 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         _card = [WQMHeroCardView new];
         _card.layer.cornerRadius = 28;
 
-        UIFont *small = WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
-        _captionLabel = WQMHistoryLabel(small, UIColor.secondaryLabelColor, 1);
+        UIFont *small = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _captionLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
         _captionLabel.text = WQML(@"OPERATION_HISTORY", @"操作记录");
-        _latestLabel = WQMHistoryLabel(small, UIColor.secondaryLabelColor, 1);
+        _latestLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
         _latestLabel.textAlignment = NSTextAlignmentRight;
         [_captionLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_captionLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -524,14 +513,14 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         _countLabel.accessibilityIdentifier = @"history.total";
         [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        _noteLabel = WQMHistoryLabel(WQMBackupFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28),
+        _noteLabel = WQMMakeLabel(WQMScaledFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28),
                                      UIColor.secondaryLabelColor, 1);
         UIStackView *value = [[UIStackView alloc] initWithArrangedSubviews:@[_countLabel, _noteLabel]];
         value.spacing = 10;
         value.alignment = UIStackViewAlignmentLastBaseline;
 
         _bar = [WQMSegmentBarView new];
-        _legendLabel = WQMHistoryLabel(WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22),
+        _legendLabel = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22),
                                        UIColor.secondaryLabelColor, 0);
 
         UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[caption, value, _bar, _legendLabel]];
@@ -543,7 +532,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [_card addSubview:content];
 
         _searchField = [UISearchTextField new];
-        _searchField.backgroundColor = WQMBackupSoftColor();
+        _searchField.backgroundColor = WQMSoftFillColor();
         _searchField.layer.cornerRadius = 22;
         _searchField.layer.cornerCurve = kCACornerCurveContinuous;
         _searchField.clipsToBounds = YES;
@@ -582,7 +571,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
 
 - (void)renderCount:(double)value
 {
-    UIFont *number = WQMMotionTabularFont(WQMBackupFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *number = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
         initWithString:[NSString stringWithFormat:@"%ld", lround(value)]
             attributes:@{NSFontAttributeName: number, NSForegroundColorAttributeName: UIColor.labelColor,
@@ -766,7 +755,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     item.titleView = [UIView new];
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMBackupFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];

@@ -49,7 +49,7 @@ settings['targets'].each do |definition|
     Dir.glob(File.join(destination, name, 'Resources/*')).sort.each do |path|
       target.resources_build_phase.add_file_reference(group.new_file('Resources/' + File.basename(path)))
     end
-    %w[Main.storyboard LaunchScreen.storyboard Localizable.strings InfoPlist.strings].each do |resource|
+    %w[LaunchScreen.storyboard Localizable.strings InfoPlist.strings].each do |resource|
       variant = group.new_variant_group(resource)
       Dir.glob(File.join(destination, name, '*.lproj', resource)).sort.each do |path|
         language = File.basename(File.dirname(path), '.lproj')
