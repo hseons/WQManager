@@ -33,26 +33,18 @@
 "APP_SORT_NAME_DESC" = "Z → A";
 "APP_SORT_SIZE_DESC" = "大 → 小";
 "APP_SORT_SIZE_ASC" = "小 → 大";
-"APP_STORAGE_TITLE" = "%@ 存储";
 "APP_STORAGE_USED" = "已用 %@，共 %@";
 "APP_STORAGE_UNKNOWN" = "存储容量未知";
 "APP_STORAGE_PERCENT_A11Y" = "已使用 %ld%%";
-"APP_STORAGE_SPLIT_A11Y" = "App 数据 %@，系统与其他 %@";
 "APP_ROW_GROWTH_A11Y" = "%@，%@，较上次扫描 %@";
 "APP_TOOLS_MENU" = "工具";
 "APP_TOOL_LARGE_FILES" = "大文件";
 "APP_TOOL_SEARCH_FILES" = "搜文件";
 "APP_TOOL_SHARED_DATA" = "共享数据";
-"APP_STORAGE_CAPTION" = "已用空间 · 共 %@";
 "APP_RESCAN" = "重新扫描";
 "APP_SCANNING_SHORT" = "扫描中";
 "APP_DATA_TILE" = "App 数据";
-"APP_DATA_DELTA_UP" = "较上次 +%@ ▲";
-"APP_DATA_DELTA_DOWN" = "较上次 −%@ ▼";
-"APP_DATA_DELTA_NONE" = "较上次没有变化";
-"BACKUP_TILE_COUNT" = "共 %lu 份";
 "BACKUP_TILE_EMPTY" = "还没有备份";
-"BACKUP_TILE_EMPTY_SUB" = "点 App 或用批量备份开始";
 "APP_LEGEND_GROWTH" = "比上次变大";
 "APP_LEGEND_LIMITED" = "访问受限";
 "APP_ROW_LIMITED_A11Y" = "%@，访问受限";
@@ -63,8 +55,6 @@
 "QUICK_BACKUP_SUB" = "Documents 和 Library";
 "FULL_BACKUP" = "完整备份";
 "FULL_BACKUP_SUB" = "额外包含 tmp";
-"RESTORE_BACKUP" = "从备份恢复";
-"RESTORE_SUB" = "替换同一 App 的数据";
 "COPY_BUNDLE" = "复制 Bundle ID";
 "EXPORT_BACKUP" = "导出备份包";
 "DELETE_BACKUP" = "删除备份";
@@ -78,7 +68,6 @@
 "CLEAN_CHIP_CACHE" = "缓存";
 "CLEAN_CHIP_TMP" = "临时";
 "SELECT_ALL" = "全选";
-"HISTORY_GROUP_TITLE" = "%@ · %lu 次";
 "HISTORY_GROUP_SUMMARY" = "共 %@ · 最近 %@";
 "HISTORY_GROUP_SUMMARY_PLAIN" = "最近 %@";
 "HISTORY_GROUP_COUNT" = "%lu 次";
@@ -110,7 +99,6 @@
 "LANGUAGE_ZH" = "简体中文";
 "LANGUAGE_EN" = "English";
 "VERSION" = "版本";
-"SIGNING_STATUS" = "签名状态";
 "APP_INDEX" = "App 索引";
 "CLEAR_INDEX" = "清除 App 索引缓存";
 "CLEAR_INDEX_SUB" = "下次打开应用时重新扫描";
@@ -130,7 +118,6 @@
 "THIRD_PARTY" = "第三方项目致谢";
 "DEVELOPMENT_FOOTER" = "WQManager %@ 为开发预览版本。";
 "SETTINGS_CHECK_UPDATE" = "检测更新";
-"SETTINGS_CHECK_UPDATE_SUB" = "当前 %@";
 "SETTINGS_CHECKING_UPDATE" = "正在检查…";
 "UPDATE_AVAILABLE_TITLE" = "发现新版本 %@";
 "UPDATE_AVAILABLE_MESSAGE" = "当前 %@，是否前往 GitHub 查看？";
@@ -149,14 +136,6 @@
 "CLOSE" = "关闭";
 "DONE" = "完成";
 "COPY_PATH" = "复制路径";
-"READ_BEFORE_USE" = "使用前请阅读";
-"WQMANAGER_SUBTITLE" = "WQManager · 开源 App 数据管理器";
-"ACCEPT_DISCLAIMER" = "我已阅读并同意免责协议";
-"OPEN_SOURCE_FOOTER" = "本项目以 GPL-3.0-or-later 开源";
-"CONFIRM_DISCLAIMER" = "确认免责协议";
-"CONFIRM_DISCLAIMER_MESSAGE" = "继续即表示你理解 App 数据操作可能导致数据丢失或 App 异常，并同意自行承担相关风险。";
-"BACK_TO_READING" = "返回阅读";
-"AGREE_AND_CONTINUE" = "同意并继续";
 
 "ACCESS_UNAVAILABLE_DETAIL" = "访问不可用 · %@";
 "APPS_EMPTY_HINT" = "下拉刷新或检查 App Group";
@@ -259,7 +238,6 @@
 "CLEAR_HISTORY_TITLE" = "清空操作记录";
 "CLEAR_INDEX_MESSAGE" = "只删除索引缓存，不会删除备份或 App 数据。";
 "CLEAR_INDEX_TITLE" = "清除 App 索引？";
-"COMING_SOON" = "等待接入";
 "CONTAINER_ID_UNAVAILABLE_DETAIL" = "%@ · 容器身份不可用";
 "CONTINUE" = "继续";
 "CUSTOM_BACKUP" = "自定义备份";
@@ -307,7 +285,6 @@
 "OPERATION_RESTORE" = "恢复";
 "OPERATION_ROLLBACK" = "回滚";
 "OPERATION_SAFETY_BACKUP" = "安全备份";
-"PLEASE_WAIT" = "请稍候…";
 "PREPARING" = "准备中…";
 "PREPARING_SCAN" = "准备扫描";
 "QUICK_BACKUP_DETAIL" = "备份 Documents 与 Library，不包含 tmp。";
@@ -333,7 +310,6 @@
 "RECOVERY_PROGRESS_TITLE" = "正在修复";
 "RECOVERY_SUCCESS" = "已从自动安全备份回滚上次中断的恢复。";
 "REENTER" = "重新输入";
-"RESTORE_CHOOSER_TITLE" = "选择恢复备份";
 "RESTORE_COMPLETE_TITLE" = "恢复完成";
 "RESTORE_ERROR_ACTIVE_JOURNAL" = "存在尚未处理的恢复日志，请先修复上次中断的操作。";
 "RESTORE_ERROR_APP_CHANGED_AFTER_SAFETY" = "目标 App 在安全备份后发生变化，未修改数据。%@";
@@ -362,13 +338,11 @@
 "RESTORE_ERROR_TARGET_VALIDATION" = "目标 App 校验失败。";
 "RESTORE_ERROR_UNKNOWN_SCOPE" = "备份范围无法识别。";
 "RESTORE_ERROR_VERIFY_TARGET" = "目标 %@ 恢复后校验失败";
-"RESTORE_FINAL_MESSAGE" = "这是第二次确认。目标 App 当前数据将被清空并由备份替换。\n\n请输入 App 名称“%@”以确认执行。";
 "RESTORE_FINAL_TITLE" = "最终确认：替换 App 数据";
 "RESTORE_INCOMPLETE_TITLE" = "恢复未完成";
 "RESTORE_LOADING_TITLE" = "正在读取备份";
 "RESTORE_NAME_MISMATCH_MESSAGE" = "没有执行任何操作，请重新确认。";
 "RESTORE_NAME_MISMATCH_TITLE" = "名称不匹配";
-"RESTORE_NO_BACKUPS_MESSAGE" = "%@ 还没有备份记录。";
 "RESTORE_NO_BACKUPS_TITLE" = "没有可用备份";
 "RESTORE_PROGRESS_REPLACE" = "正在替换 App 数据…";
 "RESTORE_PROGRESS_ROLLBACK" = "替换失败，正在回滚…";
@@ -379,7 +353,6 @@
 "RESTORE_ROLLBACK_FAILED" = "恢复失败，自动回滚也未完成。\n\n失败：%@\n回滚：%@\n\n恢复日志：%@\n安全备份：%@";
 "RESTORE_ROLLED_BACK" = "恢复失败，已从自动安全备份回滚。\n\n失败原因：%@";
 "RESTORE_SAFETY_REASON" = "恢复前自动安全备份";
-"RESTORE_SCOPE_MESSAGE" = "目标：%@\nBundle ID：%@\n\n将用以下备份替换目标 App 的 %@：\n%@\n\n执行前会先自动备份目标当前数据。恢复期间目标 App 必须保持关闭。";
 "RESTORE_SCOPE_TITLE" = "恢复范围确认";
 "RESTORE_STILL_HAS_CONTENT" = "仍有内容";
 "RESTORE_SUCCESS" = "恢复完成。\n\n恢复前数据已保存在：\n%@\n\n请打开目标 App 验证登录状态和功能。";
@@ -628,19 +601,13 @@
 "BACKUP_SELECTION_UNAVAILABLE" = "所选目录含链接、已变化或不可访问，请刷新后重试。";
 "BACKUP_UNPROTECT" = "取消重要备份保护";
 "BACKUP_USE_SELECTION" = "使用所选";
-"BATCH_ACTIONS" = "操作";
 "BATCH_BACKUP" = "批量备份";
 "BATCH_CANCELLED" = "已停止";
 "BATCH_CONFIRM_MESSAGE" = "请先关闭所选 App，并保持 WQManager 在前台。将逐个备份；进入后台后暂停启动后续任务。重开后可继续未完成项，中断的 App 会重新备份。";
 "BATCH_DESELECT" = "取消全选";
 "BATCH_FAILED" = "失败";
 "BATCH_PENDING" = "等待";
-"BATCH_RESULTS" = "本轮任务";
-"BATCH_RETRY" = "重试失败项";
 "BATCH_RUNNING" = "进行中";
-"BATCH_SELECTED_COUNT" = "已选择 %lu 个 App";
-"BATCH_SELECTION_FOOTER" = "串行执行，沿用设置中的负载模式。每个任务开始时重新核对容器身份；自定义范围请进入单个 App 设置。";
-"BATCH_SELECT_ALL" = "选择所有可用 App";
 "BATCH_STOP_REMAINING" = "停止剩余";
 "BATCH_SUCCEEDED" = "已完成";
 "CUSTOM_BACKUP_SUBTITLE" = "选择需要保留的目录";
@@ -669,7 +636,6 @@
 "RESTORE_SELECTION_LINK" = "恢复目录的父路径含链接或不可访问。";
 "SAVE" = "保存";
 "SPACE_CHANGES" = "空间变化";
-"SPACE_GROWTH_RANKING" = "较上次扫描 · 按增长排序";
 "SPACE_HISTORY_EMPTY" = "还没有扫描记录";
 "SPACE_HISTORY_FOOTER" = "仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。";
 "SPACE_NEEDS_SAMPLES" = "等待两次可比较的扫描";
@@ -692,15 +658,12 @@
 "BACKUP_RECOVERY_UNAVAILABLE" = "文件已变化、无法读取或可用空间不足。";
 "SPACE_SAMPLES" = "扫描记录";
 "SPACE_TREND_ACCESSIBILITY" = "占用趋势图，具体时间和大小见下方记录。";
-"SPACE_TOTAL_TREND" = "已测 App 占用趋势";
 "SPACE_TOTAL_TREND_ACCESSIBILITY" = "已测 App 合计占用趋势图。";
 "SPACE_TOTAL_TREND_COVERAGE" = "最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。";
 "SPACE_TREND_LATEST" = "最新 %@";
 "SPACE_WINDOW_PREVIOUS" = "较上次";
 "SPACE_WINDOW_7D" = "近 7 天";
 "SPACE_WINDOW_30D" = "近 30 天";
-"SPACE_RANKING_7D" = "近 7 天 · 按增长排序";
-"SPACE_RANKING_30D" = "近 30 天 · 按增长排序";
 "SPACE_TOTAL_SUMMARY" = "已知占用 %@ · 可比 App 合计变化 %@";
 "SPACE_DETAIL_SUMMARY" = "当前 %@ · 较上次 %@ · 近 7 天 %@";
 
@@ -819,7 +782,6 @@
 "APP_REFRESH_ONE" = "刷新这个 App";
 "APP_REFRESH_ONE_SUB" = "重新核对身份与统计大小";
 "BATCH_REFRESH_REQUIRED" = "请先刷新应用索引，再重试此项。";
-"BATCH_RESUME" = "继续未完成任务";
 "BATCH_SAVE_FAILED" = "任务记录保存失败";
 "INSPECT_CANCELLED" = "已取消，未保留工作副本。";
 "INSPECT_DB_NOTE" = "工作副本 · 点击表查看结构和数据。每页 100 行；每个值最多显示 4 KB，BLOB 显示大小。";
@@ -875,26 +837,16 @@
 "EXPORT_ACTION_SHARE" = "分享…";
 "EXPORT_ACTION_SAVE" = "存储到「文件」…";
 "EXPORT_NO_SPACE_MESSAGE" = "本次导出需要 %@，当前可用 %@。请取消部分文件或清理空间后重试。";
-"AUDIT_TOOL_TITLE" = "大文件与重复文件";
 "AUDIT_LARGE_FILES" = "大文件";
-"AUDIT_DUPLICATES" = "重复文件";
 "AUDIT_SCANNING" = "正在扫描可访问的 App…";
 "AUDIT_PROGRESS" = "正在扫描 %lu/%lu · %@";
 "AUDIT_CANCELLED" = "扫描已取消。";
-"AUDIT_LARGE_SUMMARY" = "%lu 个大文件 · 最低 50 MB · 默认不包含缓存与 tmp";
-"AUDIT_DUPLICATE_SUMMARY" = "%lu 组同大小候选 · %lu 个文件 · 内容校验前不会开放清理";
-"AUDIT_DUPLICATE_GROUP" = "%lu 个同大小文件 · 最多可释放 %@";
 "AUDIT_DUPLICATE_FOOTER" = "只按文件大小列出候选。进入分组后会读取 SHA-256，内容一致才允许移入回收站。";
-"AUDIT_LARGE_FOOTER" = "列出前 200 个大文件。缓存与 tmp 不在结果中；文件可能属于 App 的离线资源。";
 "AUDIT_NO_DUPLICATES" = "没有同大小候选";
 "AUDIT_NO_DUPLICATES_SUB" = "至少需要两个大于 1 MB、大小完全相同的文件。";
 "AUDIT_NO_LARGE_FILES" = "没有 50 MB 以上的文件";
 "AUDIT_NO_LARGE_SUB" = "下拉重新扫描，或检查 App 是否仍可访问。";
-"AUDIT_DUPLICATE_ROW_TITLE" = "%lu 个文件 · 每个 %@";
-"AUDIT_DUPLICATE_ROW_SUB" = "%@ · %@…";
-"GLOBAL_SEARCH_TITLE" = "全局文件搜索";
 "GLOBAL_SEARCH_PLACEHOLDER" = "搜索文件名、路径或 App";
-"GLOBAL_SEARCH_FILTER_TYPE" = "类型";
 "GLOBAL_SEARCH_FILTER_SIZE" = "大小";
 "GLOBAL_SEARCH_FILTER_SORT" = "排序";
 "GLOBAL_SEARCH_SIZE_ANY" = "不限";
@@ -902,13 +854,10 @@
 "GLOBAL_SEARCH_SORT_NEWEST" = "最新";
 "GLOBAL_SEARCH_SCANNING" = "正在扫描可访问的 App…";
 "GLOBAL_SEARCH_PROGRESS" = "正在扫描 %lu/%lu · %@";
-"GLOBAL_SEARCH_FOUND" = "已找到 %lu 个文件 · 正在扫描…";
-"GLOBAL_SEARCH_HINT" = "输入关键字，或选择类型/大小开始搜索。";
 "GLOBAL_SEARCH_HINT_SUB" = "可按文件名、路径或 App 名称搜索。";
 "GLOBAL_SEARCH_SCANNING_SUB" = "匹配的文件会随着扫描实时出现。";
 "GLOBAL_SEARCH_EMPTY" = "没有匹配的文件。";
 "GLOBAL_SEARCH_EMPTY_SUB" = "试试更短的关键字，或放宽类型与大小筛选。";
-"GLOBAL_SEARCH_SUMMARY" = "%lu 个文件 · 共 %@";
 "GLOBAL_SEARCH_LIMIT" = "显示前 %lu 个 · 共 %lu 个匹配";
 "GLOBAL_SEARCH_CANCELLED" = "扫描已取消。";
 "GLOBAL_SEARCH_BUSY" = "另一个操作正在进行，请稍后再试。";
@@ -939,14 +888,11 @@
 "DUPLICATE_TRASHING" = "正在移入回收站…";
 "DUPLICATE_TRASH_RESULT" = "已将 %lu 项移入回收站；%lu 项未处理。";
 "DUPLICATE_TRASH_NONE" = "没有文件被移动。请先完全关闭相关 App 后重试；如果仍然失败，请刷新列表后重试。";
-"DUPLICATE_TRASH_UNAVAILABLE" = "无法创建回收站目录，请检查存储空间后重试。";
 "DUPLICATE_HISTORY_MOVED" = "移入回收站 %lu 项";
 "DUPLICATE_HISTORY_FAILED" = "%lu 项未移动";
 
 /* Container cleanup */
 "BROWSER_FOOTER_CLEANUP" = "这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。";
-"BROWSER_ACTIONS" = "操作";
-"BROWSER_ACTIONS_COUNT" = "已选 %lu 项";
 "BROWSER_TRASH_COUNT" = "移到回收站 %lu 项";
 "BROWSER_SELECTED" = "已选中";
 "BROWSER_MOVE_TO_TRASH" = "移到回收站";
@@ -971,7 +917,6 @@
 "CONTAINERS_TRUNCATED" = "容器太多，只列出前 %lu 个";
 
 /* Container overview (App Groups and extensions) */
-"CONTAINERS_TITLE" = "共享容器";
 "CONTAINERS_LOADING" = "正在读取容器…";
 "CONTAINERS_STAGE_APPS" = "正在读取 App 与扩展列表…";
 "CONTAINERS_STAGE_QUERY" = "正在查询共享容器…";
@@ -1160,7 +1105,6 @@
 "CLEAN_HOLD_ACTION" = "按住 1 秒开始清理";
 
 /* Home tools page */
-"APP_TOOLS_ALL" = "全部";
 "APP_TOOLS_ALL_A11Y" = "全部工具";
 "APP_DEVICE_USED_SHORT" = "%@ 已用 %@";
 "APP_DATA_CAPTION" = "%lu 个 App · 占已用 %ld%%";

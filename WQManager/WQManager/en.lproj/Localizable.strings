@@ -33,26 +33,18 @@
 "APP_SORT_NAME_DESC" = "Z → A";
 "APP_SORT_SIZE_DESC" = "Large → Small";
 "APP_SORT_SIZE_ASC" = "Small → Large";
-"APP_STORAGE_TITLE" = "%@ Storage";
 "APP_STORAGE_USED" = "%@ of %@ used";
 "APP_STORAGE_UNKNOWN" = "Storage capacity unknown";
 "APP_STORAGE_PERCENT_A11Y" = "Used %ld%%";
-"APP_STORAGE_SPLIT_A11Y" = "App data %@, system and other %@";
 "APP_ROW_GROWTH_A11Y" = "%@, %@, %@ since last scan";
 "APP_TOOLS_MENU" = "Tools";
 "APP_TOOL_LARGE_FILES" = "Large Files";
 "APP_TOOL_SEARCH_FILES" = "Search Files";
 "APP_TOOL_SHARED_DATA" = "Shared Data";
-"APP_STORAGE_CAPTION" = "Used · %@ total";
 "APP_RESCAN" = "Rescan";
 "APP_SCANNING_SHORT" = "Scanning";
 "APP_DATA_TILE" = "App Data";
-"APP_DATA_DELTA_UP" = "+%@ since last ▲";
-"APP_DATA_DELTA_DOWN" = "−%@ since last ▼";
-"APP_DATA_DELTA_NONE" = "No change since last";
-"BACKUP_TILE_COUNT" = "%lu in total";
 "BACKUP_TILE_EMPTY" = "No backups yet";
-"BACKUP_TILE_EMPTY_SUB" = "Tap an app or use Batch backup";
 "APP_LEGEND_GROWTH" = "Grew since last scan";
 "APP_LEGEND_LIMITED" = "Limited access";
 "APP_ROW_LIMITED_A11Y" = "%@, limited access";
@@ -63,8 +55,6 @@
 "QUICK_BACKUP_SUB" = "Documents and Library";
 "FULL_BACKUP" = "Full Backup";
 "FULL_BACKUP_SUB" = "Also includes tmp";
-"RESTORE_BACKUP" = "Restore Backup";
-"RESTORE_SUB" = "Replace data for the same app";
 "COPY_BUNDLE" = "Copy Bundle ID";
 "EXPORT_BACKUP" = "Export Backup";
 "DELETE_BACKUP" = "Delete Backup";
@@ -78,7 +68,6 @@
 "CLEAN_CHIP_CACHE" = "Cache";
 "CLEAN_CHIP_TMP" = "Temp";
 "SELECT_ALL" = "Select All";
-"HISTORY_GROUP_TITLE" = "%@ · %lu×";
 "HISTORY_GROUP_SUMMARY" = "%@ total · latest %@";
 "HISTORY_GROUP_SUMMARY_PLAIN" = "Latest %@";
 "HISTORY_GROUP_COUNT" = "%lu×";
@@ -110,7 +99,6 @@
 "LANGUAGE_ZH" = "简体中文";
 "LANGUAGE_EN" = "English";
 "VERSION" = "Version";
-"SIGNING_STATUS" = "Signing Status";
 "APP_INDEX" = "App Index";
 "CLEAR_INDEX" = "Clear App Index Cache";
 "CLEAR_INDEX_SUB" = "Rescan when the app is opened next time";
@@ -130,7 +118,6 @@
 "THIRD_PARTY" = "Third-Party Notices";
 "DEVELOPMENT_FOOTER" = "WQManager %@ is a development preview.";
 "SETTINGS_CHECK_UPDATE" = "Check for Updates";
-"SETTINGS_CHECK_UPDATE_SUB" = "Current %@";
 "SETTINGS_CHECKING_UPDATE" = "Checking…";
 "UPDATE_AVAILABLE_TITLE" = "Update available: %@";
 "UPDATE_AVAILABLE_MESSAGE" = "You have %@. Open GitHub to view the new version?";
@@ -149,14 +136,6 @@
 "CLOSE" = "Close";
 "DONE" = "Done";
 "COPY_PATH" = "Copy Path";
-"READ_BEFORE_USE" = "Read Before Use";
-"WQMANAGER_SUBTITLE" = "WQManager · Open-source App Data Manager";
-"ACCEPT_DISCLAIMER" = "I Have Read and Agree";
-"OPEN_SOURCE_FOOTER" = "This project is licensed under GPL-3.0-or-later";
-"CONFIRM_DISCLAIMER" = "Confirm Disclaimer";
-"CONFIRM_DISCLAIMER_MESSAGE" = "By continuing, you understand that app data operations may cause data loss or app failures and accept those risks.";
-"BACK_TO_READING" = "Back to Reading";
-"AGREE_AND_CONTINUE" = "Agree and Continue";
 
 "ACCESS_UNAVAILABLE_DETAIL" = "Access unavailable · %@";
 "APPS_EMPTY_HINT" = "Pull to refresh or check the App Group";
@@ -259,7 +238,6 @@
 "CLEAR_HISTORY_TITLE" = "Clear Operation History";
 "CLEAR_INDEX_MESSAGE" = "Only the index cache will be deleted. Backups and app data are not affected.";
 "CLEAR_INDEX_TITLE" = "Clear App Index?";
-"COMING_SOON" = "Coming Soon";
 "CONTAINER_ID_UNAVAILABLE_DETAIL" = "%@ · Container identity unavailable";
 "CONTINUE" = "Continue";
 "CUSTOM_BACKUP" = "Custom Backup";
@@ -307,7 +285,6 @@
 "OPERATION_RESTORE" = "Restore";
 "OPERATION_ROLLBACK" = "Rollback";
 "OPERATION_SAFETY_BACKUP" = "Safety Backup";
-"PLEASE_WAIT" = "Please wait…";
 "PREPARING" = "Preparing…";
 "PREPARING_SCAN" = "Preparing Scan";
 "QUICK_BACKUP_DETAIL" = "Backs up Documents and Library; excludes tmp.";
@@ -333,7 +310,6 @@
 "RECOVERY_PROGRESS_TITLE" = "Recovering";
 "RECOVERY_SUCCESS" = "The interrupted restore was rolled back from the automatic safety backup.";
 "REENTER" = "Re-enter";
-"RESTORE_CHOOSER_TITLE" = "Choose Backup to Restore";
 "RESTORE_COMPLETE_TITLE" = "Restore Complete";
 "RESTORE_ERROR_ACTIVE_JOURNAL" = "An unfinished restore journal exists. Repair the interrupted operation first.";
 "RESTORE_ERROR_APP_CHANGED_AFTER_SAFETY" = "The target app changed after the safety backup; no data was modified. %@";
@@ -362,13 +338,11 @@
 "RESTORE_ERROR_TARGET_VALIDATION" = "Target app validation failed.";
 "RESTORE_ERROR_UNKNOWN_SCOPE" = "The backup scope could not be identified.";
 "RESTORE_ERROR_VERIFY_TARGET" = "Verification failed after restoring target %@";
-"RESTORE_FINAL_MESSAGE" = "This is the second confirmation. The target app's current data will be cleared and replaced by the backup.\n\nType the app name “%@” to confirm.";
 "RESTORE_FINAL_TITLE" = "Final Confirmation: Replace App Data";
 "RESTORE_INCOMPLETE_TITLE" = "Restore Incomplete";
 "RESTORE_LOADING_TITLE" = "Loading Backups";
 "RESTORE_NAME_MISMATCH_MESSAGE" = "No operation was performed. Please confirm again.";
 "RESTORE_NAME_MISMATCH_TITLE" = "Name Does Not Match";
-"RESTORE_NO_BACKUPS_MESSAGE" = "%@ has no backup records yet.";
 "RESTORE_NO_BACKUPS_TITLE" = "No Available Backups";
 "RESTORE_PROGRESS_REPLACE" = "Replacing app data…";
 "RESTORE_PROGRESS_ROLLBACK" = "Replacement failed; rolling back…";
@@ -379,7 +353,6 @@
 "RESTORE_ROLLBACK_FAILED" = "Restore failed and automatic rollback also did not complete.\n\nFailure: %@\nRollback: %@\n\nRestore journal: %@\nSafety backup: %@";
 "RESTORE_ROLLED_BACK" = "Restore failed and was rolled back from the automatic safety backup.\n\nReason: %@";
 "RESTORE_SAFETY_REASON" = "Automatic safety backup before restore";
-"RESTORE_SCOPE_MESSAGE" = "Target: %@\nBundle ID: %@\n\nThe target app's %@ will be replaced with this backup:\n%@\n\nThe current target data will be backed up automatically first. Keep the target app closed during restore.";
 "RESTORE_SCOPE_TITLE" = "Confirm Restore Scope";
 "RESTORE_STILL_HAS_CONTENT" = "content remains";
 "RESTORE_SUCCESS" = "Restore complete.\n\nPre-restore data was saved at:\n%@\n\nOpen the target app to verify login state and functionality.";
@@ -628,19 +601,13 @@
 "BACKUP_SELECTION_UNAVAILABLE" = "A selected folder contains a link, changed, or is inaccessible. Refresh and try again.";
 "BACKUP_UNPROTECT" = "Remove backup protection";
 "BACKUP_USE_SELECTION" = "Use selection";
-"BATCH_ACTIONS" = "Actions";
 "BATCH_BACKUP" = "Batch backup";
 "BATCH_CANCELLED" = "Stopped";
 "BATCH_CONFIRM_MESSAGE" = "Close the selected apps and keep WQManager in the foreground. Jobs run one at a time. In the background, no new job starts. Unfinished jobs can be resumed after reopening; an interrupted app is backed up again.";
 "BATCH_DESELECT" = "Deselect all";
 "BATCH_FAILED" = "Failed";
 "BATCH_PENDING" = "Pending";
-"BATCH_RESULTS" = "Current batch";
-"BATCH_RETRY" = "Retry failed items";
 "BATCH_RUNNING" = "Running";
-"BATCH_SELECTED_COUNT" = "%lu apps selected";
-"BATCH_SELECTION_FOOTER" = "Runs sequentially using your load profile. Each task rechecks container identity. Configure custom folders from an individual app.";
-"BATCH_SELECT_ALL" = "Select all available apps";
 "BATCH_STOP_REMAINING" = "Stop remaining";
 "BATCH_SUCCEEDED" = "Completed";
 "CUSTOM_BACKUP_SUBTITLE" = "Choose folders to preserve";
@@ -669,7 +636,6 @@
 "RESTORE_SELECTION_LINK" = "The restore folder has a linked or inaccessible parent.";
 "SAVE" = "Save";
 "SPACE_CHANGES" = "Storage changes";
-"SPACE_GROWTH_RANKING" = "Since previous scan · largest growth first";
 "SPACE_HISTORY_EMPTY" = "No scan history yet";
 "SPACE_HISTORY_FOOTER" = "Records measured size at scan time, keeping the last 60 scans. A first measurement, missing measurement or changed container starts a new series. Growth does not indicate reclaimable space.";
 "SPACE_NEEDS_SAMPLES" = "Waiting for two comparable scans";
@@ -692,15 +658,12 @@
 "BACKUP_RECOVERY_UNAVAILABLE" = "The file changed, could not be read, or there was not enough space.";
 "SPACE_SAMPLES" = "Scan history";
 "SPACE_TREND_ACCESSIBILITY" = "Storage trend chart. Dates and sizes are listed below.";
-"SPACE_TOTAL_TREND" = "Storage trend for measured apps";
 "SPACE_TOTAL_TREND_ACCESSIBILITY" = "Chart of total storage for measured apps.";
 "SPACE_TOTAL_TREND_COVERAGE" = "Apps in the latest data point: %lu. The line breaks when the measured apps or their containers change.";
 "SPACE_TREND_LATEST" = "Latest %@";
 "SPACE_WINDOW_PREVIOUS" = "Since previous";
 "SPACE_WINDOW_7D" = "Last 7 days";
 "SPACE_WINDOW_30D" = "Last 30 days";
-"SPACE_RANKING_7D" = "Last 7 days · largest growth first";
-"SPACE_RANKING_30D" = "Last 30 days · largest growth first";
 "SPACE_TOTAL_SUMMARY" = "Known total %@ · net change for comparable apps %@";
 "SPACE_DETAIL_SUMMARY" = "Now %@ · since previous %@ · last 7 days %@";
 
@@ -819,7 +782,6 @@
 "APP_REFRESH_ONE" = "Refresh this app";
 "APP_REFRESH_ONE_SUB" = "Recheck identity and measure storage";
 "BATCH_REFRESH_REQUIRED" = "Refresh the app index before retrying this job.";
-"BATCH_RESUME" = "Resume unfinished jobs";
 "BATCH_SAVE_FAILED" = "Could not save job state";
 "INSPECT_CANCELLED" = "Cancelled. No working copy was kept.";
 "INSPECT_DB_NOTE" = "Working copy · Select a table for its structure and data. 100 rows per page; text up to 4 KB per value; BLOBs show their size.";
@@ -875,26 +837,16 @@
 "EXPORT_ACTION_SHARE" = "Share…";
 "EXPORT_ACTION_SAVE" = "Save to Files…";
 "EXPORT_NO_SPACE_MESSAGE" = "This export needs %@, but only %@ is available. Deselect some files or free up space and try again.";
-"AUDIT_TOOL_TITLE" = "Large & Duplicate Files";
 "AUDIT_LARGE_FILES" = "Large Files";
-"AUDIT_DUPLICATES" = "Duplicates";
 "AUDIT_SCANNING" = "Scanning accessible apps…";
 "AUDIT_PROGRESS" = "Scanning %lu/%lu · %@";
 "AUDIT_CANCELLED" = "Scan cancelled.";
-"AUDIT_LARGE_SUMMARY" = "%lu large files · 50 MB minimum · excludes caches and tmp by default";
-"AUDIT_DUPLICATE_SUMMARY" = "%lu same-size groups · %lu files · cleanup opens only after content verification";
-"AUDIT_DUPLICATE_GROUP" = "%lu same-size files · up to %@ reclaimable";
 "AUDIT_DUPLICATE_FOOTER" = "Candidates are grouped only by size. Opening a group reads SHA-256 and allows cleanup only for confirmed matches.";
-"AUDIT_LARGE_FOOTER" = "Shows the first 200 large files. Caches and tmp are excluded; files may be offline resources.";
 "AUDIT_NO_DUPLICATES" = "No same-size candidates";
 "AUDIT_NO_DUPLICATES_SUB" = "At least two files larger than 1 MB with exactly the same size are required.";
 "AUDIT_NO_LARGE_FILES" = "No files larger than 50 MB";
 "AUDIT_NO_LARGE_SUB" = "Pull to rescan or check whether apps are still accessible.";
-"AUDIT_DUPLICATE_ROW_TITLE" = "%lu files · %@ each";
-"AUDIT_DUPLICATE_ROW_SUB" = "%@ · %@…";
-"GLOBAL_SEARCH_TITLE" = "Search All Files";
 "GLOBAL_SEARCH_PLACEHOLDER" = "Search name, path or app";
-"GLOBAL_SEARCH_FILTER_TYPE" = "Type";
 "GLOBAL_SEARCH_FILTER_SIZE" = "Size";
 "GLOBAL_SEARCH_FILTER_SORT" = "Sort";
 "GLOBAL_SEARCH_SIZE_ANY" = "Any size";
@@ -902,13 +854,10 @@
 "GLOBAL_SEARCH_SORT_NEWEST" = "Newest";
 "GLOBAL_SEARCH_SCANNING" = "Scanning accessible apps…";
 "GLOBAL_SEARCH_PROGRESS" = "Scanning %lu/%lu · %@";
-"GLOBAL_SEARCH_FOUND" = "Found %lu files · still scanning…";
-"GLOBAL_SEARCH_HINT" = "Type a keyword, or choose a type or size.";
 "GLOBAL_SEARCH_HINT_SUB" = "Search file names, paths or app names.";
 "GLOBAL_SEARCH_SCANNING_SUB" = "Matches appear as the scan runs.";
 "GLOBAL_SEARCH_EMPTY" = "No matching files.";
 "GLOBAL_SEARCH_EMPTY_SUB" = "Try a shorter keyword or loosen the filters.";
-"GLOBAL_SEARCH_SUMMARY" = "%lu files · %@";
 "GLOBAL_SEARCH_LIMIT" = "Showing first %lu · %lu matches";
 "GLOBAL_SEARCH_CANCELLED" = "Scan cancelled.";
 "GLOBAL_SEARCH_BUSY" = "Another operation is running. Try again shortly.";
@@ -939,14 +888,11 @@
 "DUPLICATE_TRASHING" = "Moving to the bin…";
 "DUPLICATE_TRASH_RESULT" = "%lu items moved to the bin; %lu items were not processed.";
 "DUPLICATE_TRASH_NONE" = "No files were moved. Close the related app completely and try again; if it still fails, refresh the list.";
-"DUPLICATE_TRASH_UNAVAILABLE" = "Could not create a bin folder. Check free space and try again.";
 "DUPLICATE_HISTORY_MOVED" = "Moved %lu items to the bin";
 "DUPLICATE_HISTORY_FAILED" = "%lu items were not moved";
 
 /* Container cleanup */
 "BROWSER_FOOTER_CLEANUP" = "This container belongs to this app: select items to move them to the recycle bin, and restore them any time. The bin lives inside WQManager's own App Group.";
-"BROWSER_ACTIONS" = "Actions";
-"BROWSER_ACTIONS_COUNT" = "%lu selected";
 "BROWSER_TRASH_COUNT" = "Move %lu to bin";
 "BROWSER_SELECTED" = "Selected";
 "BROWSER_MOVE_TO_TRASH" = "Move to Recycle Bin";
@@ -971,7 +917,6 @@
 "CONTAINERS_TRUNCATED" = "Too many containers; only the first %lu are listed";
 
 /* Container overview (App Groups and extensions) */
-"CONTAINERS_TITLE" = "Shared Containers";
 "CONTAINERS_LOADING" = "Reading containers…";
 "CONTAINERS_STAGE_APPS" = "Reading apps and extensions…";
 "CONTAINERS_STAGE_QUERY" = "Querying shared containers…";
@@ -1160,7 +1105,6 @@
 "CLEAN_HOLD_ACTION" = "Hold for 1 Second to Clean";
 
 /* Home tools page */
-"APP_TOOLS_ALL" = "All";
 "APP_TOOLS_ALL_A11Y" = "All tools";
 "APP_DEVICE_USED_SHORT" = "%@ used %@";
 "APP_DATA_CAPTION" = "%lu apps · %ld%% of used";
