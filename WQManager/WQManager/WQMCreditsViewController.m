@@ -186,7 +186,14 @@
     gestaltx.urlString = @"https://github.com/huamidev/GestaltX";
     gestaltx.avatarName = @"AvatarHuamidev";
 
-    self.sections = @[@[wqfiles, worseQuery], @[kamui, gestaltx]];
+    WQMCredit *joihouse = [WQMCredit new];
+    joihouse.name = @"JoiHouse";
+    joihouse.project = @"WQManager";
+    joihouse.role = WQML(@"CREDITS_ROLE_JOIHOUSE", @"界面重做与日常维护");
+    joihouse.urlString = @"https://github.com/JoiHouse";
+    joihouse.avatarName = @"AvatarJoiHouse";
+
+    self.sections = @[@[wqfiles, worseQuery], @[kamui, gestaltx], @[joihouse]];
 
     _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     _tableView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -223,7 +230,8 @@
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
 {
-    return 3;
+    // The credit sections, then the full-text row.
+    return (NSInteger)self.sections.count + 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -236,12 +244,13 @@
 {
     if (section == 0) return WQML(@"CREDITS_GPL_SECTION", @"包含或改编的 GPL 代码");
     if (section == 1) return WQML(@"CREDITS_REFERENCE_SECTION", @"设计与流程参考");
+    if (section == 2) return WQML(@"CREDITS_MAINTENANCE_SECTION", @"界面与维护");
     return WQML(@"CREDITS_DOCS_SECTION", @"完整文本");
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
-    if (section != 2) return nil;
+    if (section != (NSInteger)self.sections.count) return nil;
     return WQML(@"CREDITS_FOOTER",
                 @"各项目保留其版权与许可证。列出名称不代表其为本项目背书，也不代表双方存在隶属关系。Apple、iOS 是 Apple Inc. 的商标。");
 }

@@ -429,8 +429,10 @@
 "CREDITS_FULL_TEXT" = "View full third-party notices";
 "CREDITS_GPL_SECTION" = "Included or adapted GPL code";
 "CREDITS_INTRO" = "WQManager's container access layer is adapted from the open-source projects below. Tap a card to open its repository.";
+"CREDITS_MAINTENANCE_SECTION" = "Interface and maintenance";
 "CREDITS_REFERENCE_SECTION" = "Design and workflow references";
 "CREDITS_ROLE_GESTALTX" = "Reference for the about page, license presentation, and bilingual docs";
+"CREDITS_ROLE_JOIHOUSE" = "Interface redesign and day-to-day maintenance";
 "CREDITS_ROLE_KAMUI" = "Reference for container enumeration using fsgetpath";
 "CREDITS_ROLE_WORSE_QUERY" = "Sandbox-extension technique behind WQManager's container access";
 "CREDITS_ROLE_WQFILES" = "Container access, enumeration, Launch Services display-name lookup, and safety checks";
