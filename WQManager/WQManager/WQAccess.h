@@ -13,9 +13,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Log shared with the UI.
+// One line of the access and scan log, written to stderr.
 void wq_log(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
-NSString *wq_log_text(void);
 
 // Picks the app group the signer actually gave us. Nil when there is none.
 NSString *_Nullable wq_app_group(void);

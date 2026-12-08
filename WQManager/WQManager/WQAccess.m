@@ -47,31 +47,21 @@
 
 #pragma mark - Log
 
-static NSMutableString *gLog;
-static NSLock *gLogLock;
-
+// The access and scan log goes to stderr: a launch with an attached console
+// (devicectl --console, Xcode) shows it, and nothing is kept or persisted.
 void wq_log(NSString *format, ...)
 {
+    static NSLock *lock;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ gLog = [NSMutableString new]; gLogLock = [NSLock new]; });
+    dispatch_once(&once, ^{ lock = [NSLock new]; });
     va_list args;
     va_start(args, format);
     NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
-    [gLogLock lock];
-    [gLog appendFormat:@"%@\n", line];
-    // Mirror to stderr so a launch with an attached console (devicectl
-    // --console, Xcode) shows the access and scan log; nothing is persisted.
+    // One line at a time, so lines from different threads do not interleave.
+    [lock lock];
     fprintf(stderr, "[WQ] %s\n", line.UTF8String ?: "");
-    [gLogLock unlock];
-}
-
-NSString *wq_log_text(void)
-{
-    [gLogLock lock];
-    NSString *text = [gLog copy] ?: @"";
-    [gLogLock unlock];
-    return text;
+    [lock unlock];
 }
 
 static NSString *wq_errno(int err) { return [NSString stringWithFormat:@"%s (errno %d)", strerror(err), err]; }
