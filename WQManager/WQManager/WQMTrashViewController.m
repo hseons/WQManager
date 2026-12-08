@@ -4,6 +4,7 @@
 //
 
 #import "WQMTrashViewController.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMTrashStore.h"
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
@@ -279,24 +280,33 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
 
 - (void)performRestoreOfItem:(WQMTrashItem *)item
 {
-    // An app seen running stops the restore; so does one that could not be
-    // checked, since "could not tell" is not "closed".
-    BOOL unknown = NO;
-    for (NSString *bundleIdentifier in [self runningCheckIdentifiersForItem:item]) {
+    // An app seen running stops the restore. One that could not be checked, or
+    // a shared container nobody is known to use, needs the user's word that the
+    // apps are closed: "could not tell" is not "closed".
+    NSArray<NSString *> *owners = [self runningCheckIdentifiersForItem:item];
+    NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary new];
+    for (NSString *bundleIdentifier in owners) {
         if (!bundleIdentifier.length) continue;
-        WQAppRunState state = wq_app_run_state(bundleIdentifier);
-        if (state == WQAppRunStateRunning) {
+        if (wq_app_run_state(bundleIdentifier) == WQAppRunStateRunning) {
             [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败")
                             body:WQML(@"LENS_TRASH_RESTORE_RUNNING", @"相关 App 正在运行。请先在多任务界面完全关闭它，再还原。")];
             return;
         }
-        if (state == WQAppRunStateUnknown) unknown = YES;
+        names[bundleIdentifier] = wq_display_name(bundleIdentifier) ?: bundleIdentifier;
     }
-    if (unknown) {
-        [self presentMessage:WQML(@"LENS_TRASH_FAILED", @"还原失败")
-                        body:WQML(@"LENS_TRASH_RESTORE_UNKNOWN", @"无法确认相关 App 是否已关闭，没有还原。")];
+    // Items from before owner lists were recorded have none: nothing to ask about.
+    if (!item.owners && !names.count) {
+        [self restoreItemNow:item];
         return;
     }
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForContainerApps:names proceed:^(__unused BOOL confirmedClosed) {
+        [weakSelf restoreItemNow:item];
+    } cancel:nil];
+}
+
+- (void)restoreItemNow:(WQMTrashItem *)item
+{
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"LENS_TRASH_RESTORING", @"正在还原…")
                                                   status:nil cancelHandler:nil]) return;
     if (item.containerPath.length) {

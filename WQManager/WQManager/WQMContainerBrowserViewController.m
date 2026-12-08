@@ -4,6 +4,7 @@
 //
 
 #import "WQMContainerBrowserViewController.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
@@ -536,6 +537,26 @@
 - (void)performMoveToTrash:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
 {
     WQMSafeTrashContainer *container = self.trashContainer;
+    if (!container || !items.count) {
+        [self moveToTrash:items operation:operation appsConfirmedClosed:NO];
+        return;
+    }
+    // The apps that use this container must be closed. When the system will not
+    // say, or nobody is known to use it, the user has to vouch for them first.
+    NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary new];
+    for (NSString *owner in container.runningBundleIdentifiers) {
+        if (owner.length) names[owner] = wq_display_name(owner) ?: owner;
+    }
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForContainerApps:names proceed:^(BOOL confirmedClosed) {
+        [weakSelf moveToTrash:items operation:operation appsConfirmedClosed:confirmedClosed];
+    } cancel:nil];
+}
+
+- (void)moveToTrash:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
+appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
+    WQMSafeTrashContainer *container = self.trashContainer;
     if (!container) {
         [self presentMessage:WQML(@"BROWSER_TRASH_FAILED_TITLE", @"没有移动")
                         body:[WQMSafeTrashMover failureSummaryForOutcomes:@[@(WQMSafeTrashOutcomeContainerChanged)]]];
@@ -571,7 +592,8 @@
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<NSNumber *> *outcomes = [NSMutableArray new];
         if (session) {
-            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:session]];
+            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:session
+                                                    appsConfirmedClosed:appsConfirmedClosed]];
         } else {
             for (NSUInteger i = 0; i < items.count; i++) [outcomes addObject:@(WQMSafeTrashOutcomeItemChanged)];
         }

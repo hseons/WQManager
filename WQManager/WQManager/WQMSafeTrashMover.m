@@ -110,16 +110,25 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
 
 + (WQMSafeTrashAppsState)containerAppsState:(WQMSafeTrashContainer *)container
 {
-    BOOL unknown = NO;
+    return [self containerAppsState:container appsConfirmedClosed:NO];
+}
+
++ (WQMSafeTrashAppsState)containerAppsState:(WQMSafeTrashContainer *)container
+                        appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
+    BOOL unknown = NO, listed = NO;
     for (NSString *bundleIdentifier in container.runningBundleIdentifiers) {
         if (!bundleIdentifier.length) continue;
+        listed = YES;
         switch (wq_app_run_state(bundleIdentifier)) {
             case WQAppRunStateRunning: return WQMSafeTrashAppsRunning;
             case WQAppRunStateUnknown: unknown = YES; break;
             case WQAppRunStateNotRunning: break;
         }
     }
-    return unknown ? WQMSafeTrashAppsUnknown : WQMSafeTrashAppsClosed;
+    // Nobody on the list is not proof that nobody uses the container.
+    if (!listed) unknown = YES;
+    return unknown && !appsConfirmedClosed ? WQMSafeTrashAppsUnknown : WQMSafeTrashAppsClosed;
 }
 
 /// Opens the container and proves it is still the one the user chose. Returns
@@ -182,11 +191,13 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
 + (WQMSafeTrashOutcome)moveItem:(WQMSafeTrashItem *)item
                   fromContainer:(WQMSafeTrashContainer *)container
                       toSession:(int)session
+            appsConfirmedClosed:(BOOL)appsConfirmedClosed
 {
     if (!item.captured) return WQMSafeTrashOutcomeItemChanged;
     // Checked per item: an app can be launched while a long batch is moving.
-    // Not being able to tell is not the same as closed: nothing moves on a guess.
-    switch ([self containerAppsState:container]) {
+    // Not being able to tell is not the same as closed: nothing moves on a
+    // guess, only on the user's word that the apps are closed.
+    switch ([self containerAppsState:container appsConfirmedClosed:appsConfirmedClosed]) {
         case WQMSafeTrashAppsRunning: return WQMSafeTrashOutcomeAppRunning;
         case WQMSafeTrashAppsUnknown: return WQMSafeTrashOutcomeAppStateUnknown;
         case WQMSafeTrashAppsClosed: break;
@@ -229,11 +240,19 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
                      fromContainer:(WQMSafeTrashContainer *)container
                        intoSession:(NSString *)sessionPath
 {
+    return [self moveItems:items fromContainer:container intoSession:sessionPath appsConfirmedClosed:NO];
+}
+
++ (NSArray<NSNumber *> *)moveItems:(NSArray<WQMSafeTrashItem *> *)items
+                     fromContainer:(WQMSafeTrashContainer *)container
+                       intoSession:(NSString *)sessionPath
+               appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
     NSMutableArray<NSNumber *> *outcomes = [NSMutableArray arrayWithCapacity:items.count];
     int session = WQOpenDirectoryNoLinks(sessionPath);
     for (WQMSafeTrashItem *item in items) {
         WQMSafeTrashOutcome outcome = session >= 0
-            ? [self moveItem:item fromContainer:container toSession:session]
+            ? [self moveItem:item fromContainer:container toSession:session appsConfirmedClosed:appsConfirmedClosed]
             : WQMSafeTrashOutcomeFailed;
         [outcomes addObject:@(outcome)];
     }

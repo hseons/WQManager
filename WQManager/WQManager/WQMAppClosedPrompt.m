@@ -37,4 +37,31 @@
     [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
 }
 
++ (void)confirmClosedForContainerApps:(NSDictionary<NSString *, NSString *> *)names
+                              proceed:(void (^)(BOOL confirmedClosed))proceed
+                               cancel:(dispatch_block_t)cancel
+{
+    NSMutableDictionary<NSString *, NSString *> *listed = [NSMutableDictionary new];
+    for (NSString *bundleIdentifier in names) {
+        if (bundleIdentifier.length) listed[bundleIdentifier] = names[bundleIdentifier];
+    }
+    if (listed.count) {
+        [self confirmClosedForApps:listed proceed:^(NSSet<NSString *> *confirmedClosed) {
+            proceed(confirmedClosed.count > 0);
+        } cancel:cancel];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:WQML(@"APP_STATE_UNKNOWN_TITLE", @"无法确认 App 是否已关闭")
+                         message:WQML(@"APP_STATE_UNKNOWN_OWNERS_MESSAGE",
+                                      @"无法确定哪些 App 在使用这个共享容器。\n\n请在多任务界面关闭可能用到它的 App，再继续。")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
+                                            handler:^(__unused UIAlertAction *action) { if (cancel) cancel(); }]];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"APP_STATE_UNKNOWN_CONTINUE", @"已关闭，继续")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) { proceed(YES); }]];
+    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+}
+
 @end

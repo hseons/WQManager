@@ -530,7 +530,6 @@
 "LENS_TRASH_RESTORE_CONFLICT" = "原位置已有同名文件，未覆盖。";
 "LENS_TRASH_RESTORE_FAILED" = "无法还原这个项目。";
 "LENS_TRASH_RESTORE_RUNNING" = "相关 App 正在运行。请先在多任务界面完全关闭它，再还原。";
-"LENS_TRASH_RESTORE_UNKNOWN" = "无法确认相关 App 是否已关闭，没有还原。";
 "LENS_TRASH_RESTORE_CHANGED" = "原来的容器已被替换或无法访问，没有还原。";
 "LENS_TRASH_RESTORE_NO_FOLDER" = "原来的文件夹已不存在，或途经的文件夹是链接。WQManager 不会自动重建已删除的文件夹，没有还原。";
 "LENS_TRASH_RESTORING" = "正在还原…";
@@ -1356,3 +1355,4 @@
 "LENS_TRASH_CLEAR_FAILED" = "部分项目无法删除，仍在回收站里。";
 "LENS_DELETE_DONE" = "删除 %lu 项";
 "BACKUP_CHANGED_DURING" = "%lu 个文件在备份期间一直在变化，备份里保存的是最后一次读到的版本。";
+"APP_STATE_UNKNOWN_OWNERS_MESSAGE" = "无法确定哪些 App 在使用这个共享容器。\n\n请在多任务界面关闭可能用到它的 App，再继续。";

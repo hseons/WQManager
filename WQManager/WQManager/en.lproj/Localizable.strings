@@ -530,7 +530,6 @@
 "LENS_TRASH_RESTORE_CONFLICT" = "Something with that name already exists, so nothing was overwritten.";
 "LENS_TRASH_RESTORE_FAILED" = "This item could not be restored.";
 "LENS_TRASH_RESTORE_RUNNING" = "The app that uses this item is running. Close it completely from the app switcher, then restore.";
-"LENS_TRASH_RESTORE_UNKNOWN" = "Couldn't confirm that the app that uses this item is closed. Nothing was restored.";
 "LENS_TRASH_RESTORE_CHANGED" = "The original container was replaced or can't be accessed, so nothing was restored.";
 "LENS_TRASH_RESTORE_NO_FOLDER" = "The original folder no longer exists, or a folder on the way is a link. WQManager doesn't recreate deleted folders, so nothing was restored.";
 "LENS_TRASH_RESTORING" = "Restoring…";
@@ -1356,3 +1355,4 @@
 "LENS_TRASH_CLEAR_FAILED" = "Some items could not be deleted and are still in the recycle bin.";
 "LENS_DELETE_DONE" = "Deleted %lu items";
 "BACKUP_CHANGED_DURING" = "%lu files kept changing during the backup; it keeps the last version read.";
+"APP_STATE_UNKNOWN_OWNERS_MESSAGE" = "Can't tell which apps use this shared container.\n\nClose any app that might use it in the App Switcher, then continue.";

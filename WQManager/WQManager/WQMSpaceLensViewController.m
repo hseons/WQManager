@@ -22,6 +22,7 @@
 #import "WQMBackupService.h"
 #import "WQMBackupStore.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMRestoreConfirmationPresenter.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMSharedInbox.h"
@@ -1155,6 +1156,18 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 
 - (void)performDelete:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
 {
+    if (!items.count) return;
+    // The app must be closed; when the system will not say, the user vouches for it.
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForContainerApps:@{_app.bundleIdentifier ?: @"": _app.displayName ?: @""}
+                                              proceed:^(BOOL confirmedClosed) {
+        [weakSelf moveToTrash:items operation:operation appsConfirmedClosed:confirmedClosed];
+    } cancel:nil];
+}
+
+- (void)moveToTrash:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
+appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
     WQMSafeTrashContainer *container = [self trashContainer];
     if (!container) {
         [self presentMessage:WQML(@"LENS_DELETE", @"删除")
@@ -1191,7 +1204,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<NSNumber *> *outcomes = [NSMutableArray new];
         if (trash) {
-            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:trash]];
+            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:trash
+                                                    appsConfirmedClosed:appsConfirmedClosed]];
         } else {
             for (NSUInteger i = 0; i < items.count; i++) [outcomes addObject:@(WQMSafeTrashOutcomeItemChanged)];
         }

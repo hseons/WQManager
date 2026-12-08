@@ -16,6 +16,15 @@ NS_ASSUME_NONNULL_BEGIN
                      proceed:(void (^)(NSSet<NSString *> *confirmedClosed))proceed
                       cancel:(nullable dispatch_block_t)cancel;
 
+/// For the apps that use one container, as a whole. With apps listed it asks as
+/// above, only when one of them cannot be checked. With none listed (a shared
+/// container nobody claims) it always asks, since any app could be using it.
+/// `proceed` gets YES when the user vouched for the apps, NO when nothing had
+/// to be asked.
++ (void)confirmClosedForContainerApps:(NSDictionary<NSString *, NSString *> *)names
+                              proceed:(void (^)(BOOL confirmedClosed))proceed
+                               cancel:(nullable dispatch_block_t)cancel;
+
 @end
 
 NS_ASSUME_NONNULL_END
