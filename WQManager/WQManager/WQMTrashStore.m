@@ -28,6 +28,13 @@ static NSString *const kWQMTrashItemBytes = @"Bytes";
 static NSString *const kWQMTrashItemDirectory = @"Directory";
 static NSString *const kWQMTrashItemOwners = @"Owners";
 
+/// One name inside a folder: never a path, so it cannot lead out of the folder.
+static BOOL WQMTrashLeafValid(NSString *leaf)
+{
+    return leaf.length && ![leaf isEqualToString:@"."] && ![leaf isEqualToString:@".."] &&
+        [leaf rangeOfString:@"/"].location == NSNotFound && [leaf rangeOfString:@"\0"].location == NSNotFound;
+}
+
 @implementation WQMTrashItem
 @end
 
@@ -147,7 +154,9 @@ static NSString *const kWQMTrashItemOwners = @"Owners";
             for (id entry in entries) {
                 if (![entry isKindOfClass:NSDictionary.class]) continue;
                 NSString *itemName = entry[kWQMTrashItemName];
-                if (![itemName isKindOfClass:NSString.class] || !itemName.length) continue;
+                // The manifest sits in a container the share extension can also
+                // write to. A name that is a path could point outside the bin.
+                if (![itemName isKindOfClass:NSString.class] || !WQMTrashLeafValid(itemName)) continue;
                 WQMTrashItem *item = [WQMTrashItem new];
                 NSString *displayName = entry[kWQMTrashItemDisplayName];
                 item.name = [displayName isKindOfClass:NSString.class] && displayName.length ? displayName : itemName;
@@ -231,12 +240,6 @@ static BOOL WQMTrashFail(NSError *_Nullable *_Nullable error, WQMTrashRestoreErr
     return NO;
 }
 
-static BOOL WQMTrashLeafValid(NSString *leaf)
-{
-    return leaf.length && ![leaf isEqualToString:@"."] && ![leaf isEqualToString:@".."] &&
-        [leaf rangeOfString:@"/"].location == NSNotFound && [leaf rangeOfString:@"\0"].location == NSNotFound;
-}
-
 + (BOOL)restoreItem:(WQMTrashItem *)item error:(NSError *_Nullable *_Nullable)error
 {
     if (!item.originalPath.length || !item.originalPath.isAbsolutePath) {
@@ -312,20 +315,29 @@ static BOOL WQMTrashLeafValid(NSString *leaf)
     }
 }
 
-+ (void)removeItem:(WQMTrashItem *)item
++ (BOOL)removeItem:(WQMTrashItem *)item
 {
-    [NSFileManager.defaultManager removeItemAtPath:item.path error:NULL];
-    [self removeEmptySessionDirectoriesForItem:item];
+    if (!item.path.length) return NO;
+    struct stat st;
+    BOOL removed = [NSFileManager.defaultManager removeItemAtPath:item.path error:NULL] ||
+        (lstat(item.path.fileSystemRepresentation, &st) != 0 && errno == ENOENT);
+    if (removed) [self removeEmptySessionDirectoriesForItem:item];
+    return removed;
 }
 
-+ (void)emptyAll
++ (BOOL)emptyAll
 {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSString *root = [self rootPath];
     NSArray<NSString *> *names = [manager contentsOfDirectoryAtPath:root error:NULL] ?: @[];
+    BOOL emptied = YES;
     for (NSString *name in names) {
-        [manager removeItemAtPath:[root stringByAppendingPathComponent:name] error:NULL];
+        NSString *path = [root stringByAppendingPathComponent:name];
+        struct stat st;
+        if (![manager removeItemAtPath:path error:NULL] &&
+            !(lstat(path.fileSystemRepresentation, &st) != 0 && errno == ENOENT)) emptied = NO;
     }
+    return emptied;
 }
 
 @end

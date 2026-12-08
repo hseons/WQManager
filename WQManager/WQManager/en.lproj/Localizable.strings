@@ -1252,3 +1252,5 @@
 "RECOVERY_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was repaired.";
 "BACKUP_ERROR_APP_RUNNING" = "The app is running. Close it in the App Switcher, then back up.";
 "CLEAN_ERROR_APP_RUNNING" = "The app is running, so nothing was cleaned. Close it in the App Switcher and try again.";
+"LENS_TRASH_DELETE_FAILED" = "Could not delete. The item is still in the recycle bin.";
+"LENS_TRASH_CLEAR_FAILED" = "Some items could not be deleted and are still in the recycle bin.";

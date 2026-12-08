@@ -184,8 +184,12 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_TRASH_DELETE", @"从回收站删除")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(__unused UIAlertAction *action) {
-        [WQMTrashStore removeItem:item];
+        BOOL removed = [WQMTrashStore removeItem:item];
         [self reloadTrash];
+        if (!removed) {
+            [self presentMessage:WQML(@"LENS_TRASH_DELETE", @"从回收站删除")
+                            body:WQML(@"LENS_TRASH_DELETE_FAILED", @"无法删除，这个项目仍在回收站里。")];
+        }
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
                                               style:UIAlertActionStyleCancel
@@ -303,8 +307,12 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_TRASH_CLEAR", @"清空")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(__unused UIAlertAction *action) {
-        [WQMTrashStore emptyAll];
+        BOOL emptied = [WQMTrashStore emptyAll];
         [self reloadTrash];
+        if (!emptied) {
+            [self presentMessage:WQML(@"LENS_TRASH_CLEAR", @"清空")
+                            body:WQML(@"LENS_TRASH_CLEAR_FAILED", @"部分项目无法删除，仍在回收站里。")];
+        }
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
                                               style:UIAlertActionStyleCancel
