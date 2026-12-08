@@ -1,16 +1,52 @@
 #import "WQMSharedInbox.h"
 #import "WQAppsSupport.h"
+#import <dlfcn.h>
 
-NSString *const WQMSharedAppGroupIdentifier = @"group.mumu.wqmanager";
+static NSString *const kWQMDefaultAppGroup = @"group.mumu.wqmanager";
 static NSString *const kWQMInboxDirectory = @"Library/WQMImportInbox";
 static NSString *const kWQMBackupExtension = @"wqbackup";
+
+NSString *WQMSharedAppGroupChoose(id entitled, BOOL (^available)(NSString *group))
+{
+    if ([entitled isKindOfClass:NSArray.class]) {
+        for (id candidate in (NSArray *)entitled) {
+            if ([candidate isKindOfClass:NSString.class] && [candidate length] && available(candidate)) return candidate;
+        }
+    }
+    return kWQMDefaultAppGroup;
+}
+
+NSString *WQMSharedAppGroupIdentifier(void)
+{
+    static NSString *group;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // The same entitlement the access layer reads (wq_app_group), looked up
+        // at run time so the share extension and the tests need no extra link.
+        id entitled = nil;
+        void *(*createTask)(CFAllocatorRef) = dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
+        CFTypeRef (*copyValue)(void *, CFStringRef, CFErrorRef *) = dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
+        if (createTask && copyValue) {
+            void *task = createTask(kCFAllocatorDefault);
+            if (task) {
+                CFTypeRef value = copyValue(task, CFSTR("com.apple.security.application-groups"), NULL);
+                if (value) entitled = (__bridge_transfer id)value;
+                CFRelease(task);
+            }
+        }
+        group = WQMSharedAppGroupChoose(entitled, ^BOOL(NSString *candidate) {
+            return [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:candidate] != nil;
+        });
+    });
+    return group;
+}
 
 @implementation WQMSharedInbox
 
 + (NSURL *)inboxURLCreatingIfNeeded:(BOOL)create error:(NSError **)error
 {
     NSURL *groupURL = [NSFileManager.defaultManager
-        containerURLForSecurityApplicationGroupIdentifier:WQMSharedAppGroupIdentifier];
+        containerURLForSecurityApplicationGroupIdentifier:WQMSharedAppGroupIdentifier()];
     if (!groupURL) {
         if (error) {
             *error = [NSError errorWithDomain:@"WQMSharedInbox" code:1

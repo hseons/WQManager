@@ -57,6 +57,9 @@ typedef NS_ENUM(NSInteger, WQMTrashRestoreError) {
 @interface WQMTrashStore : NSObject
 
 + (NSString *)rootPath;
+/// Moves the sessions of a bin kept elsewhere into `root`. Used once by
+/// rootPath; here so tests can drive it with scratch folders.
++ (void)adoptSessionsFromLegacyRoot:(NSString *)legacyRoot intoRoot:(NSString *)root;
 + (NSArray<WQMTrashSession *> *)sessions;
 + (NSUInteger)itemCount;
 + (unsigned long long)totalBytes;
