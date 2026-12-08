@@ -1,4 +1,6 @@
 #import <Foundation/Foundation.h>
+#import <dirent.h>
+#import <sys/stat.h>
 #import "WQMFileCatalog.h"
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
@@ -7,6 +9,85 @@ static void Write(NSString *root, NSString *path, NSString *text) {
     [NSFileManager.defaultManager createDirectoryAtPath:target.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     [text writeToFile:target atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
+
+/// The walk as it was before bulk listing (readdir + lstat), kept here as the
+/// reference the catalog must still agree with entry by entry.
+static void ReferenceWalk(NSString *root, NSString *relative, NSMutableDictionary *files, NSUInteger *skipped)
+{
+    NSString *dir = relative.length ? [root stringByAppendingPathComponent:relative] : root;
+    DIR *directory = opendir(dir.fileSystemRepresentation);
+    if (!directory) return;
+    struct dirent *entry;
+    while ((entry = readdir(directory))) {
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:entry->d_name length:strlen(entry->d_name)];
+        NSString *path = relative.length ? [relative stringByAppendingPathComponent:name] : name;
+        struct stat st;
+        if (lstat([root stringByAppendingPathComponent:path].fileSystemRepresentation, &st) != 0) { (*skipped)++; continue; }
+        if (S_ISDIR(st.st_mode)) ReferenceWalk(root, path, files, skipped);
+        else if (S_ISREG(st.st_mode)) {
+            files[path] = @{@"Bytes": @(st.st_size),
+                @"Identity": @{@"Device": @(st.st_dev), @"Inode": @(st.st_ino), @"Size": @(st.st_size),
+                    @"MTime": @(st.st_mtimespec.tv_sec), @"MTimeNS": @(st.st_mtimespec.tv_nsec),
+                    @"CTime": @(st.st_ctimespec.tv_sec), @"CTimeNS": @(st.st_ctimespec.tv_nsec)},
+                @"Modified": [NSDate dateWithTimeIntervalSince1970:st.st_mtimespec.tv_sec + st.st_mtimespec.tv_nsec / 1e9]};
+        } else (*skipped)++;
+    }
+    closedir(directory);
+}
+
+/// The bulk listing must report what the reference walk reports: the same
+/// files, sizes, identities and dates, and the same number of skipped items.
+static void CheckAgreesWithReference(NSString *base)
+{
+    NSString *root = [base stringByAppendingPathComponent:@"tree"];
+    NSFileManager *manager = NSFileManager.defaultManager;
+    Write(root, @"Documents/一样.txt", @"same");
+    Write(root, @"Documents/e\u0301t\u00e9.txt", @"accented, decomposed and composed");
+    Write(root, @"Documents/emoji 📦 name.dat", @"x");
+    Write(root, @"Library/Application Support/deep/a/b/c/d/e/f/g/leaf.bin", @"deep");
+    Write(root, @"Library/Caches/blob.bin", [@"" stringByPaddingToLength:70000 withString:@"z" startingAtIndex:0]);
+    Write(root, @"tmp/zero.bin", @"");
+    for (NSUInteger index = 0; index < 1500; index++)
+        Write(root, [NSString stringWithFormat:@"Documents/many/file-%04lu.txt", (unsigned long)index],
+              [NSString stringWithFormat:@"%lu", (unsigned long)index]);
+    [manager createDirectoryAtPath:[root stringByAppendingPathComponent:@"Documents/empty"] withIntermediateDirectories:YES attributes:nil error:nil];
+    link([root stringByAppendingPathComponent:@"Documents/一样.txt"].fileSystemRepresentation,
+         [root stringByAppendingPathComponent:@"Documents/hard link.txt"].fileSystemRepresentation);
+    [manager createSymbolicLinkAtPath:[root stringByAppendingPathComponent:@"Documents/link"] withDestinationPath:@"一样.txt" error:nil];
+    [manager createSymbolicLinkAtPath:[root stringByAppendingPathComponent:@"dirlink"] withDestinationPath:@"Library" error:nil];
+    mkfifo([root stringByAppendingPathComponent:@"tmp/pipe"].fileSystemRepresentation, 0600);
+
+    NSMutableDictionary *expected = [NSMutableDictionary new];
+    NSUInteger expectedSkipped = 0;
+    ReferenceWalk(root, @"", expected, &expectedSkipped);
+    WQMFileCatalog *catalog = [WQMFileCatalog scanRoot:root cancellation:[WQMFileCatalogCancellation new]];
+    Check(catalog.complete, @"bulk listing: an ordinary tree enumerates completely");
+    Check(catalog.files.count == expected.count,
+          [NSString stringWithFormat:@"bulk listing: %lu files, reference %lu", (unsigned long)catalog.files.count, (unsigned long)expected.count]);
+    Check(catalog.skippedEntries == expectedSkipped,
+          [NSString stringWithFormat:@"bulk listing: %lu skipped, reference %lu", (unsigned long)catalog.skippedEntries, (unsigned long)expectedSkipped]);
+    NSUInteger mismatched = 0;
+    for (WQMFileEntry *file in catalog.files) {
+        NSDictionary *reference = expected[file.relativePath];
+        if (!reference || file.bytes != [reference[@"Bytes"] unsignedLongLongValue] ||
+            ![file.identity isEqual:reference[@"Identity"]] || ![file.modifiedAt isEqualToDate:reference[@"Modified"]]) {
+            if (mismatched++ < 3) fprintf(stderr, "  mismatch: %s\n", file.relativePath.UTF8String);
+        }
+    }
+    Check(mismatched == 0, @"bulk listing: every file matches the reference path, size, identity and date");
+    for (NSUInteger index = 1; index < catalog.files.count; index++) {
+        WQMFileEntry *a = catalog.files[index - 1], *b = catalog.files[index];
+        if (a.bytes < b.bytes || (a.bytes == b.bytes && [a.relativePath compare:b.relativePath] == NSOrderedDescending)) {
+            Check(NO, @"bulk listing: files stay largest first, then by path"); break;
+        }
+    }
+    WQMFileCatalogCancellation *cancelled = [WQMFileCatalogCancellation new];
+    [cancelled cancel];
+    WQMFileCatalog *stopped = [WQMFileCatalog scanRoot:root cancellation:cancelled];
+    Check(!stopped.complete && stopped.files.count == 0, @"bulk listing: a cancelled scan is incomplete and empty");
+}
+
 int main(void) { @autoreleasepool {
     NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString *left = [base stringByAppendingPathComponent:@"left"], *right = [base stringByAppendingPathComponent:@"right"];
@@ -35,5 +116,6 @@ int main(void) { @autoreleasepool {
     Check(![WQMFileCatalog scanRoot:[left stringByAppendingPathComponent:@"outside"] cancellation:[WQMFileCatalogCancellation new]].complete, @"symlink roots are rejected");
     a.complete = NO;
     Check([WQMFileCatalog compareOlder:a newer:b exact:NO cancellation:[WQMFileCatalogCancellation new]] == nil, @"partial catalog never produces a complete comparison");
+    CheckAgreesWithReference(base);
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];
 } printf("WQM file catalog tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }
