@@ -31,6 +31,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+#pragma mark - Shared styling
+
+/// A system font of `size` and `weight` that follows Dynamic Type as `style`
+/// does, up to `maximum` points.
+FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

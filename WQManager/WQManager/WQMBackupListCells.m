@@ -23,12 +23,6 @@ UIColor *WQMBackupHairlineColor(void)
     }];
 }
 
-UIFont *WQMBackupFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 // Rows are configured over and over; formatters are cached per language.
 static NSDateFormatter *WQMBackupFormatter(NSString *key, void (^setup)(NSDateFormatter *formatter))
 {
@@ -381,11 +375,11 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:48 iconSide:30];
-        _nameLabel = WQMBackupLabel(WQMBackupFont(17, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor);
+        _nameLabel = WQMBackupLabel(WQMScaledFont(17, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor);
         _nameLabel.numberOfLines = 0;
-        _detailLabel = WQMBackupLabel(WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
+        _detailLabel = WQMBackupLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
         _detailLabel.numberOfLines = 0;
-        _sizeLabel = WQMBackupLabel(WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor);
+        _sizeLabel = WQMBackupLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor);
         _sizeLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
             scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold] maximumPointSize:26];
         [_sizeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -482,13 +476,13 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         _kindImage = kindImage;
         _titleLabel = [UILabel new];
         _titleLabel.numberOfLines = 0;
-        _detailLabel = WQMBackupLabel(WQMBackupFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
+        _detailLabel = WQMBackupLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
         _detailLabel.numberOfLines = 0;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
         _lock = WQMBackupLockView();
-        _sizeLabel = WQMBackupLabel(WQMBackupFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 24), UIColor.secondaryLabelColor);
+        _sizeLabel = WQMBackupLabel(WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 24), UIColor.secondaryLabelColor);
         [_sizeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [texts setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
@@ -555,7 +549,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 {
     WQMBackupSetKind(_kindImage, backup, 14);
     _titleLabel.attributedText = WQMBackupTitleWithNote(WQMBackupTimestampText(backup.createdAt), backup.note,
-        WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
+        WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
     _detailLabel.text = WQMBackupKindText(backup);
     _sizeLabel.text = WQMBackupSizeText(backup);
     _lock.hidden = !backup.protectedBackup;
@@ -578,7 +572,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
-        _label = WQMBackupLabel(WQMBackupFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor);
+        _label = WQMBackupLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor);
         _label.numberOfLines = 0;
         _label.textAlignment = NSTextAlignmentCenter;
         _label.translatesAutoresizingMaskIntoConstraints = NO;
@@ -648,14 +642,14 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 
         _titleLabel = [UILabel new];
         _titleLabel.numberOfLines = 0;
-        _detailLabel = WQMBackupLabel(WQMBackupFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
+        _detailLabel = WQMBackupLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor);
         _detailLabel.numberOfLines = 0;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
         [texts setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
         _lock = WQMBackupLockView();
-        _sizeLabel = WQMBackupLabel(WQMBackupFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor);
+        _sizeLabel = WQMBackupLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor);
         [_sizeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         _stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, texts, _lock, _sizeLabel]];
@@ -704,7 +698,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     _badge.layer.borderColor = [WQMBackupSoftColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     NSString *name = backup.displayName.length ? backup.displayName : backup.bundleIdentifier;
     _titleLabel.attributedText = WQMBackupTitleWithNote(name ?: @"", backup.note,
-        WQMBackupFont(15.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
+        WQMScaledFont(15.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
     NSString *when = timeOnly ? WQMBackupClockText(backup.createdAt) : WQMBackupTimestampText(backup.createdAt);
     _detailLabel.text = [NSString stringWithFormat:@"%@ · %@", when, WQMBackupKindText(backup)];
     _sizeLabel.text = WQMBackupSizeText(backup);
@@ -735,7 +729,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _label = WQMBackupLabel(WQMBackupFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 26), UIColor.secondaryLabelColor);
+        _label = WQMBackupLabel(WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 26), UIColor.secondaryLabelColor);
         _label.numberOfLines = 0;
         _label.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:_label];
@@ -773,8 +767,8 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         _image = [UIImageView new];
         _image.tintColor = UIColor.tertiaryLabelColor;
         _image.contentMode = UIViewContentModeCenter;
-        _title = WQMBackupLabel(WQMBackupFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor);
-        _detail = WQMBackupLabel(WQMBackupFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26), UIColor.secondaryLabelColor);
+        _title = WQMBackupLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor);
+        _detail = WQMBackupLabel(WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26), UIColor.secondaryLabelColor);
         for (UILabel *label in @[_title, _detail]) {
             label.numberOfLines = 0;
             label.textAlignment = NSTextAlignmentCenter;

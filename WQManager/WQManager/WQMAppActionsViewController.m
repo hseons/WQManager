@@ -39,12 +39,6 @@ static UIColor *WQMActionsHairlineColor(void)
     }];
 }
 
-static UIFont *WQMActionsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 /// A symbol on a white disc, as the home screen draws app icons.
 static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
@@ -93,8 +87,8 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         titleLabel.text = title;
         titleLabel.textColor = UIColor.labelColor;
         titleLabel.numberOfLines = 0;
-        titleLabel.font = tile ? WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
-                               : WQMActionsFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
+        titleLabel.font = tile ? WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
+                               : WQMScaledFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
         titleLabel.textAlignment = tile ? NSTextAlignmentCenter : NSTextAlignmentNatural;
 
         UIStackView *stack;
@@ -332,7 +326,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 
     UILabel *name = [UILabel new];
     name.text = _app.displayName ?: _app.bundleIdentifier;
-    name.font = WQMActionsFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
+    name.font = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
     name.textColor = UIColor.labelColor;
     name.numberOfLines = 0;
     name.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -359,7 +353,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         copy.contentInsets = NSDirectionalEdgeInsetsMake(3, 9, 3, 9);
         copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
             NSMutableDictionary *attributes = [incoming mutableCopy];
-            attributes[NSFontAttributeName] = WQMActionsFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
+            attributes[NSFontAttributeName] = WQMScaledFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
             return attributes;
         };
         UIButton *copyButton = [UIButton buttonWithConfiguration:copy primaryAction:nil];
@@ -441,7 +435,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     UILabel *label = [UILabel new];
     label.text = text;
     label.textColor = color;
-    label.font = WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
+    label.font = WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
     label.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *chip = [UIView new];
     chip.backgroundColor = WQMActionsSoftColor();
@@ -482,12 +476,12 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         return attributes;
     };
     pill.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
+        attributes[NSFontAttributeName] = WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];

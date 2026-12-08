@@ -140,7 +140,7 @@
 
     UILabel *name = [UILabel new];
     name.text = _displayName;
-    name.font = WQMBackupFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
+    name.font = WQMScaledFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
     name.numberOfLines = 0;
     name.accessibilityTraits = UIAccessibilityTraitHeader;
     UILabel *bundle = [UILabel new];
@@ -219,7 +219,7 @@
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        attributes[NSFontAttributeName] = WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
@@ -230,7 +230,7 @@
 - (UIView *)chipWithText:(NSString *)text symbol:(NSString *)symbol
 {
     UILabel *label = [UILabel new];
-    label.font = WQMBackupFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
+    label.font = WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
     label.textColor = UIColor.labelColor;
     label.numberOfLines = 0;
     if (symbol) {

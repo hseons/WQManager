@@ -23,12 +23,6 @@ static const NSUInteger WQMTreemapLimit = 12;
 
 #pragma mark - Look
 
-static UIFont *WQMAuditFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 /// The soft grey of the list capsules.
 static UIColor *WQMAuditSoftColor(void)
 {
@@ -151,7 +145,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _title = WQMAuditLabel(WQMAuditFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+        _title = WQMAuditLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
         _title.accessibilityTraits = UIAccessibilityTraitHeader;
         _hint = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
         [_hint setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -223,14 +217,14 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _badge.translatesAutoresizingMaskIntoConstraints = NO;
         [_square addSubview:_badge];
 
-        _name = WQMAuditLabel(WQMAuditFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _name = WQMAuditLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
         _name.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        _detail = WQMAuditLabel(WQMAuditFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
+        _detail = WQMAuditLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
         _detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_name, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
-        _size = WQMAuditLabel(WQMMotionTabularFont(WQMAuditFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
+        _size = WQMAuditLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
         [_size setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_size setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
@@ -362,13 +356,13 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         icon.backgroundColor = UIColor.systemBackgroundColor;
         icon.layer.cornerRadius = 21;
         icon.translatesAutoresizingMaskIntoConstraints = NO;
-        _title = WQMAuditLabel(WQMAuditFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
-        _detail = WQMAuditLabel(WQMAuditFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
+        _title = WQMAuditLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
+        _detail = WQMAuditLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
 
-        _save = WQMAuditLabel(WQMAuditFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
+        _save = WQMAuditLabel(WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
         _save.translatesAutoresizingMaskIntoConstraints = NO;
         UIView *saveBox = [UIView new];
         saveBox.backgroundColor = UIColor.systemBackgroundColor;
@@ -516,7 +510,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _spinner.translatesAutoresizingMaskIntoConstraints = NO;
         [disc addSubview:_icon];
         [disc addSubview:_spinner];
-        _title = WQMAuditLabel(WQMAuditFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
+        _title = WQMAuditLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
         _title.textAlignment = NSTextAlignmentCenter;
         _detail = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         _detail.textAlignment = NSTextAlignmentCenter;
@@ -672,7 +666,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     [_treemap.heightAnchor constraintEqualToConstant:156].active = YES;
     __weak typeof(self) weakSelf = self;
     _treemap.selectionHandler = ^(NSUInteger index) { [weakSelf focusFileAtIndex:index]; };
-    _legendLabel = WQMAuditLabel(WQMAuditFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
+    _legendLabel = WQMAuditLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
 
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[caption, _totalLabel, _treemap, _legendLabel]];
     content.axis = UILayoutConstraintAxisVertical;
@@ -722,8 +716,8 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 
 - (void)renderTotal:(double)bytes
 {
-    UIFont *number = WQMMotionTabularFont(WQMAuditFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *unit = WQMAuditFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
+    UIFont *number = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *unit = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
     if (_loading || (!_largeFiles.count && bytes < 1)) {
         _totalLabel.attributedText = [[NSAttributedString alloc] initWithString:@"—" attributes:@{
             NSFontAttributeName: number, NSForegroundColorAttributeName: UIColor.labelColor}];

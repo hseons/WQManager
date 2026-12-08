@@ -124,11 +124,11 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     [icon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UILabel *title = [UILabel new];
     title.text = WQML(@"BACKUPS_RECOVERY_BANNER", @"有一次恢复没有完成");
-    title.font = WQMBackupFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+    title.font = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
     title.adjustsFontForContentSizeCategory = YES;
     title.numberOfLines = 0;
     _bannerDetail = [UILabel new];
-    _bannerDetail.font = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    _bannerDetail.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     _bannerDetail.adjustsFontForContentSizeCategory = YES;
     _bannerDetail.textColor = UIColor.secondaryLabelColor;
     _bannerDetail.numberOfLines = 0;
@@ -144,7 +144,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     fix.contentInsets = NSDirectionalEdgeInsetsMake(7, 12, 7, 12);
     fix.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
+        attributes[NSFontAttributeName] = WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
         return attributes;
     };
     _recoveryButton = [UIButton buttonWithConfiguration:fix primaryAction:nil];
@@ -197,7 +197,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28);
+        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
@@ -211,7 +211,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     _card = [WQMHeroCardView new];
     _card.layer.cornerRadius = 28;
 
-    _captionLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
+    _captionLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
                                   color:UIColor.secondaryLabelColor];
     _captionLabel.text = WQML(@"BACKUPS_USAGE_TITLE", @"备份占用");
     _appsLabel = [self labelWithFont:_captionLabel.font color:UIColor.secondaryLabelColor];
@@ -220,13 +220,13 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     UIStackView *caption = [[UIStackView alloc] initWithArrangedSubviews:@[_captionLabel, _appsLabel]];
     caption.spacing = 8;
 
-    _valueLabel = [self labelWithFont:WQMBackupFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)
+    _valueLabel = [self labelWithFont:WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)
                                 color:UIColor.labelColor];
     _valueLabel.accessibilityIdentifier = @"backups.usage";
     _bar = [WQMSegmentBarView new];
-    _legendLabel = [self labelWithFont:WQMBackupFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22)
+    _legendLabel = [self labelWithFont:WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22)
                                  color:UIColor.secondaryLabelColor];
-    _statusLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
+    _statusLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
                                  color:UIColor.secondaryLabelColor];
 
     _findButton = [self pillWithTitle:WQML(@"BACKUP_RECOVERY_TITLE", @"找回文件") symbol:@"doc.text.magnifyingglass" primary:YES];
@@ -270,8 +270,8 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 {
     NSMutableAttributedString *text = [NSMutableAttributedString new];
     NSRange space = [value rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
-    UIFont *number = WQMMotionTabularFont(WQMBackupFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *small = WQMBackupFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
+    UIFont *number = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *small = WQMScaledFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
     NSString *head = space.location == NSNotFound ? value : [value substringToIndex:space.location];
     NSString *tail = space.location == NSNotFound ? @"" : [value substringFromIndex:space.location];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:head attributes:@{
@@ -305,7 +305,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     if (!count) {
         _valueLabel.attributedText = nil;
         _valueLabel.text = WQML(@"BACKUPS_EMPTY_TITLE", @"还没有备份");
-        _valueLabel.font = WQMBackupFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
+        _valueLabel.font = WQMScaledFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
         _statusLabel.attributedText = nil;
         _statusLabel.text = WQML(@"BACKUPS_EMPTY_DETAIL", @"还没有备份。可在“应用”页面选择 App 创建。");
         _valueLabel.accessibilityLabel = _valueLabel.text;
@@ -347,7 +347,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 
     NSMutableAttributedString *legend = [NSMutableAttributedString new];
     // Fresh fonts each time: once attributed text is set, a label's font is its first run's.
-    UIFont *legendFont = WQMBackupFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22);
+    UIFont *legendFont = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22);
     for (NSUInteger index = 0; index < fractions.count; index++) {
         // One item per line at accessibility sizes, so no name is split across lines.
         if (legend.length) [legend appendAttributedString:[[NSAttributedString alloc] initWithString:[self largeText] ? @"\n" : @"    "]];
@@ -367,7 +367,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     NSString *status = total
         ? [NSString stringWithFormat:WQML(@"BACKUPS_STATUS_VERIFIED", @"%lu 份清单完整，已校验"), (unsigned long)count]
         : WQML(@"BACKUPS_LEGACY_SIZE", @"清单完整 · 旧备份体积待统计");
-    UIFont *statusFont = WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    UIFont *statusFont = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     NSMutableAttributedString *statusText = [[NSMutableAttributedString alloc] initWithString:@"● " attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:statusFont.pointSize * 0.8],
         NSForegroundColorAttributeName: UIColor.systemGreenColor}];
@@ -621,7 +621,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     item.titleView = [UIView new];
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMBackupFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];

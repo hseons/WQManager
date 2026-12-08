@@ -234,12 +234,6 @@ static UIColor *WQMAppsSoftColor(void)
     }];
 }
 
-static UIFont *WQMAppsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 /// Colours of the bar segments: the three largest apps, the other apps, and
 /// everything else in use.
 static NSArray<UIColor *> *WQMAppsSegmentColors(void)
@@ -379,8 +373,8 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 
 - (void)updateFonts
 {
-    _titleLabel.font = WQMMotionTabularFont(WQMAppsFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24));
-    _detailLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    _titleLabel.font = WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24));
+    _detailLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
 }
 
 - (void)updateColors
@@ -533,7 +527,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     _card.layer.cornerRadius = 24;
 
     _captionLabel = [UILabel new];
-    _captionLabel.font = WQMAppsFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+    _captionLabel.font = WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
     _captionLabel.textColor = UIColor.secondaryLabelColor;
     _captionLabel.numberOfLines = 0;
     _captionLabel.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -557,7 +551,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     _storageBar = [WQMSegmentBarView new];
     // One small line under the bar: how full the device is, then where the index stands.
     _statusLabel = [UILabel new];
-    _statusLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    _statusLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
     _statusLabel.textColor = UIColor.tertiaryLabelColor;
     _statusLabel.numberOfLines = 0;
     _statusLabel.accessibilityIdentifier = @"apps.storage.status";
@@ -787,11 +781,11 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 {
     if (bytes >= 1) {
         _usedLabel.attributedText = WQMAppsSizeText(WQMFormatBytes((unsigned long long)bytes),
-            WQMMotionTabularFont(WQMAppsFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)),
-            WQMAppsFont(24, UIFontWeightSemibold, UIFontTextStyleTitle2, 40));
+            WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)),
+            WQMScaledFont(24, UIFontWeightSemibold, UIFontTextStyleTitle2, 40));
     } else {
         _usedLabel.attributedText = [[NSAttributedString alloc] initWithString:@"—" attributes:@{
-            NSFontAttributeName: WQMAppsFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56),
+            NSFontAttributeName: WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56),
             NSForegroundColorAttributeName: UIColor.labelColor}];
     }
 }
@@ -861,7 +855,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 - (UILabel *)sectionLabel:(NSString *)text
 {
     UILabel *label = [UILabel new];
-    label.font = WQMAppsFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
+    label.font = WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
     label.textColor = UIColor.labelColor;
     label.numberOfLines = 0;
     label.text = text;
@@ -942,7 +936,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     sort.contentInsets = NSDirectionalEdgeInsetsMake(10, 8, 10, 0);
     sort.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMAppsFont(14, UIFontWeightMedium, UIFontTextStyleSubheadline, 26);
+        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightMedium, UIFontTextStyleSubheadline, 26);
         return attributes;
     };
     _sortButton = [UIButton buttonWithConfiguration:sort primaryAction:nil];
@@ -1022,7 +1016,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     _legendLabel.hidden = !growth && !limited;
     if (_legendLabel.hidden) return;
     UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    UIFont *mark = WQMAppsFont(12, UIFontWeightHeavy, UIFontTextStyleCaption1, 22);
+    UIFont *mark = WQMScaledFont(12, UIFontWeightHeavy, UIFontTextStyleCaption1, 22);
     NSMutableAttributedString *text = [NSMutableAttributedString new];
     void (^add)(NSString *, UIColor *, NSString *) = ^(NSString *symbol, UIColor *color, NSString *meaning) {
         if (text.length) [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"     " attributes:@{NSFontAttributeName: font}]];
@@ -1096,9 +1090,9 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     _listRow.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     _tiles.alignment = large ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
     // Fonts built from UIFontMetrics are fixed at creation: rebuild them.
-    _captionLabel.font = WQMAppsFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
-    _statusLabel.font = WQMAppsFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
-    _listTitleLabel.font = WQMAppsFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
+    _captionLabel.font = WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+    _statusLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    _listTitleLabel.font = WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34);
     [_changesTile updateFonts];
     [_backupTile updateFonts];
     [self updateAppDataText];
@@ -1299,7 +1293,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     // No room beside the name at accessibility sizes: the mark and size go underneath.
     _row.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _row.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    _nameLabel.font = WQMAppsFont(16, UIFontWeightSemibold, UIFontTextStyleBody, 40);
+    _nameLabel.font = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleBody, 40);
 }
 
 - (void)configureWithApp:(WQMAppModel *)app growth:(long long)growth
@@ -1326,15 +1320,15 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 
     BOOL limited = !app.accessAvailable;
     NSString *growthText = growth > 0 ? [@"+" stringByAppendingString:WQMFormatBytes((unsigned long long)growth)] : nil;
-    _markLabel.font = WQMAppsFont(14, UIFontWeightHeavy, UIFontTextStyleSubheadline, 26);
+    _markLabel.font = WQMScaledFont(14, UIFontWeightHeavy, UIFontTextStyleSubheadline, 26);
     _markLabel.text = limited ? @"!" : growthText ? @"↑" : @"";
     _markLabel.textColor = limited ? UIColor.systemOrangeColor : UIColor.systemRedColor;
     _markLabel.hidden = _markLabel.text.length == 0;
 
-    _sizeLabel.font = WQMMotionTabularFont(WQMAppsFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26));
+    _sizeLabel.font = WQMMotionTabularFont(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26));
     _sizeLabel.text = app.formattedSize;
     _sizeLabel.textColor = app.sizeKnown ? UIColor.labelColor : UIColor.secondaryLabelColor;
-    _growthLabel.font = WQMAppsFont(10.5, UIFontWeightSemibold, UIFontTextStyleCaption2, 20);
+    _growthLabel.font = WQMScaledFont(10.5, UIFontWeightSemibold, UIFontTextStyleCaption2, 20);
     _growthLabel.text = growthText;
     _growthLabel.hidden = growthText == nil;
 
@@ -2224,7 +2218,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMAppsFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];

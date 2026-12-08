@@ -4,12 +4,6 @@
 #import "WQMSparklineView.h"
 #import "WQMTheme.h"
 
-static UIFont *WQMToolsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 /// The soft grey of the Apps list rows.
 static UIColor *WQMToolsSoftColor(void)
 {
@@ -103,7 +97,7 @@ static NSString *WQMToolsSignedBytes(long long change)
         self.accessibilityLabel = title;
         self.accessibilityValue = value.length ? [NSString stringWithFormat:@"%@，%@", value, subtitle] : subtitle;
 
-        UILabel *name = WQMToolsLabel(WQMToolsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
+        UILabel *name = WQMToolsLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
         name.text = title;
         UILabel *detail = WQMToolsLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         detail.text = subtitle;
@@ -115,7 +109,7 @@ static NSString *WQMToolsSignedBytes(long long change)
 
         NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(symbol, UIColor.systemBackgroundColor, 48), text] mutableCopy];
         if (value.length) {
-            UILabel *figure = WQMToolsLabel(WQMToolsFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24),
+            UILabel *figure = WQMToolsLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24),
                                             UIColor.labelColor, 1);
             figure.text = value;
             figure.translatesAutoresizingMaskIntoConstraints = NO;
@@ -264,7 +258,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     UIColor *tone = !_change || change == 0 ? UIColor.labelColor
         : change > 0 ? UIColor.systemRedColor : UIColor.systemGreenColor;
 
-    UILabel *name = WQMToolsLabel(WQMToolsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
+    UILabel *name = WQMToolsLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
     name.text = WQML(@"SPACE_CHANGES", @"空间变化");
     UILabel *detail = WQMToolsLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
     detail.text = _change ? WQML(@"SPACE_CHANGES_SINCE_LAST", @"较上次扫描")
@@ -289,7 +283,7 @@ static NSString *WQMToolsSignedBytes(long long change)
         [line setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         [parts addObject:line];
     }
-    UILabel *value = WQMToolsLabel(WQMMotionTabularFont(WQMToolsFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30)), tone, 1);
+    UILabel *value = WQMToolsLabel(WQMMotionTabularFont(WQMScaledFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30)), tone, 1);
     value.adjustsFontSizeToFitWidth = YES;
     value.minimumScaleFactor = 0.75;
     value.text = _change ? WQMToolsSignedBytes(change) : @"—";
@@ -359,10 +353,10 @@ static NSString *WQMToolsSignedBytes(long long change)
     arrow.translatesAutoresizingMaskIntoConstraints = NO;
     [NSLayoutConstraint activateConstraints:@[[arrow.widthAnchor constraintEqualToConstant:26],
                                               [arrow.heightAnchor constraintEqualToConstant:26]]];
-    UILabel *who = WQMToolsLabel(WQMToolsFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 1);
+    UILabel *who = WQMToolsLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 1);
     who.text = [NSString stringWithFormat:WQML(@"SPACE_CHANGES_TOP_APP", @"%@ 变大最多"), _growthName];
     who.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    UILabel *amount = WQMToolsLabel(WQMToolsFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24),
+    UILabel *amount = WQMToolsLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24),
                                     UIColor.systemRedColor, 1);
     amount.text = WQMToolsSignedBytes(_growthAmount);
     [amount setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -400,7 +394,7 @@ static NSString *WQMToolsSignedBytes(long long change)
 /// Same size and weight as "工具" and "应用列表" on the Apps screen, flush with the cards.
 - (UIView *)sectionLabel:(NSString *)text
 {
-    UILabel *label = WQMToolsLabel(WQMToolsFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+    UILabel *label = WQMToolsLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
     label.text = text;
     label.accessibilityTraits = UIAccessibilityTraitHeader;
     UIStackView *wrap = [[UIStackView alloc] initWithArrangedSubviews:@[label]];

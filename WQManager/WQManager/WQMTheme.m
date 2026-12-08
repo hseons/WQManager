@@ -257,6 +257,14 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 
 @end
 
+#pragma mark - Shared styling
+
+UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

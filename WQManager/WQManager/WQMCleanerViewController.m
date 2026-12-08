@@ -218,12 +218,12 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         [self.layer addSublayer:_track];
         if (showsCenter) {
             _valueLabel = [UILabel new];
-            _valueLabel.font = WQMMotionTabularFont(WQMBackupFont(diameter > 100 ? 17 : 13, UIFontWeightBold, UIFontTextStyleHeadline, 22));
+            _valueLabel.font = WQMMotionTabularFont(WQMScaledFont(diameter > 100 ? 17 : 13, UIFontWeightBold, UIFontTextStyleHeadline, 22));
             _valueLabel.adjustsFontSizeToFitWidth = YES;
             _valueLabel.minimumScaleFactor = 0.6;
             _valueLabel.textAlignment = NSTextAlignmentCenter;
             _captionLabel = [UILabel new];
-            _captionLabel.font = WQMBackupFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 16);
+            _captionLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 16);
             _captionLabel.textColor = UIColor.secondaryLabelColor;
             _captionLabel.textAlignment = NSTextAlignmentCenter;
             UIStackView *center = [[UIStackView alloc] initWithArrangedSubviews:@[_valueLabel, _captionLabel]];
@@ -527,14 +527,14 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         _ring = [[WQMCleanRingView alloc] initWithDiameter:116 lineWidth:14 showsCenter:YES];
         _ring.isAccessibilityElement = YES;
         _ring.accessibilityIdentifier = @"cleaner.ring";
-        _captionLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
-        _totalLabel = [self labelWithFont:WQMMotionTabularFont(WQMBackupFont(26, UIFontWeightBold, UIFontTextStyleTitle1, 44)) color:UIColor.labelColor];
+        _captionLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
+        _totalLabel = [self labelWithFont:WQMMotionTabularFont(WQMScaledFont(26, UIFontWeightBold, UIFontTextStyleTitle1, 44)) color:UIColor.labelColor];
         _pickedCounter = [WQMMotionCounter new];
         _totalCounter = [WQMMotionCounter new];
         _pickedTarget = -1;
         _totalTarget = -1;
         _centerCaption = WQML(@"CLEAN_PICKED", @"已选");
-        _countLabel = [self labelWithFont:WQMBackupFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26) color:UIColor.labelColor];
+        _countLabel = [self labelWithFont:WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26) color:UIColor.labelColor];
         UIStackView *summary = [[UIStackView alloc] initWithArrangedSubviews:@[_captionLabel, _totalLabel, _countLabel]];
         summary.axis = UILayoutConstraintAxisVertical;
         summary.spacing = 3;
@@ -553,7 +553,7 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         _legend = [UIStackView new];
         _legend.axis = UILayoutConstraintAxisVertical;
         _legend.spacing = 8;
-        _noteLabel = [self labelWithFont:WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
+        _noteLabel = [self labelWithFont:WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
 
         UIStackView *cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _legendRule, _legend, _noteLabel]];
         cardStack.axis = UILayoutConstraintAxisVertical;
@@ -563,10 +563,10 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         cardStack.translatesAutoresizingMaskIntoConstraints = NO;
         [_card addSubview:cardStack];
 
-        UILabel *listTitle = [self labelWithFont:WQMBackupFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 32) color:UIColor.labelColor];
+        UILabel *listTitle = [self labelWithFont:WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 32) color:UIColor.labelColor];
         listTitle.text = WQML(@"APP_CACHES", @"App 缓存");
         listTitle.accessibilityTraits = UIAccessibilityTraitHeader;
-        _selectionLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
+        _selectionLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
         _selectionLabel.textAlignment = NSTextAlignmentRight;
         _selectionLabel.accessibilityIdentifier = @"cleaner.selection";
         [_selectionLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -633,7 +633,7 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
     token.contentInsets = NSDirectionalEdgeInsetsMake(7, 13, 7, 13);
     token.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 26);
+        attributes[NSFontAttributeName] = WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 26);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:token primaryAction:nil];
@@ -659,11 +659,11 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
     dot.layer.cornerRadius = 4;
     [dot.widthAnchor constraintEqualToConstant:8].active = YES;
     [dot.heightAnchor constraintEqualToConstant:8].active = YES;
-    UILabel *nameLabel = [self labelWithFont:WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
+    UILabel *nameLabel = [self labelWithFont:WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24) color:UIColor.secondaryLabelColor];
     nameLabel.text = name;
     nameLabel.numberOfLines = 1;
     [nameLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    UILabel *sizeLabel = [self labelWithFont:WQMBackupFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 24) color:UIColor.labelColor];
+    UILabel *sizeLabel = [self labelWithFont:WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 24) color:UIColor.labelColor];
     sizeLabel.numberOfLines = 1;
     // A part left out of the clean is struck through.
     sizeLabel.attributedText = [[NSAttributedString alloc] initWithString:size attributes:picked ? @{} : @{
@@ -781,7 +781,7 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
     _legendRule.hidden = _legend.hidden;
 
     // A fresh font: once attributed text is set, the label's font is its first run's.
-    UIFont *noteFont = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    UIFont *noteFont = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     NSMutableAttributedString *note = [[NSMutableAttributedString alloc] initWithString:@"● " attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:noteFont.pointSize * 0.8],
         NSForegroundColorAttributeName: UIColor.systemOrangeColor}];
@@ -1034,7 +1034,7 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
         self.layer.cornerCurve = kCACornerCurveContinuous;
         _check = [[WQMCleanCheckView alloc] initWithDiameter:20];
         _name = [UILabel new];
-        _name.font = WQMBackupFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+        _name.font = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
         _name.adjustsFontForContentSizeCategory = YES;
         _path = [UILabel new];
         _path.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2]
@@ -1042,7 +1042,7 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
         _path.adjustsFontForContentSizeCategory = YES;
         _path.textColor = UIColor.secondaryLabelColor;
         _size = [UILabel new];
-        _size.font = WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _size.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
         _size.adjustsFontForContentSizeCategory = YES;
         _size.textColor = UIColor.secondaryLabelColor;
         [_size setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -1140,11 +1140,11 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
         _check = [[WQMCleanCheckView alloc] initWithDiameter:24];
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:48 iconSide:30];
         _nameLabel = [UILabel new];
-        _nameLabel.font = WQMBackupFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        _nameLabel.font = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         _nameLabel.adjustsFontForContentSizeCategory = YES;
         _nameLabel.numberOfLines = 0;
         _detailLabel = [UILabel new];
-        _detailLabel.font = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _detailLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
         _detailLabel.adjustsFontForContentSizeCategory = YES;
         _detailLabel.textColor = UIColor.secondaryLabelColor;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
@@ -1527,8 +1527,8 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
     NSMutableOrderedSet<NSString *> *reasons = [NSMutableOrderedSet new];
     for (WQMCleanItem *item in items) [reasons addObject:item.limitedReason ?: WQML(@"CLEAN_NOT_ELIGIBLE", @"不可清理")];
     NSString *detail = [reasons.array componentsJoinedByString:@"、"];
-    UIFont *bold = WQMBackupFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
-    UIFont *regular = WQMBackupFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+    UIFont *bold = WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+    UIFont *regular = WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:title attributes:@{
         NSFontAttributeName: bold, NSForegroundColorAttributeName: UIColor.labelColor}];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:detail] attributes:@{
@@ -1815,7 +1815,7 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
 
 - (void)applyTitle
 {
-    UIFont *font = WQMBackupFont(17, UIFontWeightMedium, UIFontTextStyleBody, 22);
+    UIFont *font = WQMScaledFont(17, UIFontWeightMedium, UIFontTextStyleBody, 22);
     _label.attributedText = [[NSAttributedString alloc] initWithString:_title ?: @"" attributes:@{
         NSFontAttributeName: font, NSKernAttributeName: @(0.05 * font.pointSize)}];
     _label.textColor = self.isEnabled ? UIColor.whiteColor : UIColor.secondaryLabelColor;
@@ -1826,7 +1826,7 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
 
 - (CGFloat)unit
 {
-    return WQMBackupFont(17, UIFontWeightMedium, UIFontTextStyleBody, 22).pointSize;
+    return WQMScaledFont(17, UIFontWeightMedium, UIFontTextStyleBody, 22).pointSize;
 }
 
 - (CGSize)intrinsicContentSize
@@ -1995,7 +1995,7 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
     self = [super initWithFrame:frame];
     if (self) {
         _caption = [UILabel new];
-        _caption.font = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _caption.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         _caption.textColor = UIColor.secondaryLabelColor;
         _caption.adjustsFontForContentSizeCategory = YES;
         _amount = [UILabel new];
@@ -2239,7 +2239,7 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     item.titleView = [UIView new];
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMBackupFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
     titleItem.hidesSharedBackground = YES;
