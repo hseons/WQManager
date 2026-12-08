@@ -1241,4 +1241,5 @@
 "SPACE_CHANGES_NONE_SHORT" = "No change";
 "SPACE_CHANGES_CHIP_TOP" = "%@ · %@ grew most";
 "BACKUP_CHIP_COUNT" = "%lu backups";
-"BACKUP_CHIP_LATEST" = "Latest %@ · %@";
+"BACKUP_CHIP_LATEST" = "Latest %@";
+"SPACE_CHANGES_CHIP_WAIT" = "Scan again to see";

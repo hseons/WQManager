@@ -110,6 +110,8 @@ static NSString *WQMToolsSignedBytes(long long change)
         UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[name, detail]];
         text.axis = UILayoutConstraintAxisVertical;
         text.spacing = 3;
+        // The words take the spare width; the figure's capsule stays as tight as its text.
+        [text setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
 
         NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(symbol, UIColor.systemBackgroundColor, 48), text] mutableCopy];
         if (value.length) {
@@ -130,6 +132,7 @@ static NSString *WQMToolsSignedBytes(long long change)
                 [pill.heightAnchor constraintGreaterThanOrEqualToConstant:32],
             ]];
             [figure setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            [figure setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
             [pill setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
             [pill setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
             [parts addObject:pill];
@@ -266,23 +269,32 @@ static NSString *WQMToolsSignedBytes(long long change)
     UILabel *detail = WQMToolsLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
     detail.text = _change ? WQML(@"SPACE_CHANGES_SINCE_LAST", @"较上次扫描")
                           : WQML(@"TOOLS_CHANGES_EMPTY", @"再扫描一次就能看到变化");
+    name.numberOfLines = 1;
     UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[name, detail]];
     text.axis = UILayoutConstraintAxisVertical;
     text.spacing = 3;
+    [text setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
+    [name setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
 
     NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(@"chart.line.uptrend.xyaxis", WQMToolsSoftColor(), 48), text] mutableCopy];
     if (_change && _samples.count >= 2) {
         WQMSparklineView *line = [WQMSparklineView new];
         [line setValues:_samples color:change == 0 ? UIColor.secondaryLabelColor : tone];
         line.translatesAutoresizingMaskIntoConstraints = NO;
-        [NSLayoutConstraint activateConstraints:@[[line.widthAnchor constraintEqualToConstant:64],
+        // The line gives way first when the row is tight: it may shrink, the words may not.
+        NSLayoutConstraint *lineWidth = [line.widthAnchor constraintEqualToConstant:56];
+        lineWidth.priority = UILayoutPriorityDefaultLow;
+        [NSLayoutConstraint activateConstraints:@[lineWidth, [line.widthAnchor constraintGreaterThanOrEqualToConstant:0],
                                                   [line.heightAnchor constraintEqualToConstant:28]]];
+        [line setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         [parts addObject:line];
     }
-    UILabel *value = WQMToolsLabel(WQMMotionTabularFont(WQMToolsFont(20, UIFontWeightBold, UIFontTextStyleTitle3, 32)), tone, 1);
+    UILabel *value = WQMToolsLabel(WQMMotionTabularFont(WQMToolsFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30)), tone, 1);
+    value.adjustsFontSizeToFitWidth = YES;
+    value.minimumScaleFactor = 0.75;
     value.text = _change ? WQMToolsSignedBytes(change) : @"—";
     [value setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [value setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [value setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     [parts addObject:value];
     [parts addObject:WQMToolsChevron(UIFontTextStyleFootnote)];
     UIStackView *head = [[UIStackView alloc] initWithArrangedSubviews:parts];

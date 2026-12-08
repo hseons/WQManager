@@ -893,7 +893,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
         tone = change > 0 ? UIColor.systemRedColor : UIColor.systemGreenColor;
     }
     NSString *detail;
-    if (!delta) detail = WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
+    if (!delta) detail = WQML(@"SPACE_CHANGES_CHIP_WAIT", @"再扫描一次可见");
     else if (grownApp.length) detail = [NSString stringWithFormat:WQML(@"SPACE_CHANGES_CHIP_TOP", @"%@ · %@最多"), name, grownApp];
     else if (change < 0) detail = [NSString stringWithFormat:@"%@ · %@", name, WQML(@"SPACE_CHANGES_SHRANK", @"整体变小了")];
     else detail = [NSString stringWithFormat:@"%@ · %@", name, WQML(@"SPACE_CHANGES_SINCE_LAST", @"较上次扫描")];
@@ -901,7 +901,8 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     _changesTile.titleLabel.textColor = tone;
     _changesTile.detailLabel.text = detail;
     _changesTile.accessibilityLabel = name;
-    _changesTile.accessibilityValue = !delta ? detail : [NSString stringWithFormat:@"%@，%@", headline, detail];
+    _changesTile.accessibilityValue = !delta ? WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描")
+                                             : [NSString stringWithFormat:@"%@，%@", headline, detail];
 }
 
 - (void)setLatestBackup:(WQMBackupRecord *)backup count:(NSUInteger)count
@@ -912,9 +913,8 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.locale = NSLocale.currentLocale;
         [formatter setLocalizedDateFormatFromTemplate:@"MMMd"];
-        NSString *name = backup.displayName.length ? backup.displayName : backup.bundleIdentifier;
-        detail = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_LATEST", @"最近 %@ · %@"),
-                  [formatter stringFromDate:backup.createdAt], name];
+        detail = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_LATEST", @"最近 %@"),
+                  [formatter stringFromDate:backup.createdAt]];
     } else {
         headline = WQML(@"TAB_BACKUPS", @"备份");
         detail = WQML(@"BACKUP_TILE_EMPTY", @"还没有备份");

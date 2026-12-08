@@ -1241,4 +1241,5 @@
 "SPACE_CHANGES_NONE_SHORT" = "没有变化";
 "SPACE_CHANGES_CHIP_TOP" = "%@ · %@最多";
 "BACKUP_CHIP_COUNT" = "%lu 份备份";
-"BACKUP_CHIP_LATEST" = "最近 %@ · %@";
+"BACKUP_CHIP_LATEST" = "最近 %@";
+"SPACE_CHANGES_CHIP_WAIT" = "再扫描一次可见";
