@@ -875,7 +875,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<WQMAuditFile *> *allFiles = [NSMutableArray new];
-        NSUInteger scanned = 0, skipped = 0;
         for (NSUInteger index = 0; index < apps.count; index++) {
             if (cancellation.cancelled) break;
             WQMAppModel *app = apps[index];
@@ -884,7 +883,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
                     WQML(@"AUDIT_PROGRESS", @"正在扫描 %lu/%lu · %@"),
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
-            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) { skipped++; continue; }
+            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) continue;
             int access = WQMOpenAppContainer(app);
             WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
             if (access >= 0) close(access);
@@ -892,9 +891,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
                 [allFiles addObjectsFromArray:[WQMFileAudit filesFromCatalog:catalog appName:app.displayName
                                                             bundleIdentifier:app.bundleIdentifier
                                                                containerPath:app.containerPath includeCaches:NO]];
-                scanned++;
-            } else {
-                skipped++;
             }
             wq_drop_grant(app.containerPath);
         }
@@ -913,7 +909,6 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
             self->_cancelled = cancellation.cancelled;
             self->_largeFiles = large;
             self->_duplicateGroups = duplicates;
-            self->_captionLabel.accessibilityValue = [NSString stringWithFormat:@"scanned:%lu skipped:%lu", (unsigned long)scanned, (unsigned long)skipped];
             // The first full result plays the entrance; a rescan just settles in.
             BOOL entrance = !self->_entered && !self->_cancelled && self.view.window != nil;
             if (entrance) self->_entered = YES;
