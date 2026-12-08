@@ -125,7 +125,7 @@
     WQMBackupScopeDescriptor *quick = [WQMBackupScopeDescriptor new];
     quick.scope = WQMBackupScopeQuick;
     quick.title = WQML(@"QUICK_BACKUP", @"快速备份");
-    quick.detail = WQML(@"QUICK_BACKUP_DETAIL", @"备份 Documents 与 Library，不包含 tmp。");
+    quick.detail = WQML(@"QUICK_BACKUP_DETAIL", @"备份 Documents 与 Library，不包含 Library/Caches 和 tmp。");
     quick.relativePaths = @[@"Documents", @"Library"];
 
     WQMBackupScopeDescriptor *full = [WQMBackupScopeDescriptor new];

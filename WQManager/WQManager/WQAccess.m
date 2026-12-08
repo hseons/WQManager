@@ -1825,7 +1825,7 @@ static BOOL wq_sync_entry(int parent, NSString *name, void (^consumeEntry)(void)
     return ok;
 }
 
-static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir,
+static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSString *> *excludedNames,
                                  void (^consumeEntry)(void), NSString **errorText)
 {
     srcDir = WQCanonicalVarPath(srcDir);
@@ -1855,6 +1855,7 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir,
     BOOL allOk = YES;
     NSString *firstFailure = nil;
     for (NSString *name in children) {
+        if ([excludedNames containsObject:name]) continue;
         if (!wq_directory_current(srcDir, source) || !wq_directory_current(dstDir, destination)) {
             allOk = NO; firstFailure = firstFailure ?: @"A copy root changed during copying"; break;
         }
@@ -1915,12 +1916,50 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir,
 BOOL wq_copy_contents_paced(NSString *srcDir, NSString *dstDir,
                             void (^consumeEntry)(void), NSString **errorText)
 {
-    return wq_copy_contents_impl(srcDir, dstDir, consumeEntry, errorText);
+    return wq_copy_contents_impl(srcDir, dstDir, nil, consumeEntry, errorText);
+}
+
+BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir, NSSet<NSString *> *excludedNames,
+                                      void (^consumeEntry)(void), NSString **errorText)
+{
+    return wq_copy_contents_impl(srcDir, dstDir, excludedNames, consumeEntry, errorText);
+}
+
+BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *parent = dst.stringByDeletingLastPathComponent;
+    NSString *staged = [parent stringByAppendingPathComponent:
+                        [@".wq-recopy-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSError *error = nil;
+    BOOL copied = [fm copyItemAtPath:src toPath:staged error:&error];
+    if (!copied && wq_grant(src)) {
+        [fm removeItemAtPath:staged error:nil];
+        error = nil;
+        copied = [fm copyItemAtPath:src toPath:staged error:&error];
+    }
+    if (!copied) {
+        [fm removeItemAtPath:staged error:nil];
+        if (errorText) *errorText = error.localizedDescription ?: wq_errno(errno);
+        return NO;
+    }
+    struct stat existing;
+    BOOL exists = lstat(dst.fileSystemRepresentation, &existing) == 0;
+    // Swap when something is already there, so the old copy is never lost
+    // before the new one is in place; then drop the old one.
+    if (renamex_np(staged.fileSystemRepresentation, dst.fileSystemRepresentation,
+                   exists ? RENAME_SWAP : RENAME_EXCL) != 0) {
+        if (errorText) *errorText = wq_errno(errno);
+        [fm removeItemAtPath:staged error:nil];
+        return NO;
+    }
+    if (exists) [fm removeItemAtPath:staged error:nil];
+    return YES;
 }
 
 BOOL wq_copy_contents(NSString *srcDir, NSString *dstDir, NSString **errorText)
 {
-    return wq_copy_contents_impl(srcDir, dstDir, nil, errorText);
+    return wq_copy_contents_impl(srcDir, dstDir, nil, nil, errorText);
 }
 
 // Container-manager enumeration is a second, permission-independent way to

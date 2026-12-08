@@ -144,6 +144,18 @@ BOOL wq_copy_contents(NSString *srcDir, NSString *dstDir, NSString *_Nullable *_
 BOOL wq_copy_contents_paced(NSString *srcDir, NSString *dstDir,
                             void (^ _Nullable consumeEntry)(void),
                             NSString *_Nullable *_Nullable errorText);
+// Same, leaving out the children of srcDir named in `excludedNames`
+// (for a backup that does not keep Library/Caches, for example).
+BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir,
+                                      NSSet<NSString *> *_Nullable excludedNames,
+                                      void (^ _Nullable consumeEntry)(void),
+                                      NSString *_Nullable *_Nullable errorText);
+
+// Copies one item (file, folder with its contents, or link) from `src` to
+// `dst`, replacing what is at `dst`. For a backup that re-reads an entry that
+// changed while the whole tree was being copied. `dst` must be in this app's
+// own storage; its parent must exist.
+BOOL wq_copy_entry(NSString *src, NSString *dst, NSString *_Nullable *_Nullable errorText);
 
 // MCM container identifier (bundle or group id) of a container folder.
 NSString *_Nullable wq_container_label(NSString *dir);

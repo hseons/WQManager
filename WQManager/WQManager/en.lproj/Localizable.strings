@@ -189,7 +189,6 @@
 "BACKUP_ERROR_MISSING_HASH" = "%@ is missing a content hash";
 "BACKUP_ERROR_MISSING_PART" = "The backup is missing the %@ directory";
 "BACKUP_ERROR_NO_ACCESS" = "The app is missing valid access or container identity";
-"BACKUP_ERROR_PART_CHANGED" = "%@ changed during copying or was copied incompletely";
 "BACKUP_ERROR_PART_NOT_DIRECTORY" = "%@ is not a directory";
 "BACKUP_ERROR_PUBLISH" = "Could not publish the backup (errno %d)";
 "BACKUP_ERROR_READ_PART" = "Could not read %@";
@@ -291,7 +290,7 @@
 "OPERATION_SAFETY_BACKUP" = "Safety Backup";
 "PREPARING" = "Preparing…";
 "PREPARING_SCAN" = "Preparing Scan";
-"QUICK_BACKUP_DETAIL" = "Backs up Documents and Library; excludes tmp.";
+"QUICK_BACKUP_DETAIL" = "Backs up Documents and Library, without Library/Caches or tmp.";
 "READING" = "Reading";
 "RECORD_COUNT" = "%lu records";
 "RECOVERY_ACTION" = "Repair Interruption";
@@ -1356,10 +1355,4 @@
 "LENS_TRASH_DELETE_FAILED" = "Could not delete. The item is still in the recycle bin.";
 "LENS_TRASH_CLEAR_FAILED" = "Some items could not be deleted and are still in the recycle bin.";
 "LENS_DELETE_DONE" = "Deleted %lu items";
-"BACKUP_DIAG_SOURCE_CHANGED" = "%lu items changed while copying, such as %@";
-"BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "The source differs before and after copying, but no item changed during the copy was found (something may have been deleted)";
-"BACKUP_DIAG_COPY_DIFFERS" = "The copy differs from the original: %@";
-"BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "they match when compared again";
-"BACKUP_DIAG_REMOVED" = "Removed";
-"BACKUP_DIAG_ADDED" = "Added";
-"BACKUP_DIAG_MODIFIED" = "Changed";
+"BACKUP_CHANGED_DURING" = "%lu files kept changing during the backup; it keeps the last version read.";

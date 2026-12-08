@@ -189,7 +189,6 @@
 "BACKUP_ERROR_MISSING_HASH" = "%@ 缺少内容哈希";
 "BACKUP_ERROR_MISSING_PART" = "备份缺少 %@ 目录";
 "BACKUP_ERROR_NO_ACCESS" = "当前 App 缺少有效访问或容器身份";
-"BACKUP_ERROR_PART_CHANGED" = "%@ 在复制过程中发生变化或复制不完整";
 "BACKUP_ERROR_PART_NOT_DIRECTORY" = "%@ 不是目录";
 "BACKUP_ERROR_PUBLISH" = "无法发布备份（errno %d）";
 "BACKUP_ERROR_READ_PART" = "无法读取 %@";
@@ -291,7 +290,7 @@
 "OPERATION_SAFETY_BACKUP" = "安全备份";
 "PREPARING" = "准备中…";
 "PREPARING_SCAN" = "准备扫描";
-"QUICK_BACKUP_DETAIL" = "备份 Documents 与 Library，不包含 tmp。";
+"QUICK_BACKUP_DETAIL" = "备份 Documents 与 Library，不包含 Library/Caches 和 tmp。";
 "READING" = "读取中";
 "RECORD_COUNT" = "%lu 条";
 "RECOVERY_ACTION" = "修复中断";
@@ -1356,10 +1355,4 @@
 "LENS_TRASH_DELETE_FAILED" = "无法删除，这个项目仍在回收站里。";
 "LENS_TRASH_CLEAR_FAILED" = "部分项目无法删除，仍在回收站里。";
 "LENS_DELETE_DONE" = "删除 %lu 项";
-"BACKUP_DIAG_SOURCE_CHANGED" = "拷贝期间有 %lu 项被改动，如 %@";
-"BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "拷贝前后源目录不一致，但找不到拷贝期间改动的项（可能有项被删除）";
-"BACKUP_DIAG_COPY_DIFFERS" = "副本与原件不一致：%@";
-"BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "现在再比已经一致";
-"BACKUP_DIAG_REMOVED" = "删除";
-"BACKUP_DIAG_ADDED" = "新增";
-"BACKUP_DIAG_MODIFIED" = "修改";
+"BACKUP_CHANGED_DURING" = "%lu 个文件在备份期间一直在变化，备份里保存的是最后一次读到的版本。";
