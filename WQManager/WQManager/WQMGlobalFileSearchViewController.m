@@ -1,4 +1,5 @@
 #import "WQMGlobalFileSearchViewController.h"
+#import "WQMFileIndex.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
@@ -877,18 +878,19 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
             });
             if (app.bundleIdentifier.length && app.accessAvailable && app.identityKnown) {
                 WQM_PERF_BEGIN(perfItem);
-                int access = WQMOpenAppContainer(app);
-                WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
-                if (access >= 0) close(access);
-                WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@",
-                              (unsigned long)catalog.files.count, catalog && !catalog.complete ? [@", incomplete: " stringByAppendingString:catalog.incompleteReason ?: @"?"] : @"");
+                // Shared with Large Files: an app unchanged since the last walk is not walked again.
+                BOOL reused = NO;
+                WQMFileCatalog *catalog = [WQMFileIndex.shared catalogForApp:app cancellation:cancellation reused:&reused];
+                WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@%@",
+                              (unsigned long)catalog.files.count, reused ? @", reused" : @"",
+                              catalog && !catalog.complete ? [@", incomplete: " stringByAppendingString:catalog.incompleteReason ?: @"?"] : @"");
+                (void)reused;
                 NSArray<WQMAuditFile *> *files = nil;
                 if (catalog) {
                     files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
                                          bundleIdentifier:app.bundleIdentifier
                                             containerPath:app.containerPath includeCaches:NO];
                 }
-                wq_drop_grant(app.containerPath);
                 if (files.count) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         __strong typeof(weakSelf) self = weakSelf;
