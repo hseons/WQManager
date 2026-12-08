@@ -1199,3 +1199,7 @@
 "LENS_TRASH_DELETE_FAILED" = "Could not delete. The item is still in the recycle bin.";
 "LENS_TRASH_CLEAR_FAILED" = "Some items could not be deleted and are still in the recycle bin.";
 "LENS_DELETE_DONE" = "Deleted %lu items";
+"BACKUP_DIAG_SOURCE_CHANGED" = "%lu items changed while copying, such as %@";
+"BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "The source differs before and after copying, but no item changed during the copy was found (something may have been deleted)";
+"BACKUP_DIAG_COPY_DIFFERS" = "The copy differs from the original: %@";
+"BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "they match when compared again";

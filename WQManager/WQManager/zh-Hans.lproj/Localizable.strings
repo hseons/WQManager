@@ -1199,3 +1199,7 @@
 "LENS_TRASH_DELETE_FAILED" = "无法删除，这个项目仍在回收站里。";
 "LENS_TRASH_CLEAR_FAILED" = "部分项目无法删除，仍在回收站里。";
 "LENS_DELETE_DONE" = "删除 %lu 项";
+"BACKUP_DIAG_SOURCE_CHANGED" = "拷贝期间有 %lu 项被改动，如 %@";
+"BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "拷贝前后源目录不一致，但找不到拷贝期间改动的项（可能有项被删除）";
+"BACKUP_DIAG_COPY_DIFFERS" = "副本与原件不一致：%@";
+"BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "现在再比已经一致";

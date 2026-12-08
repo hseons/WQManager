@@ -16,6 +16,8 @@
 // stubs replace only the privileged access bridge, including one copy failure.
 static NSString *containerRoot;
 static NSUInteger failTargetCopies;
+// Set: the next backup copy loosens the mode of one copied file, so the copy no longer matches.
+static BOOL loosenNextCopy;
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -35,6 +37,18 @@ BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^cons
     for (NSString *child in children) {
         if (![fm copyItemAtPath:[source stringByAppendingPathComponent:child] toPath:[destination stringByAppendingPathComponent:child] error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
         if (consume) consume();
+        if (loosenNextCopy) {
+            NSString *copied = [destination stringByAppendingPathComponent:child];
+            BOOL directory = NO;
+            if ([fm fileExistsAtPath:copied isDirectory:&directory] && directory) {
+                for (NSString *leaf in [fm subpathsOfDirectoryAtPath:copied error:nil]) {
+                    NSString *file = [copied stringByAppendingPathComponent:leaf];
+                    if ([fm fileExistsAtPath:file isDirectory:&directory] && !directory) {
+                        chmod(file.fileSystemRepresentation, 0666); loosenNextCopy = NO; break;
+                    }
+                }
+            }
+        }
         if (failTargetCopies && [destination hasPrefix:[containerRoot stringByAppendingString:@"/"]]) {
             failTargetCopies -= 1; if (reason) *reason = @"injected apply failure"; return NO;
         }
@@ -155,6 +169,14 @@ int main(void) { @autoreleasepool {
     gRunState = WQAppRunStateRunning; finished = NO; __block WQMBackupRecord *whileRunning = backup;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { whileRunning = record; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && whileRunning == nil, @"a running app is not backed up");
+    // A copy that differs from its source fails the backup, and the message names the entry and the field.
+    gRunState = WQAppRunStateNotRunning; loosenNextCopy = YES; finished = NO;
+    __block WQMBackupRecord *loosened = backup; __block NSString *loosenedMessage = nil;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { loosened = record; loosenedMessage = error.localizedDescription; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && loosened == nil, @"a copy that differs from its source fails the backup");
+    Check([loosenedMessage containsString:@"Library/Preferences/"] && [loosenedMessage containsString:@"mode"] &&
+          [loosenedMessage containsString:@"0666"], @"the failure names the differing entry and its mode");
+    loosenNextCopy = NO;
     gRunState = WQAppRunStateNotRunning;
     Check(backup.formatVersion == 3 && [backup.requestedParts isEqual:@[@"Library/Preferences"]], @"partial restore scope round-trips");
     __block NSURL *exportURL;
