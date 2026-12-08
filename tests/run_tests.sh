@@ -324,3 +324,8 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" \
   "$ROOT/tests/WQMFileIndexTests.m" -o "$OUTPUT_DIR/WQMFileIndexTests"
 "$OUTPUT_DIR/WQMFileIndexTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQGrantTable.m" \
+  "$ROOT/tests/WQGrantTableTests.m" -o "$OUTPUT_DIR/WQGrantTableTests"
+"$OUTPUT_DIR/WQGrantTableTests"

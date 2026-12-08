@@ -204,12 +204,12 @@ static dispatch_queue_t WQMScanQueue(void)
 {
     WQMAppModel *snapshot = [app snapshotCopy];
     dispatch_async(WQMScanQueue(), ^{
-        int fd = WQMOpenAppContainer(snapshot);
+        int fd = WQMBorrowAppContainer(snapshot);
         BOOL valid = fd >= 0;
         if (valid) close(fd);
         unsigned long long bytes = 0;
         WQMeasureResult measured = valid ? wq_measure_tree(snapshot.containerPath, cancellation, &bytes) : WQMeasureResultLimited;
-        wq_drop_grant(snapshot.containerPath);
+        if (valid) wq_grant_release(snapshot.containerPath);
         snapshot.dataSize = bytes;
         snapshot.sizeKnown = valid && measured == WQMeasureResultKnown;
         snapshot.accessAvailable = valid;
@@ -403,7 +403,7 @@ static dispatch_queue_t WQMScanQueue(void)
                                (unsigned long)index, (unsigned long)containers.count,
                                container.lastPathComponent]);
             WQMScanDiagSetStage(index, @"grant");
-            BOOL granted = wq_grant(container);
+            BOOL granted = wq_grant_acquire(container);
             CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagSetStage(index, @"label");
             NSString *bundleID = wq_container_label(container);
@@ -436,7 +436,7 @@ static dispatch_queue_t WQMScanQueue(void)
                 WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
                 WQMeasureResult measured = wq_measure_tree_budgeted(container, cancellation, &bytes, budget);
                 if (measured == WQMeasureResultCancelled) {
-                    wq_drop_grant(container);
+                    wq_grant_release(container);
                     result.cancelled = YES;
                     break;
                 }
@@ -455,7 +455,7 @@ static dispatch_queue_t WQMScanQueue(void)
             // large scans. The measurement is done, so give the token back.
             CFAbsoluteTime t3 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagSetStage(index, @"drop");
-            wq_drop_grant(container);
+            if (granted) wq_grant_release(container);
             WQMScanDiagAppend([NSString stringWithFormat:
                 @"%lu/%lu grant=%.0fms label=%.0fms measure=%.0fms ok=%d %@\n",
                 (unsigned long)index, (unsigned long)containers.count,
@@ -487,18 +487,19 @@ static dispatch_queue_t WQMScanQueue(void)
                 @autoreleasepool {
                     WQM_PERF_BEGIN(perfItem);
                     NSString *path = app.containerPath;
-                    if (path.length && wq_grant(path)) {
+                    BOOL borrowed = path.length && wq_grant_acquire(path);
+                    if (borrowed) {
                         unsigned long long bytes = 0;
                         WQMeasureResult measured = wq_measure_tree(path, cancellation, &bytes);
                         if (measured == WQMeasureResultCancelled) {
-                            wq_drop_grant(path);
+                            wq_grant_release(path);
                             result.cancelled = YES;
                             break;
                         }
                         app.dataSize = bytes;
                         app.sizeKnown = measured != WQMeasureResultLimited;
+                        wq_grant_release(path);
                     }
-                    if (path.length) wq_drop_grant(path);
                     WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
                 }
                 publish(apps);

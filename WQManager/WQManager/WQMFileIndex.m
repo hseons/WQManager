@@ -77,8 +77,8 @@ static WQMFileIndexSignature WQMFileIndexReadSignature(int fd)
     if (!app.containerPath.length) return nil;
     NSString *key = app.containerPath;
     @synchronized ([self lockForKey:key]) {
-        int access = WQMOpenAppContainer(app);
-        if (access < 0) { wq_drop_grant(app.containerPath); return nil; }
+        int access = WQMBorrowAppContainer(app);
+        if (access < 0) return nil;
         WQMFileIndexSignature current = WQMFileIndexReadSignature(access);
         WQMFileIndexEntry *entry;
         @synchronized (self) { entry = _entries[key]; }
@@ -97,7 +97,7 @@ static WQMFileIndexSignature WQMFileIndexReadSignature(int fd)
             }
         }
         close(access);
-        wq_drop_grant(app.containerPath);
+        wq_grant_release(app.containerPath);
         return catalog;
     }
 }

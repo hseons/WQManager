@@ -18,6 +18,8 @@ static void Check(BOOL ok, NSString *message)
 // The privileged access bridge is not exercised here; the linked services only need
 // these to resolve at link time.
 BOOL wq_grant(NSString *path) { return YES; }
+BOOL wq_grant_acquire(NSString *path) { return YES; }
+void wq_grant_release(NSString *path) { }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return @"com.fixture.card"; }
 int wq_process_id_for_bundle(NSString *bundleID) { return 0; }

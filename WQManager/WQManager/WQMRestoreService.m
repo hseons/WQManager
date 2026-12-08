@@ -516,7 +516,11 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
     };
     __block WQMOperationRecord *operation = nil;
+    // Borrowed for the whole restore once the target is validated, and given back
+    // in finish, which every exit goes through.
+    __block NSString *borrowedPath = nil;
     void (^finish)(BOOL, NSString *, NSError *) = ^(BOOL success, NSString *message, NSError *error) {
+        if (borrowedPath) { wq_grant_release(borrowedPath); borrowedPath = nil; }
         if (operation) {
             if (operation.status == WQMOperationStatusRunning) {
                 operation.status = success ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
@@ -557,7 +561,12 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             finish(NO, WQML(@"RESTORE_ERROR_UNKNOWN_SCOPE", @"备份范围无法识别。"), nil);
             return;
         }
-        if (!WQMRestoreValidateApp(app, NO, &reason)) {
+        if (WQMRestoreValidateApp(app, NO, &reason)) {
+            // Validation made the grant; borrow it so it lasts the whole restore.
+            if (wq_grant_acquire(app.containerPath)) borrowedPath = app.containerPath;
+            else reason = WQML(@"RESTORE_ERROR_GRANT_FAILED", @"无法取得目标 App 的访问权限");
+        }
+        if (!borrowedPath) {
             finish(NO, reason ?: WQML(@"RESTORE_ERROR_TARGET_VALIDATION", @"目标 App 校验失败。"), nil);
             return;
         }

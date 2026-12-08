@@ -172,7 +172,11 @@ static BOOL WQMSyncDirectory(NSString *path)
         void (^report)(NSString *) = ^(NSString *status) {
             if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
         };
+        // Borrowed for the whole backup and given back in finish, which every
+        // exit goes through, so no other work can release it mid-copy.
+        __block NSString *borrowedPath = nil;
         void (^finish)(WQMBackupRecord *, NSError *) = ^(WQMBackupRecord *backup, NSError *error) {
+            if (borrowedPath) { wq_grant_release(borrowedPath); borrowedPath = nil; }
             if (operation) {
                 operation.status = backup ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
                 operation.finishedAt = NSDate.date;
@@ -237,7 +241,9 @@ static BOOL WQMSyncDirectory(NSString *path)
                                                             @"App 正在运行。请在多任务界面关闭它后再备份。")}]);
             return;
         }
-        if (!wq_grant(app.containerPath)) {
+        if (wq_grant_acquire(app.containerPath)) {
+            borrowedPath = app.containerPath;
+        } else {
             finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:5
                                         userInfo:@{NSLocalizedDescriptionKey:
                                                        WQML(@"BACKUP_ERROR_GRANT_FAILED",

@@ -26,6 +26,11 @@ static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
 BOOL wq_grant(NSString *path) { return YES; }
+// Backups and restores borrow the container's grant for their whole length and
+// must give every borrow back, however they end.
+static NSInteger gOutstandingBorrows;
+BOOL wq_grant_acquire(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows++; } return YES; }
+void wq_grant_release(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows--; } }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return @"com.fixture.restore"; }
 static WQAppRunState gRunState = WQAppRunStateNotRunning;
@@ -380,4 +385,5 @@ int main(void) { @autoreleasepool {
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];
     // Leave injected roots pointing at this test's directory until process exit:
     // a background retention callback must never fall back to real Documents.
+    Check(gOutstandingBorrows == 0, [NSString stringWithFormat:@"every borrowed grant was given back (%ld outstanding)", (long)gOutstandingBorrows]);
 } printf("WQM backup/restore integration tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }

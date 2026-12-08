@@ -33,3 +33,23 @@ static inline int WQMOpenAppContainer(WQMAppModel *app)
     }
     return fd;
 }
+
+/// The same as WQMOpenAppContainer, but borrows the grant (wq_grant_acquire), so
+/// no other work on the container can release it meanwhile. On success the
+/// caller closes the descriptor and calls wq_grant_release(app.containerPath);
+/// on failure nothing is left borrowed.
+static inline int WQMBorrowAppContainer(WQMAppModel *app)
+{
+    if (!app.accessAvailable || !app.identityKnown || !app.bundleIdentifier.length) return -1;
+    BOOL fixture = WQMAppContainerIsUIFixture(app);
+    if (!fixture && !wq_grant_acquire(app.containerPath)) return -1;
+    int fd = WQOpenDirectoryNoLinks(app.containerPath);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) != 0 || st.st_dev != app.containerDevice || st.st_ino != app.containerInode ||
+        (!fixture && ![wq_container_label(app.containerPath) isEqual:app.bundleIdentifier])) {
+        if (fd >= 0) close(fd);
+        if (!fixture) wq_grant_release(app.containerPath);
+        return -1;
+    }
+    return fd;
+}

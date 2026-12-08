@@ -13,6 +13,7 @@
 //
 
 #import "WQAccess.h"
+#import "WQGrantTable.h"
 #import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQCore.h"
@@ -281,8 +282,9 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
     return handle;
 }
 
-static NSMutableDictionary<NSString *, NSNumber *> *gGrants;
-static NSMutableArray<NSString *> *gGrantOrder;   // oldest first
+// Which paths hold a grant, in what order, and how many borrows each has; a
+// borrowed grant is neither dropped nor evicted (WQGrantTable).
+static WQGrantTable *gGrantTable;
 // The kernel limits how many sandbox extensions a process may hold. Keep a
 // bounded working set and release the oldest; released paths are simply
 // granted again when they are next used.
@@ -325,25 +327,17 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     if (systemError) *systemError = 0;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        gGrants = [NSMutableDictionary new];
-        gGrantOrder = [NSMutableArray new];
+        gGrantTable = [[WQGrantTable alloc] initWithLimit:kMaxGrants
+                                           releaseHandler:^(int64_t handle) { wq_release_handle(handle); }];
         gGrantLock = [NSRecursiveLock new];
     });
     NSString *key = wq_norm(path);
     [gGrantLock lock];
-    NSNumber *known = gGrants[key];
-    if (known != nil) {
-        [gGrantOrder removeObject:key];   // most recently used goes last
-        [gGrantOrder addObject:key];
+    if ([gGrantTable touch:key]) {   // most recently used goes last
         [gGrantLock unlock];
         return YES;
     }
-    while (gGrantOrder.count >= kMaxGrants) {
-        NSString *oldest = gGrantOrder.firstObject;
-        wq_release_handle(gGrants[oldest].longLongValue);
-        [gGrants removeObjectForKey:oldest];
-        [gGrantOrder removeObjectAtIndex:0];
-    }
+    [gGrantTable makeRoom];
     struct stat st;
     if (lstat(key.fileSystemRepresentation, &st) != 0) {
         if (failureCode) *failureCode = -11;
@@ -392,27 +386,50 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
         if (usedAlt != !wq_system_areas_reachable())
             wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
     }
-    if (handle >= 0) {  // failures are retried next time
-        gGrants[key] = @(handle);
-        [gGrantOrder addObject:key];
-    }
+    if (handle >= 0) [gGrantTable store:handle forKey:key];  // failures are retried next time
     if (handle < 0 && failureCode) *failureCode = (NSInteger)handle;
     if (handle == -10 && systemError) *systemError = EPERM;
     [gGrantLock unlock];
     return handle >= 0;
 }
 
+BOOL wq_grant_acquire(NSString *path)
+{
+    if (!wq_grant(path)) return NO;   // also creates the lock on first use
+    [gGrantLock lock];
+    // Granted again under the lock (a no-op when held), so the grant cannot be
+    // dropped between the check and the borrow. It may be one made elsewhere;
+    // borrowing it keeps it until the matching wq_grant_release. A path that
+    // needed no grant is not in the table, and its release is a no-op.
+    BOOL granted = wq_grant(path);
+    if (granted) [gGrantTable borrow:wq_norm(path)];
+    [gGrantLock unlock];
+    return granted;
+}
+
+void wq_grant_release(NSString *path)
+{
+    if (!gGrantLock) return;
+    [gGrantLock lock];
+    [gGrantTable giveBack:wq_norm(path)];
+    [gGrantLock unlock];
+}
+
+NSUInteger wq_grant_borrow_count(NSString *path)
+{
+    if (!gGrantLock) return 0;
+    [gGrantLock lock];
+    NSUInteger borrows = [gGrantTable borrowsForKey:wq_norm(path)];
+    [gGrantLock unlock];
+    return borrows;
+}
+
 void wq_drop_grant(NSString *path)
 {
     if (!gGrantLock) return;
-    NSString *key = wq_norm(path);
     [gGrantLock lock];
-    NSNumber *handle = gGrants[key];
-    if (handle != nil) {
-        wq_release_handle(handle.longLongValue);
-        [gGrants removeObjectForKey:key];
-        [gGrantOrder removeObject:key];
-    }
+    // Someone is still using it: the last wq_grant_release releases it.
+    [gGrantTable drop:wq_norm(path)];
     [gGrantLock unlock];
 }
 
