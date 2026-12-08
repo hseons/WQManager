@@ -70,6 +70,15 @@ int main(void) { @autoreleasepool {
     Check(WQBulkMeasure(fd, 0, 0, ^BOOL { return YES; }, &partial, NULL) == WQBulkMeasureStopped,
           @"a stop request ends the walk");
 
+    // The one-by-one fallback gives the same total and entry count.
+    WQBulkListForceFallbackForTesting = YES;
+    unsigned long long fallbackBytes = 0;
+    unsigned long fallbackEntries = 0;
+    Check(WQBulkMeasure(fd, 0, 0, nil, &fallbackBytes, &fallbackEntries) == WQBulkMeasureComplete &&
+          fallbackBytes == bytes && fallbackEntries == referenceEntries,
+          [NSString stringWithFormat:@"the fallback measures %llu bytes in %lu entries like the bulk call", fallbackBytes, fallbackEntries]);
+    WQBulkListForceFallbackForTesting = NO;
+
     __block NSUInteger listed = 0;
     __block BOOL sawDot = NO;
     Check(WQBulkList(fd, ^BOOL(const WQBulkEntry *entry) {

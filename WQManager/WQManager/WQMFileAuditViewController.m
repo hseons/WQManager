@@ -1,5 +1,6 @@
 #import "WQMFileAuditViewController.h"
 #import "WQMFileIndex.h"
+#import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
@@ -878,8 +879,8 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
                                                                containerPath:app.containerPath includeCaches:NO]];
             }
         }
-        WQM_PERF_FLUSH(perfScan, @"files.audit", @"%lu apps, %lu files%@", (unsigned long)apps.count,
-                       (unsigned long)allFiles.count, cancellation.cancelled ? @", cancelled" : @"");
+        WQM_PERF_FLUSH(perfScan, @"files.audit", @"%lu apps, %lu files%@, bulk fallback %lu/%lu", (unsigned long)apps.count,
+                       (unsigned long)allFiles.count, cancellation.cancelled ? @", cancelled" : @"", WQBulkListFallbackCounts().used, WQBulkListFallbackCounts().succeeded);
         NSArray *large = [WQMFileAudit largeFiles:allFiles minimumBytes:WQMLargeFileMinimum limit:200];
         // Largest first, for the treemap and the list alike.
         large = [large sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(WQMAuditFile *a, WQMAuditFile *b) {

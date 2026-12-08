@@ -1,5 +1,6 @@
 #import "WQMGlobalFileSearchViewController.h"
 #import "WQMFileIndex.h"
+#import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
@@ -908,8 +909,8 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                 [self updateScanProgressAnimated:YES];
             });
         }
-        WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@", (unsigned long)apps.count,
-                       cancellation.cancelled ? @", cancelled" : @"");
+        WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@, bulk fallback %lu/%lu", (unsigned long)apps.count,
+                       cancellation.cancelled ? @", cancelled" : @"", WQBulkListFallbackCounts().used, WQBulkListFallbackCounts().succeeded);
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || generation != self->_generation) return;

@@ -32,6 +32,17 @@ enum { WQBulkTypeRegular = 1, WQBulkTypeDirectory = 2 };
 /// current offset of `fd`, so pass a freshly opened descriptor.
 int WQBulkList(int fd, BOOL (^visit)(const WQBulkEntry *entry));
 
+/// A directory that refuses getattrlistbulk before giving any entry (EACCES,
+/// EPERM, ENOTSUP) is listed again with readdir and one fstatat per entry, as
+/// before 0.7.1: on a device one app had a folder that readdir could read and
+/// the bulk call could not (docs/SCAN_INDEX_PLAN.md §9.9). These count how
+/// often that happened in this process and how often the fallback listed it.
+typedef struct { unsigned long used, succeeded; } WQBulkFallbackCounts;
+WQBulkFallbackCounts WQBulkListFallbackCounts(void);
+
+/// Tests only: list every directory the fallback way.
+extern BOOL WQBulkListForceFallbackForTesting;
+
 typedef NS_ENUM(NSInteger, WQBulkMeasureOutcome) {
     WQBulkMeasureComplete,     ///< every entry was read
     WQBulkMeasureLimited,      ///< some entry or subtree could not be read; the total is a lower bound

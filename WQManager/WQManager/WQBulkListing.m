@@ -1,4 +1,5 @@
 #import "WQBulkListing.h"
+#import <dirent.h>
 #import <errno.h>
 #import <fcntl.h>
 #import <stdlib.h>
@@ -54,8 +55,55 @@ static BOOL WQBulkReadRecord(const char *record, WQBulkEntry *entry)
     return YES;
 }
 
+BOOL WQBulkListForceFallbackForTesting = NO;
+static _Atomic unsigned long gFallbackUsed, gFallbackSucceeded;
+
+WQBulkFallbackCounts WQBulkListFallbackCounts(void)
+{
+    return (WQBulkFallbackCounts){ gFallbackUsed, gFallbackSucceeded };
+}
+
+/// readdir with one fstatat per entry, giving the same entries as the bulk call.
+static int WQBulkListOneByOne(int fd, BOOL (^visit)(const WQBulkEntry *entry))
+{
+    int listing = dup(fd);
+    if (listing < 0) return -1;
+    DIR *directory = fdopendir(listing);
+    if (!directory) { int saved = errno; close(listing); errno = saved; return -1; }
+    // fdopendir reads from the descriptor's offset; a failed bulk call may have moved it.
+    rewinddir(directory);
+    int status = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *item = readdir(directory);
+        if (!item) { if (errno) status = -1; break; }
+        if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) continue;
+        WQBulkEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        entry.name = item->d_name;
+        entry.nameLength = strlen(item->d_name);
+        struct stat st;
+        if (fstatat(fd, item->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            entry.error = (uint32_t)errno;
+        } else {
+            entry.type = S_ISREG(st.st_mode) ? WQBulkTypeRegular : S_ISDIR(st.st_mode) ? WQBulkTypeDirectory : 0;
+            entry.device = st.st_dev;
+            entry.inode = st.st_ino;
+            entry.size = S_ISREG(st.st_mode) ? st.st_size : 0;
+            entry.modified = st.st_mtimespec;
+            entry.changed = st.st_ctimespec;
+        }
+        if (!visit(&entry)) break;
+    }
+    int saved = errno;
+    closedir(directory);
+    errno = saved;
+    return status;
+}
+
 int WQBulkList(int fd, BOOL (^visit)(const WQBulkEntry *entry))
 {
+    if (WQBulkListForceFallbackForTesting) return WQBulkListOneByOne(fd, visit);
     struct attrlist request = {
         .bitmapcount = ATTR_BIT_MAP_COUNT,
         .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_ERROR | ATTR_CMN_DEVID |
@@ -67,10 +115,18 @@ int WQBulkList(int fd, BOOL (^visit)(const WQBulkEntry *entry))
     char *buffer = malloc(kBufferSize);
     if (!buffer) { errno = ENOMEM; return -1; }
     int status = 0;
+    BOOL delivered = NO;
     for (;;) {
         int count = getattrlistbulk(fd, &request, buffer, kBufferSize, 0);
         if (count < 0) {
             if (errno == EINTR) continue;
+            if (!delivered && (errno == EACCES || errno == EPERM || errno == ENOTSUP)) {
+                free(buffer);
+                gFallbackUsed++;
+                int result = WQBulkListOneByOne(fd, visit);
+                if (result == 0) gFallbackSucceeded++;
+                return result;
+            }
             status = -1;
             break;
         }
@@ -91,6 +147,7 @@ int WQBulkList(int fd, BOOL (^visit)(const WQBulkEntry *entry))
             record += length;
             if (!entry.nameLength || (entry.nameLength == 1 && entry.name[0] == '.') ||
                 (entry.nameLength == 2 && entry.name[0] == '.' && entry.name[1] == '.')) continue;
+            delivered = YES;
             if (!visit(&entry)) stop = YES;
         }
         if (stop) break;

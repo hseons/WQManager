@@ -2,6 +2,7 @@
 #import <dirent.h>
 #import <sys/stat.h>
 #import "WQMFileCatalog.h"
+#import "WQBulkListing.h"
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static void Write(NSString *root, NSString *path, NSString *text) {
@@ -129,5 +130,10 @@ int main(void) { @autoreleasepool {
     a.complete = NO;
     Check([WQMFileCatalog compareOlder:a newer:b exact:NO cancellation:[WQMFileCatalogCancellation new]] == nil, @"partial catalog never produces a complete comparison");
     CheckAgreesWithReference(base);
+    // The readdir + fstatat fallback, used for a folder that refuses the bulk call,
+    // must describe the same tree the same way.
+    WQBulkListForceFallbackForTesting = YES;
+    CheckAgreesWithReference(base);
+    WQBulkListForceFallbackForTesting = NO;
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];
 } printf("WQM file catalog tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }
