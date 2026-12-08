@@ -863,7 +863,9 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     [self.tableView reloadData];
     NSArray<WQMAppModel *> *apps = [_apps copy];
     __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    // The person is on this page waiting for the list. Utility QoS throttles
+    // the disk reads this walk is made of (docs/SCAN_INDEX_PLAN.md §9.7).
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         WQM_PERF_BEGIN(perfScan);
         for (NSUInteger index = 0; index < apps.count; index++) {
             if (cancellation.cancelled) break;
