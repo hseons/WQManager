@@ -35,7 +35,7 @@ int WQBulkList(int fd, BOOL (^visit)(const WQBulkEntry *entry));
 /// A directory that refuses getattrlistbulk before giving any entry (EACCES,
 /// EPERM, ENOTSUP) is listed again with readdir and one fstatat per entry, as
 /// before 0.7.1: on a device one app had a folder that readdir could read and
-/// the bulk call could not (docs/SCAN_INDEX_PLAN.md §9.9). These count how
+/// the bulk call could not (docs/SCAN_INDEX_PLAN.md §9.8). These count how
 /// often that happened in this process and how often the fallback listed it.
 typedef struct { unsigned long used, succeeded; } WQBulkFallbackCounts;
 WQBulkFallbackCounts WQBulkListFallbackCounts(void);
