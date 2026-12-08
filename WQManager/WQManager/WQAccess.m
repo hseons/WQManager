@@ -60,6 +60,9 @@ void wq_log(NSString *format, ...)
     va_end(args);
     [gLogLock lock];
     [gLog appendFormat:@"%@\n", line];
+    // Mirror to stderr so a launch with an attached console (devicectl
+    // --console, Xcode) shows the access and scan log; nothing is persisted.
+    fprintf(stderr, "[WQ] %s\n", line.UTF8String ?: "");
     [gLogLock unlock];
 }
 
