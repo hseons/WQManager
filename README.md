@@ -475,6 +475,7 @@ WQManager would not exist without these projects and people.
 | <img src="docs/images/avatars/forcequitos.png" width="44"> | [Taj C (forcequitOS)](https://github.com/forcequitOS) | [worse_query](https://github.com/forcequitOS/worse_query) | The sandbox-extension technique that makes container access possible (GPL-3.0-or-later). |
 | <img src="docs/images/avatars/murk-sus.png" width="44"> | [murk-sus](https://github.com/murk-sus) | [KAMUI](https://github.com/murk-sus/kamui-escape) | Design reference for container enumeration with `fsgetpath`. |
 | <img src="docs/images/avatars/huamidev.png" width="44"> | [huamidev](https://github.com/huamidev) | [GestaltX](https://github.com/huamidev) | Reference for the about page, licensing display and bilingual documentation. |
+| <img src="docs/images/avatars/joihouse.png" width="44"> | [JoiHouse](https://github.com/JoiHouse) | [WQManager](https://github.com/hseons/WQManager) | Interface redesign and day-to-day maintenance. |
 
 Apple frameworks used: UIKit, Foundation, LaunchServices (public APIs),
 CoreUI/IconServices (private, only through `dlopen`-guarded runtime lookups),

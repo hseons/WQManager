@@ -373,6 +373,7 @@ device/inode、规范路径和符号链接祖先链。
 | <img src="docs/images/avatars/forcequitos.png" width="44"> | [Taj C (forcequitOS)](https://github.com/forcequitOS) | [worse_query](https://github.com/forcequitOS/worse_query) | 让容器访问成为可能的沙盒扩展技术（GPL-3.0-or-later）。 |
 | <img src="docs/images/avatars/murk-sus.png" width="44"> | [murk-sus](https://github.com/murk-sus) | [KAMUI](https://github.com/murk-sus/kamui-escape) | 使用 `fsgetpath` 枚举容器的实现参考。 |
 | <img src="docs/images/avatars/huamidev.png" width="44"> | [huamidev](https://github.com/huamidev) | [GestaltX](https://github.com/huamidev) | 关于页、许可展示与双语文档的参考。 |
+| <img src="docs/images/avatars/joihouse.png" width="44"> | [JoiHouse](https://github.com/JoiHouse) | [WQManager](https://github.com/hseons/WQManager) | 界面重做与日常维护。 |
 
 使用的 Apple 框架：UIKit、Foundation、LaunchServices（公开 API）、
 CoreUI/IconServices（私有，经 `dlopen` 保护后运行时查找）、
