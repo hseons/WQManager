@@ -107,16 +107,6 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
     return text;
 }
 
-static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    return label;
-}
-
 #pragma mark - Cells
 
 /// "从大到小" with a small hint on the trailing side.
@@ -135,9 +125,9 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _title = WQMAuditLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+        _title = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
         _title.accessibilityTraits = UIAccessibilityTraitHeader;
-        _hint = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
+        _hint = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
         [_hint setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _hint]];
         stack.alignment = UIStackViewAlignmentFirstBaseline;
@@ -199,7 +189,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _square.layer.cornerRadius = 14;
         _square.layer.cornerCurve = kCACornerCurveContinuous;
         _square.translatesAutoresizingMaskIntoConstraints = NO;
-        _badge = WQMAuditLabel([UIFont systemFontOfSize:11 weight:UIFontWeightBold], UIColor.whiteColor, 1);
+        _badge = WQMMakeLabel([UIFont systemFontOfSize:11 weight:UIFontWeightBold], UIColor.whiteColor, 1);
         _badge.adjustsFontForContentSizeCategory = NO;
         _badge.textAlignment = NSTextAlignmentCenter;
         _badge.adjustsFontSizeToFitWidth = YES;
@@ -207,14 +197,14 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _badge.translatesAutoresizingMaskIntoConstraints = NO;
         [_square addSubview:_badge];
 
-        _name = WQMAuditLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _name = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
         _name.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        _detail = WQMAuditLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
+        _detail = WQMMakeLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 1);
         _detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_name, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
-        _size = WQMAuditLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
+        _size = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightBold, UIFontTextStyleSubheadline, 24)), UIColor.labelColor, 1);
         [_size setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_size setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
@@ -346,13 +336,13 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         icon.backgroundColor = UIColor.systemBackgroundColor;
         icon.layer.cornerRadius = 21;
         icon.translatesAutoresizingMaskIntoConstraints = NO;
-        _title = WQMAuditLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
-        _detail = WQMAuditLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
+        _title = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
+        _detail = WQMMakeLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _detail]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
 
-        _save = WQMAuditLabel(WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
+        _save = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22), WQMTheme.accentColor, 1);
         _save.translatesAutoresizingMaskIntoConstraints = NO;
         UIView *saveBox = [UIView new];
         saveBox.backgroundColor = UIColor.systemBackgroundColor;
@@ -449,7 +439,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _label = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+        _label = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         _label.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:_label];
         [NSLayoutConstraint activateConstraints:@[
@@ -500,9 +490,9 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _spinner.translatesAutoresizingMaskIntoConstraints = NO;
         [disc addSubview:_icon];
         [disc addSubview:_spinner];
-        _title = WQMAuditLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
+        _title = WQMMakeLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28), UIColor.labelColor, 0);
         _title.textAlignment = NSTextAlignmentCenter;
-        _detail = WQMAuditLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+        _detail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
         _detail.textAlignment = NSTextAlignmentCenter;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, _title, _detail]];
         stack.axis = UILayoutConstraintAxisVertical;
@@ -640,8 +630,8 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 - (void)configureHeader
 {
     UIFont *small = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    _captionLabel = WQMAuditLabel(small, UIColor.secondaryLabelColor, 0);
-    _cacheLabel = WQMAuditLabel(small, UIColor.secondaryLabelColor, 1);
+    _captionLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 0);
+    _cacheLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
     _cacheLabel.text = WQML(@"AUDIT_HERO_NO_CACHE", @"不含缓存");
     [_cacheLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_cacheLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -656,7 +646,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     [_treemap.heightAnchor constraintEqualToConstant:156].active = YES;
     __weak typeof(self) weakSelf = self;
     _treemap.selectionHandler = ^(NSUInteger index) { [weakSelf focusFileAtIndex:index]; };
-    _legendLabel = WQMAuditLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
+    _legendLabel = WQMMakeLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20), UIColor.secondaryLabelColor, 0);
 
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[caption, _totalLabel, _treemap, _legendLabel]];
     content.axis = UILayoutConstraintAxisVertical;

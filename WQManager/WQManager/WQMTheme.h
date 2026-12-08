@@ -40,6 +40,8 @@ FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFon
 FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
 /// The hairline around cards and between rows.
 FOUNDATION_EXPORT UIColor *WQMHairlineColor(void);
+/// A label that follows Dynamic Type. `lines` is numberOfLines (0 for no limit).
+FOUNDATION_EXPORT UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines);
 
 #pragma mark - Motion
 

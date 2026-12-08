@@ -283,6 +283,16 @@ UIColor *WQMHairlineColor(void)
     }];
 }
 
+UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines)
+{
+    UILabel *label = [UILabel new];
+    label.font = font;
+    label.textColor = color;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = lines;
+    return label;
+}
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

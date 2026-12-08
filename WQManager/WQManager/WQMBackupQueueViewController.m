@@ -23,16 +23,6 @@ static UIColor *WQMBatchTrackColor(void)
     }];
 }
 
-static UILabel *WQMBatchLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    return label;
-}
-
 /// Only an app with a known, reachable container can be backed up.
 static BOOL WQMBatchAppAvailable(WQMAppModel *app)
 {
@@ -155,10 +145,10 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         self.isAccessibilityElement = YES;
 
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:48 iconSide:32];
-        _nameLabel = WQMBatchLabel(WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 20), UIColor.labelColor, 1);
+        _nameLabel = WQMMakeLabel(WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 20), UIColor.labelColor, 1);
         _nameLabel.textAlignment = NSTextAlignmentCenter;
         _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        _sizeLabel = WQMBatchLabel(WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18), UIColor.secondaryLabelColor, 1);
+        _sizeLabel = WQMMakeLabel(WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18), UIColor.secondaryLabelColor, 1);
         _sizeLabel.textAlignment = NSTextAlignmentCenter;
         UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, _nameLabel, _sizeLabel]];
         stack.axis = UILayoutConstraintAxisVertical;
@@ -355,8 +345,8 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:34 iconSide:26];
         _disc.backgroundColor = WQMSoftFillColor();
-        _nameLabel = WQMBatchLabel(WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
-        _detailLabel = WQMBatchLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
+        _nameLabel = WQMMakeLabel(WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _detailLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
@@ -746,7 +736,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     notice.backgroundColor = WQMSoftFillColor();
     notice.layer.cornerRadius = 20;
     notice.layer.cornerCurve = kCACornerCurveContinuous;
-    UILabel *label = WQMBatchLabel(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 0);
+    UILabel *label = WQMMakeLabel(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 0);
     UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     config.baseBackgroundColor = WQMTheme.accentColor;
@@ -791,9 +781,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
                                   action:@selector(retryTapped) identifier:@"backup.queue.retry"];
     _retryLabel = retryLabel;
 
-    _summaryLabel = WQMBatchLabel(WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 0);
+    _summaryLabel = WQMMakeLabel(WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 0);
     _summaryLabel.accessibilityIdentifier = @"backup.queue.summary";
-    _restrictedLabel = WQMBatchLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.tertiaryLabelColor, 0);
+    _restrictedLabel = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.tertiaryLabelColor, 0);
     _restrictedLabel.text = WQML(@"BATCH_RESTRICTED_HINT", @"受限的 App 不能选");
     _restrictedLabel.textAlignment = NSTextAlignmentRight;
     [_summaryLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -865,9 +855,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     _runCard = [WQMHeroCardView new];
     _runCard.layer.cornerRadius = 24;
     _ring = [WQMBatchRingView new];
-    _runTitle = WQMBatchLabel(WQMScaledFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30), UIColor.labelColor, 2);
+    _runTitle = WQMMakeLabel(WQMScaledFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30), UIColor.labelColor, 2);
     _runTitle.accessibilityIdentifier = @"backup.queue.current";
-    _runDetail = WQMBatchLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 3);
+    _runDetail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 3);
     UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_runTitle, _runDetail]];
     texts.axis = UILayoutConstraintAxisVertical;
     texts.spacing = 3;
@@ -905,10 +895,10 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     [_finishButton addTarget:self action:@selector(finishRun) forControlEvents:UIControlEventPrimaryActionTriggered];
     _finishButton.hidden = YES;
 
-    UILabel *queueTitle = WQMBatchLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 1);
+    UILabel *queueTitle = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 1);
     queueTitle.text = WQML(@"BATCH_QUEUE", @"队列");
     queueTitle.accessibilityTraits = UIAccessibilityTraitHeader;
-    _queueProgress = WQMBatchLabel(WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 1);
+    _queueProgress = WQMMakeLabel(WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 1);
     [_queueProgress setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *queueRow = [[UIStackView alloc] initWithArrangedSubviews:@[queueTitle, _queueProgress]];
     queueRow.alignment = UIStackViewAlignmentFirstBaseline;
