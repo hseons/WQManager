@@ -39,6 +39,23 @@ static NSDictionary<NSString *, id> *WQMBackupEntryFacts(NSString *path)
     return facts;
 }
 
+/// What the person reads when a backup fails. Data that kept changing usually
+/// means the app is still running (background audio, downloads, sync), which
+/// the running check does not always see: say so and what to do, and keep the
+/// technical detail underneath for a report.
+static NSString *WQMBackupFailureMessage(NSString *failure)
+{
+    NSString *changed = WQML(@"BACKUP_ERROR_SOURCE_CHANGED", @"App 数据在备份过程中发生变化，未生成完整备份");
+    BOOL keptChanging = [failure containsString:@"changed while it was read"] ||
+        [failure containsString:@"The source changed while it was copied"] || [failure isEqualToString:changed];
+    if (!keptChanging) return failure;
+    NSString *advice = WQML(@"BACKUP_ERROR_APP_BUSY",
+        @"备份时 App 的数据一直在变化，没有生成完整备份。请确认这个 App 没有在运行（包括后台播放、下载或同步）：在多任务界面完全关闭它，稍等片刻后重试。");
+    if ([failure isEqualToString:changed]) return advice;
+    return [NSString stringWithFormat:@"%@\n\n%@", advice,
+            [NSString stringWithFormat:WQML(@"BACKUP_ERROR_DETAIL", @"详细信息：%@"), failure]];
+}
+
 /// How many times entries that changed while a part was copied are read again.
 static const NSUInteger kWQMBackupRecopyRounds = 3;
 
@@ -442,7 +459,7 @@ static BOOL WQMSyncDirectory(NSString *path)
             }
             wq_log(@"backup %@: FAILED (%@)", app.bundleIdentifier, failure);
             finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:10
-                                        userInfo:@{NSLocalizedDescriptionKey: failure}]);
+                                        userInfo:@{NSLocalizedDescriptionKey: WQMBackupFailureMessage(failure)}]);
             return;
         }
 

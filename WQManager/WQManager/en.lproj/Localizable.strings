@@ -193,6 +193,8 @@
 "BACKUP_ERROR_PUBLISH" = "Could not publish the backup (errno %d)";
 "BACKUP_ERROR_READ_PART" = "Could not read %@";
 "BACKUP_ERROR_SOURCE_CHANGED" = "App data changed during backup; no complete backup was created";
+"BACKUP_ERROR_APP_BUSY" = "The app's data kept changing during the backup, so no complete backup was made. Check that the app isn't running, including playing audio, downloading or syncing in the background: close it completely in the app switcher, wait a moment and try again.";
+"BACKUP_ERROR_DETAIL" = "Details: %@";
 "BACKUP_ERROR_UNREGISTERED_CONTENT" = "The backup directory contains unregistered content";
 "BACKUP_ERROR_UNSUPPORTED_FORMAT" = "Unsupported backup format";
 "BACKUP_ERROR_VALIDATION" = "Backup validation failed";

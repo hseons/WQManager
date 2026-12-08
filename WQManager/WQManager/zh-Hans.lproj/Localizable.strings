@@ -193,6 +193,8 @@
 "BACKUP_ERROR_PUBLISH" = "无法发布备份（errno %d）";
 "BACKUP_ERROR_READ_PART" = "无法读取 %@";
 "BACKUP_ERROR_SOURCE_CHANGED" = "App 数据在备份过程中发生变化，未生成完整备份";
+"BACKUP_ERROR_APP_BUSY" = "备份时 App 的数据一直在变化，没有生成完整备份。请确认这个 App 没有在运行（包括后台播放、下载或同步）：在多任务界面完全关闭它，稍等片刻后重试。";
+"BACKUP_ERROR_DETAIL" = "详细信息：%@";
 "BACKUP_ERROR_UNREGISTERED_CONTENT" = "备份目录包含未登记内容";
 "BACKUP_ERROR_UNSUPPORTED_FORMAT" = "不支持的备份格式";
 "BACKUP_ERROR_VALIDATION" = "备份校验失败";

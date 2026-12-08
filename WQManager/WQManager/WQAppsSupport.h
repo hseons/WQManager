@@ -403,12 +403,14 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
             struct stat after;
             BOOL ok = fstat(fd, &after) == 0 && S_ISREG(after.st_mode) &&
                 after.st_dev == itemStat.st_dev && after.st_ino == itemStat.st_ino;
+            int readError = 0;
             for (;;) {
                 if (progress.cancelled) { close(fd); return nil; }
                 if (!ok) break;
                 ssize_t n = read(fd, buffer, sizeof(buffer));
                 if (n < 0) {
                     if (errno == EINTR) continue;
+                    readError = errno;
                     ok = NO;
                     break;
                 }
@@ -426,8 +428,12 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
             int err = errno;
             close(fd);
             if (!ok) {
-                if (errorOut) *errorOut = [NSString stringWithFormat:@"%@ changed while it was read", relative];
-                errno = err;
+                // A read that failed is not a file that changed: say which, with the
+                // system's reason, so a refused read is not mistaken for a busy app.
+                if (errorOut) *errorOut = readError
+                    ? [NSString stringWithFormat:@"Cannot read %@ (%s)", relative, strerror(readError)]
+                    : [NSString stringWithFormat:@"%@ changed while it was read", relative];
+                errno = readError ?: err;
                 return nil;
             }
         } else if (S_ISLNK(itemStat.st_mode)) {
