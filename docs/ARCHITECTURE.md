@@ -605,6 +605,8 @@ which each launch starts afresh.
 
 It is compiled into Debug builds and into builds made with `WQM_PERF=1`; in a
 normal Release build every macro is empty and its arguments are not evaluated.
+The measurements, the research and the plan they led to are in
+[SCAN_INDEX_PLAN.md](SCAN_INDEX_PLAN.md).
 
 ## Cache cleaner
 
