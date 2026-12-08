@@ -161,7 +161,10 @@ static NSString *wq_find_ls_store(BOOL *searched)
 
 // Record layouts by release. Offsets are from the record body (after the
 // 8-byte header). iOS 26 records are 0x14 bytes shorter, with the container
-// path and the fields after it 4 bytes earlier than on 27.0.
+// path and the fields after it 4 bytes earlier than on 27.0. iOS 26.5 (from a
+// 26.5.2 store) moves the bundle record's container and name fields another
+// 4 bytes earlier, and its plug-in records are 0xe8 bytes with the bundle id
+// at +0x0c and the container path at +0x60, like the bundle records.
 typedef struct {
     const char *label;
     uint32_t bundleSize, bundleID, container, name, displayName, bundlePath;
@@ -170,6 +173,7 @@ typedef struct {
 static const WQLSLayout kWQLSLayouts[] = {
     { "27.0", 0x250, 0x0c, 0x68, 0x6c, 0x74, 0x00, 0x118, 0x00, 0x54 },
     { "26",   0x23c, 0x0c, 0x64, 0x68, 0x70, 0x00, 0x104, 0x00, 0x50 },
+    { "26.5", 0x23c, 0x0c, 0x60, 0x64, 0x6c, 0x00, 0x0e8, 0x0c, 0x60 },
     // iOS 27.2 (from a device's layout hint): container fields 4 bytes later
     // than on 27.0. Whether the bundle id moved too isn't known yet, so both
     // positions are tried; the one that maps the most containers wins.
@@ -253,9 +257,10 @@ static NSString *wq_safe_name(NSString *value)
     return normalized;
 }
 
-// Data container path -> bundle id. Apps: the Bundle record's +0x68 field;
-// extensions: 0x118-byte plugin records with the bundle id at +0x00 and the
-// path at +0x54. On iOS 27.2 the containers' identifier attribute can't be
+// Data container path -> bundle id. Apps: the Bundle record's container field;
+// extensions: plug-in records with a bundle id and a path field (offsets per
+// release in kWQLSLayouts; 27.0: 0x118-byte records, bundle id at +0x00, path
+// at +0x54; 26.5: 0xe8-byte records, +0x0c and +0x60). On iOS 27.2 the containers' identifier attribute can't be
 // read, so this is how their folders get a bundle id (and a name).
 static BOOL wq_is_data_container_path(NSString *path)
 {
