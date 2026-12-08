@@ -17,27 +17,39 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIColor *)dangerColor;
 + (UIColor *)accentColor;
 + (UIColor *)highlightColor;
-+ (UIColor *)warningColor;
 
 + (CGFloat)smallRadius;
 + (CGFloat)mediumRadius;
 + (CGFloat)largeRadius;
 
-+ (UIFont *)displayNumberFont;
 + (UIFont *)titleFont;
-+ (UIFont *)sectionTitleFont;
 
 + (BOOL)shouldReduceMotion;
 + (void)configureNavigationBar:(UINavigationBar *)navigationBar;
-+ (void)animateLabelChange:(UILabel *)label update:(void (^)(void))update;
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay;
 + (void)animatePress:(UIView *)view pressed:(BOOL)pressed;
 
-+ (UIViewController *)placeholderViewControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                 message:(NSString *)message;
+/// 统一下拉刷新的颜色，避免各页各自设置。
++ (void)styleRefreshControl:(UIRefreshControl *)control;
+/// 统一触觉反馈：新建 generator 前先 prepare，避免首次触发延迟。
++ (void)impactHaptic:(UIImpactFeedbackStyle)style;
++ (void)notifyHaptic:(UINotificationFeedbackType)type;
+/// tab 页滚动视图统一的底部留白，给 tab bar 让位。
++ (UIEdgeInsets)tabContentInset;
 
 @end
+
+#pragma mark - Shared styling
+
+/// A system font of `size` and `weight` that follows Dynamic Type as `style`
+/// does, up to `maximum` points.
+FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
+/// The soft grey of list rows, capsules and the idle search field.
+FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
+/// The hairline around cards and between rows.
+FOUNDATION_EXPORT UIColor *WQMHairlineColor(void);
+/// A label that follows Dynamic Type. `lines` is numberOfLines (0 for no limit).
+FOUNDATION_EXPORT UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines);
 
 #pragma mark - Motion
 

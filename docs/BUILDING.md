@@ -17,7 +17,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.6.2` (build `8`, release revision `0.6.2`) |
+| Marketing version | `0.7.0` (build `8`, release revision `0.7.0`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -114,8 +114,8 @@ App Group access based on that string — so the recycle bin, the share inbox an
 the shared-container browser keep using the container the shipping build expects.
 
 ```sh
-scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa            # defaults to group.mumu.wqmanager
-scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa group.you.own
+scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa group.you.own
 scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 

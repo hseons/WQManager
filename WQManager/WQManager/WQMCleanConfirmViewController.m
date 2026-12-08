@@ -4,12 +4,6 @@
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
 
-static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
 #pragma mark - Hold button
 
 @implementation WQMHoldButton {
@@ -37,7 +31,7 @@ static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle
         _fill.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_fill];
         _label = [UILabel new];
-        _label.font = WQMConfirmFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        _label.font = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         _label.adjustsFontForContentSizeCategory = YES;
         _label.textColor = UIColor.whiteColor;
         _label.textAlignment = NSTextAlignmentCenter;
@@ -190,13 +184,13 @@ static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle
 
     UILabel *title = [UILabel new];
     title.text = [NSString stringWithFormat:WQML(@"CLEAN_CONFIRM_SHEET_TITLE", @"清理 %lu 个 App"), (unsigned long)_items.count];
-    title.font = WQMConfirmFont(22, UIFontWeightBold, UIFontTextStyleTitle2, 40);
+    title.font = WQMScaledFont(22, UIFontWeightBold, UIFontTextStyleTitle2, 40);
     title.adjustsFontForContentSizeCategory = YES;
     title.numberOfLines = 0;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UILabel *amount = [UILabel new];
     amount.text = WQMFormatBytes(total);
-    amount.font = WQMConfirmFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56);
+    amount.font = WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56);
     amount.adjustsFontForContentSizeCategory = YES;
     amount.accessibilityIdentifier = @"cleaner.confirm.amount";
 
@@ -224,7 +218,7 @@ static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle
     if (_items.count > 6) {
         UILabel *more = [UILabel new];
         more.text = [NSString stringWithFormat:@"  +%lu", (unsigned long)(_items.count - 6)];
-        more.font = WQMConfirmFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
+        more.font = WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
         more.textColor = UIColor.secondaryLabelColor;
         [icons addArrangedSubview:more];
     }
@@ -245,7 +239,7 @@ static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle
         [dotBox addSubview:dot];
         UILabel *label = [UILabel new];
         label.text = text;
-        label.font = WQMConfirmFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
+        label.font = WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
         label.adjustsFontForContentSizeCategory = YES;
         label.numberOfLines = 0;
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[dotBox, label]];
@@ -276,7 +270,7 @@ static UIFont *WQMConfirmFont(CGFloat size, UIFontWeight weight, UIFontTextStyle
     cancelConfiguration.baseForegroundColor = UIColor.labelColor;
     cancelConfiguration.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMConfirmFont(15, UIFontWeightSemibold, UIFontTextStyleBody, 30);
+        attributes[NSFontAttributeName] = WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleBody, 30);
         return attributes;
     };
     UIButton *cancel = [UIButton buttonWithConfiguration:cancelConfiguration primaryAction:nil];

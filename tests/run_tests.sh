@@ -138,6 +138,18 @@ clang \
   -I"$SOURCE_DIR" \
   -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" \
+  "$SOURCE_DIR/WQMOperationStore.m" \
+  "$ROOT/tests/WQMHistoryDetailTests.m" \
+  -o "$OUTPUT_DIR/WQMHistoryDetailTests"
+
+"$OUTPUT_DIR/WQMHistoryDetailTests"
+
+clang \
+  -fobjc-arc \
+  -fblocks \
+  -I"$SOURCE_DIR" \
+  -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" \
   "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" \
   "$ROOT/tests/WQMAppSortTests.m" \
@@ -287,3 +299,9 @@ clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -frame
   "$SOURCE_DIR/WQMBackupArchiveService.m" \
   "$ROOT/tests/WQMMigrationCardReaderTests.m" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
 "$OUTPUT_DIR/WQMMigrationCardReaderTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMOperationStore.m" \
+  "$SOURCE_DIR/WQMDataRefresh.m" \
+  "$ROOT/tests/WQMDataRefreshTests.m" -o "$OUTPUT_DIR/WQMDataRefreshTests"
+"$OUTPUT_DIR/WQMDataRefreshTests"

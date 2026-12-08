@@ -3,6 +3,7 @@
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupFileRecoveryViewController.h"
@@ -40,6 +41,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 #pragma mark - Overview card
 
 @interface WQMBackupsOverviewView : UIView
+@property (nonatomic, strong, readonly) UIButton *createButton;
 @property (nonatomic, strong, readonly) UIButton *findButton;
 @property (nonatomic, strong, readonly) UIButton *importButton;
 @property (nonatomic, strong, readonly) UIButton *recoveryButton;
@@ -123,11 +125,11 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     [icon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UILabel *title = [UILabel new];
     title.text = WQML(@"BACKUPS_RECOVERY_BANNER", @"有一次恢复没有完成");
-    title.font = WQMBackupFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+    title.font = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
     title.adjustsFontForContentSizeCategory = YES;
     title.numberOfLines = 0;
     _bannerDetail = [UILabel new];
-    _bannerDetail.font = WQMBackupFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    _bannerDetail.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     _bannerDetail.adjustsFontForContentSizeCategory = YES;
     _bannerDetail.textColor = UIColor.secondaryLabelColor;
     _bannerDetail.numberOfLines = 0;
@@ -143,7 +145,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     fix.contentInsets = NSDirectionalEdgeInsetsMake(7, 12, 7, 12);
     fix.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
+        attributes[NSFontAttributeName] = WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 24);
         return attributes;
     };
     _recoveryButton = [UIButton buttonWithConfiguration:fix primaryAction:nil];
@@ -192,11 +194,11 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         // Soft grey on the white card.
-        pill.background.backgroundColor = WQMBackupSoftColor();
+        pill.background.backgroundColor = WQMSoftFillColor();
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMBackupFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28);
+        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
@@ -210,7 +212,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     _card = [WQMHeroCardView new];
     _card.layer.cornerRadius = 28;
 
-    _captionLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
+    _captionLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
                                   color:UIColor.secondaryLabelColor];
     _captionLabel.text = WQML(@"BACKUPS_USAGE_TITLE", @"备份占用");
     _appsLabel = [self labelWithFont:_captionLabel.font color:UIColor.secondaryLabelColor];
@@ -219,21 +221,24 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     UIStackView *caption = [[UIStackView alloc] initWithArrangedSubviews:@[_captionLabel, _appsLabel]];
     caption.spacing = 8;
 
-    _valueLabel = [self labelWithFont:WQMBackupFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)
+    _valueLabel = [self labelWithFont:WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56)
                                 color:UIColor.labelColor];
     _valueLabel.accessibilityIdentifier = @"backups.usage";
     _bar = [WQMSegmentBarView new];
-    _legendLabel = [self labelWithFont:WQMBackupFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22)
+    _legendLabel = [self labelWithFont:WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22)
                                  color:UIColor.secondaryLabelColor];
-    _statusLabel = [self labelWithFont:WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
+    _statusLabel = [self labelWithFont:WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24)
                                  color:UIColor.secondaryLabelColor];
 
-    _findButton = [self pillWithTitle:WQML(@"BACKUP_RECOVERY_TITLE", @"找回文件") symbol:@"doc.text.magnifyingglass" primary:YES];
+    _createButton = [self pillWithTitle:WQML(@"BACKUP_NEW", @"新建备份") symbol:@"plus" primary:YES];
+    _createButton.accessibilityIdentifier = @"backups.new";
+    _findButton = [self pillWithTitle:WQML(@"BACKUP_RECOVERY_TITLE", @"找回文件") symbol:@"doc.text.magnifyingglass" primary:NO];
     _findButton.accessibilityIdentifier = @"backups.find-files";
-    _importButton = [self pillWithTitle:WQML(@"OPERATION_IMPORT", @"导入备份") symbol:@"square.and.arrow.down" primary:NO];
+    _importButton = [self pillWithTitle:WQML(@"BACKUPS_IMPORT_SHORT", @"导入") symbol:@"square.and.arrow.down" primary:NO];
     _importButton.accessibilityIdentifier = @"backups.import-menu";
+    _importButton.accessibilityLabel = WQML(@"OPERATION_IMPORT", @"导入备份");
     _importButton.showsMenuAsPrimaryAction = YES;
-    _pills = [[UIStackView alloc] initWithArrangedSubviews:@[_findButton, _importButton, [UIView new]]];
+    _pills = [[UIStackView alloc] initWithArrangedSubviews:@[_createButton, _findButton, _importButton, [UIView new]]];
     _pills.spacing = 8;
     if ([self largeText]) {
         _pills.axis = UILayoutConstraintAxisVertical;
@@ -269,8 +274,8 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 {
     NSMutableAttributedString *text = [NSMutableAttributedString new];
     NSRange space = [value rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
-    UIFont *number = WQMMotionTabularFont(WQMBackupFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *small = WQMBackupFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
+    UIFont *number = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *small = WQMScaledFont(15, UIFontWeightRegular, UIFontTextStyleSubheadline, 28);
     NSString *head = space.location == NSNotFound ? value : [value substringToIndex:space.location];
     NSString *tail = space.location == NSNotFound ? @"" : [value substringFromIndex:space.location];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:head attributes:@{
@@ -304,7 +309,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     if (!count) {
         _valueLabel.attributedText = nil;
         _valueLabel.text = WQML(@"BACKUPS_EMPTY_TITLE", @"还没有备份");
-        _valueLabel.font = WQMBackupFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
+        _valueLabel.font = WQMScaledFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);
         _statusLabel.attributedText = nil;
         _statusLabel.text = WQML(@"BACKUPS_EMPTY_DETAIL", @"还没有备份。可在“应用”页面选择 App 创建。");
         _valueLabel.accessibilityLabel = _valueLabel.text;
@@ -346,7 +351,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 
     NSMutableAttributedString *legend = [NSMutableAttributedString new];
     // Fresh fonts each time: once attributed text is set, a label's font is its first run's.
-    UIFont *legendFont = WQMBackupFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22);
+    UIFont *legendFont = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 22);
     for (NSUInteger index = 0; index < fractions.count; index++) {
         // One item per line at accessibility sizes, so no name is split across lines.
         if (legend.length) [legend appendAttributedString:[[NSAttributedString alloc] initWithString:[self largeText] ? @"\n" : @"    "]];
@@ -366,7 +371,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     NSString *status = total
         ? [NSString stringWithFormat:WQML(@"BACKUPS_STATUS_VERIFIED", @"%lu 份清单完整，已校验"), (unsigned long)count]
         : WQML(@"BACKUPS_LEGACY_SIZE", @"清单完整 · 旧备份体积待统计");
-    UIFont *statusFont = WQMBackupFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    UIFont *statusFont = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
     NSMutableAttributedString *statusText = [[NSMutableAttributedString alloc] initWithString:@"● " attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:statusFont.pointSize * 0.8],
         NSForegroundColorAttributeName: UIColor.systemGreenColor}];
@@ -446,6 +451,8 @@ typedef NS_ENUM(NSInteger, WQMBackupsItemKind) {
     WQMBackupsItemMore,
     WQMBackupsItemHeading,
     WQMBackupsItemTimeline,
+    /// A backup folder whose manifest cannot be read; always after the normal rows.
+    WQMBackupsItemAnomaly,
 };
 
 @interface WQMBackupsItem : NSObject
@@ -455,6 +462,8 @@ typedef NS_ENUM(NSInteger, WQMBackupsItemKind) {
 @property (nonatomic, copy, nullable) NSString *heading;
 @property (nonatomic) WQMBackupCardEdges edges;
 @property (nonatomic) BOOL timeOnly;
+/// path / name / reason of an unreadable backup folder.
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *anomaly;
 @end
 
 @implementation WQMBackupsItem
@@ -469,6 +478,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
         case WQMBackupsItemMore: return [@"m:" stringByAppendingString:item.group.bundleIdentifier ?: @""];
         case WQMBackupsItemHeading: return [@"h:" stringByAppendingString:item.heading ?: @""];
         case WQMBackupsItemTimeline: return [@"t:" stringByAppendingString:item.backup.path ?: @""];
+        case WQMBackupsItemAnomaly: return [@"a:" stringByAppendingString:item.anomaly[@"path"] ?: @""];
     }
     return @"";
 }
@@ -500,6 +510,12 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     BOOL _hasLoaded;
     /// The backups of the last load, to tell which ones are new.
     NSSet<NSString *> *_knownPaths;
+    /// Unreadable backup folders, listed after everything else.
+    NSArray<NSDictionary<NSString *, id> *> *_anomalies;
+    /// The content check by backup path: @[verifiedAt or NSNull, failedAt or NSNull].
+    NSDictionary<NSString *, NSArray *> *_verification;
+    /// An app the Apps tab asked to show before the backups were loaded.
+    NSString *_pendingBundleIdentifier;
 }
 
 - (instancetype)init
@@ -620,7 +636,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     item.titleView = [UIView new];
     UILabel *title = [UILabel new];
     title.text = self.title;
-    title.font = WQMBackupFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
@@ -669,6 +685,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
 
 - (void)configureOverviewActions
 {
+    [_overview.createButton addTarget:self action:@selector(createBackup) forControlEvents:UIControlEventTouchUpInside];
     [_overview.findButton addTarget:self action:@selector(findBackupFiles) forControlEvents:UIControlEventTouchUpInside];
     _overview.modeControl.selectedSegmentIndex = _mode;
     [_overview.modeControl addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
@@ -701,8 +718,13 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<WQMBackupRecord *> *backups = [WQMBackupStore allBackups];
         NSArray<WQMBackupGroup *> *groups = [WQMBackupStore groupsForRecords:backups];
+        // Both read the file system, so they are read here rather than on the main thread.
+        NSArray<NSDictionary<NSString *, id> *> *anomalies = [WQMBackupStore anomalousBackups];
+        NSDictionary<NSString *, NSArray *> *verification = WQMBackupVerificationStates(backups);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self->_reloadGeneration) return;
+            self->_anomalies = anomalies;
+            self->_verification = verification;
             // Backups that were not there at the last load arrive with a small show.
             NSMutableSet<NSString *> *paths = [NSMutableSet new];
             for (WQMBackupRecord *backup in backups) if (backup.path.length) [paths addObject:backup.path];
@@ -719,6 +741,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
             if (arrivals.count && self.view.window && !WQMTheme.shouldReduceMotion) [self rebuildItemsShowingArrivals:arrivals];
             else [self rebuildItems];
             self->_hasLoaded = YES;
+            [self openPendingBundleIfNeeded];
             if (self->_entrancePending && self.view.window) [self playEntrance];
             // From here on the usage counts to a new value.
             self->_overview.animatesChanges = YES;
@@ -800,8 +823,41 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
             [items addObject:row];
         }
     }
+    NSArray<NSDictionary<NSString *, id> *> *anomalies = [self visibleAnomalies];
+    if (anomalies.count) {
+        WQMBackupsItem *heading = [WQMBackupsItem new];
+        heading.kind = WQMBackupsItemHeading;
+        heading.heading = [NSString stringWithFormat:WQML(@"BACKUP_ANOMALY_SECTION", @"异常备份 · %lu"),
+                           (unsigned long)anomalies.count];
+        [items addObject:heading];
+        for (NSDictionary<NSString *, id> *anomaly in anomalies) {
+            WQMBackupsItem *row = [WQMBackupsItem new];
+            row.kind = WQMBackupsItemAnomaly;
+            row.anomaly = anomaly;
+            row.edges = WQMBackupCardEdgeTop | WQMBackupCardEdgeBottom;
+            [items addObject:row];
+        }
+    }
     _items = items;
     [self.tableView reloadData];
+}
+
+/// Anomalies have no display name: while searching, match their folder name and reason,
+/// so they do not hang at the bottom of results they have nothing to do with.
+- (NSArray<NSDictionary<NSString *, id> *> *)visibleAnomalies
+{
+    NSString *query = _query ?: @"";
+    if (!query.length) return _anomalies ?: @[];
+    NSMutableArray *visible = [NSMutableArray new];
+    for (NSDictionary<NSString *, id> *anomaly in _anomalies) {
+        NSString *name = [anomaly[@"name"] isKindOfClass:NSString.class] ? anomaly[@"name"] : @"";
+        NSString *reason = [anomaly[@"reason"] isKindOfClass:NSString.class] ? anomaly[@"reason"] : @"";
+        if ([name rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [reason rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            [visible addObject:anomaly];
+        }
+    }
+    return visible;
 }
 
 /// The list is reloaded around new backups: rows that stay slide to make
@@ -1007,6 +1063,37 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     [self.navigationController pushViewController:[WQMBackupFileRecoveryViewController new] animated:YES];
 }
 
+- (void)createBackup
+{
+    [_searchController.searchBar resignFirstResponder];
+    [_actions presentNewBackupPicker];
+}
+
+- (void)showBackupsForBundleIdentifier:(NSString *)bundleIdentifier
+{
+    [self loadViewIfNeeded];
+    [self.navigationController popToRootViewControllerAnimated:NO];
+    _pendingBundleIdentifier = bundleIdentifier.length ? [bundleIdentifier copy] : nil;
+    if (_searchController.isActive) _searchController.active = NO;
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+    if (_hasLoaded) [self openPendingBundleIfNeeded];
+}
+
+/// Opens the app the Apps tab asked for once the backups are in. No backups for it
+/// (the last one may just have been deleted): stay on the overview rather than an empty page.
+- (void)openPendingBundleIfNeeded
+{
+    NSString *bundleIdentifier = _pendingBundleIdentifier;
+    if (!bundleIdentifier.length) return;
+    _pendingBundleIdentifier = nil;
+    for (WQMBackupGroup *group in _groups) {
+        if ([group.bundleIdentifier isEqualToString:bundleIdentifier]) {
+            if (self.navigationController.topViewController == self) [self openGroup:group];
+            return;
+        }
+    }
+}
+
 - (void)openGroup:(WQMBackupGroup *)group
 {
     [_searchController.searchBar resignFirstResponder];
@@ -1053,6 +1140,9 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
             cell.edges = item.edges;
             cell.showsSeparator = NO;
             [cell configureWithBackup:item.backup];
+            NSArray *check = _verification[item.backup.path ?: @""];
+            [cell setVerifiedAt:[check.firstObject isKindOfClass:NSDate.class] ? check.firstObject : nil
+                       failedAt:[check.lastObject isKindOfClass:NSDate.class] ? check.lastObject : nil];
             return cell;
         }
         case WQMBackupsItemMore: {
@@ -1073,6 +1163,15 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
                 [[WQMBackupTimelineCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"timeline"];
             cell.edges = item.edges;
             [cell configureWithBackup:item.backup timeOnly:item.timeOnly];
+            return cell;
+        }
+        case WQMBackupsItemAnomaly: {
+            WQMBackupAnomalyCell *cell = [tableView dequeueReusableCellWithIdentifier:@"anomaly"] ?:
+                [[WQMBackupAnomalyCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"anomaly"];
+            cell.edges = item.edges;
+            NSString *name = [item.anomaly[@"name"] isKindOfClass:NSString.class] ? item.anomaly[@"name"] : @"";
+            NSString *reason = [item.anomaly[@"reason"] isKindOfClass:NSString.class] ? item.anomaly[@"reason"] : @"";
+            [cell configureWithName:name reason:reason];
             return cell;
         }
     }
@@ -1114,9 +1213,31 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
                                    sourceView:tableView sourceRect:[tableView rectForRowAtIndexPath:indexPath]];
             break;
         }
+        case WQMBackupsItemAnomaly:
+            [self showAnomaly:item.anomaly];
+            break;
         case WQMBackupsItemHeading:
             break;
     }
+}
+
+- (void)showAnomaly:(NSDictionary<NSString *, id> *)anomaly
+{
+    NSString *path = [anomaly[@"path"] isKindOfClass:NSString.class] ? anomaly[@"path"] : @"";
+    NSString *name = [anomaly[@"name"] isKindOfClass:NSString.class] ? anomaly[@"name"] : @"";
+    NSString *message = [NSString stringWithFormat:
+                         WQML(@"BACKUP_ANOMALY_MESSAGE",
+                              @"路径：%@\n\n原因：%@\n\n这份备份不会出现在恢复、导出和对比里。"),
+                         path, anomaly[@"reason"] ?: @""];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:name.length ? name : WQML(@"BACKUP_ANOMALY_UNNAMED", @"未命名的备份目录")
+                         message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"COPY_PATH", @"复制路径") style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        UIPasteboard.generalPasteboard.string = path;
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLOSE", @"关闭") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 #pragma mark Import and migration
@@ -1206,6 +1327,10 @@ static void WQMRemoveSharedImportSource(NSURL *url)
             self->_importing = NO;
             [banner hideWithCompletion:^{
                 [self reloadBackups];
+                if (!error && backup) {
+                    [self->_actions presentImportNextStepsForBackup:backup];
+                    return;
+                }
                 UIAlertController *result = [UIAlertController
                     alertControllerWithTitle:error
                         ? WQML(@"IMPORT_FAILED_TITLE", @"导入失败")
@@ -1287,11 +1412,22 @@ static void WQMRemoveSharedImportSource(NSURL *url)
 
 - (void)runRecovery
 {
+    // When the system will not say whether the target runs, ask before starting.
+    NSString *target = [WQMRestoreService activeRecoveryBundleIdentifier];
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForApps:target.length ? @{target: @""} : @{}
+                                     proceed:^(NSSet<NSString *> *confirmedClosed) {
+        [weakSelf runRecoveryWithTargetConfirmedClosed:confirmedClosed.count > 0];
+    } cancel:nil];
+}
+
+- (void)runRecoveryWithTargetConfirmedClosed:(BOOL)targetConfirmedClosed
+{
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RECOVERY_PROGRESS_TITLE", @"正在修复")
                                                   status:WQML(@"PREPARING", @"准备中…")
                                            cancelHandler:nil]) return;
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    [WQMRestoreService recoverActiveRecoveryWithProgress:^(NSString *status) {
+    [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:targetConfirmedClosed progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(BOOL success, NSString *message, NSError *error) {
         [banner hideWithCompletion:^{

@@ -1,6 +1,8 @@
 #import "WQMAppActionsViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
+#import "WQMAppOverviewView.h"
+#import "WQMAppPanelSummary.h"
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
 
@@ -19,30 +21,6 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
         case WQMAppActionDiagnose: return @"app.action.diagnose";
     }
     return @"app.action.unknown";
-}
-
-/// The soft grey of the home screen's cards, shared by the panel's rows and tiles.
-static UIColor *WQMActionsSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
-static UIColor *WQMActionsHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12] : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
-static UIFont *WQMActionsFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
 }
 
 /// A symbol on a white disc, as the home screen draws app icons.
@@ -80,7 +58,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = WQMActionsSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         self.layer.cornerRadius = tile ? 22 : 28;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.isAccessibilityElement = YES;
@@ -93,8 +71,8 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         titleLabel.text = title;
         titleLabel.textColor = UIColor.labelColor;
         titleLabel.numberOfLines = 0;
-        titleLabel.font = tile ? WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
-                               : WQMActionsFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
+        titleLabel.font = tile ? WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26)
+                               : WQMScaledFont(15.5, UIFontWeightSemibold, UIFontTextStyleBody, 32);
         titleLabel.textAlignment = tile ? NSTextAlignmentCenter : NSTextAlignmentNatural;
 
         UIStackView *stack;
@@ -149,6 +127,10 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     UIStackView *_stack;
     BOOL _didEnter;
     CFTimeInterval _enteredAt;
+    /// 「当前情况」：体积、7 天变化、备份、缓存与回收站，点按后关闭面板再跳转。
+    WQMAppCompactOverviewView *_overviewView;
+    WQMAppPanelSummaryLoader *_summaryLoader;
+    WQMAppPanelSummary *_summary;
 }
 
 - (instancetype)initWithApp:(WQMAppModel *)app
@@ -195,6 +177,15 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         [_stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-32],
         [_stack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-40],
     ]];
+    _summaryLoader = [WQMAppPanelSummaryLoader new];
+    __weak typeof(self) weakSelf = self;
+    void (^apply)(WQMAppPanelSummary *) = ^(WQMAppPanelSummary *summary) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self->_summary = summary;
+        [self->_overviewView updateWithSummary:summary];
+    };
+    [_summaryLoader loadForApp:_app progress:apply completion:apply];
     [self buildContent];
     // The tiles change from three to two columns at accessibility text sizes.
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
@@ -262,7 +253,8 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     BOOL large = [self usesAccessibilityTextSize];
 
     UIView *header = [self headerView];
-    UIView *chips = [self chipsView];
+    UIView *meta = [self metaView];
+    UIView *overview = [self overviewView];
     UIStackView *pills = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self pillWithTitle:WQML(@"QUICK_BACKUP", @"快速备份") subtitle:WQML(@"QUICK_BACKUP_SUB", @"Documents 和 Library")
                      symbol:@"arrow.down.doc" primary:YES action:WQMAppActionQuickBackup],
@@ -294,13 +286,14 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     ];
     UIView *grid = [self gridWithViews:tiles columns:large ? 2 : 3];
 
-    for (UIView *view in @[header, chips, pills,
+    for (UIView *view in @[header, meta, overview, pills,
                            [self sectionLabel:WQML(@"APP_ACTIONS_RESTORE_SECTION", @"恢复与查看")], restore, space,
                            [self sectionLabel:WQML(@"APP_ACTIONS_MORE_SECTION", @"更多")], grid]) {
         [_stack addArrangedSubview:view];
     }
-    [_stack setCustomSpacing:18 afterView:header];
-    [_stack setCustomSpacing:22 afterView:chips];
+    [_stack setCustomSpacing:6 afterView:header];
+    [_stack setCustomSpacing:12 afterView:meta];
+    [_stack setCustomSpacing:22 afterView:overview];
     // Rebuilt while the panel is still coming up: the new blocks make the entrance too.
     if (_didEnter && CACurrentMediaTime() - _enteredAt < 0.3) [self playEntrance];
 }
@@ -310,7 +303,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 - (UIView *)headerView
 {
     UIView *disc = [UIView new];
-    disc.backgroundColor = WQMActionsSoftColor();
+    disc.backgroundColor = WQMSoftFillColor();
     disc.layer.cornerRadius = 32;
     disc.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *icon = [[UIImageView alloc] initWithImage:
@@ -332,7 +325,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 
     UILabel *name = [UILabel new];
     name.text = _app.displayName ?: _app.bundleIdentifier;
-    name.font = WQMActionsFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
+    name.font = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 40);
     name.textColor = UIColor.labelColor;
     name.numberOfLines = 0;
     name.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -354,12 +347,12 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         UIButtonConfiguration *copy = [UIButtonConfiguration plainButtonConfiguration];
         copy.title = WQML(@"APP_ACTIONS_COPY_SHORT", @"复制");
         copy.baseForegroundColor = UIColor.labelColor;
-        copy.background.backgroundColor = WQMActionsSoftColor();
+        copy.background.backgroundColor = WQMSoftFillColor();
         copy.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         copy.contentInsets = NSDirectionalEdgeInsetsMake(3, 9, 3, 9);
         copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
             NSMutableDictionary *attributes = [incoming mutableCopy];
-            attributes[NSFontAttributeName] = WQMActionsFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
+            attributes[NSFontAttributeName] = WQMScaledFont(12, UIFontWeightSemibold, UIFontTextStyleCaption1, 22);
             return attributes;
         };
         UIButton *copyButton = [UIButton buttonWithConfiguration:copy primaryAction:nil];
@@ -389,7 +382,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     close.image = [UIImage systemImageNamed:@"xmark"
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
     close.baseForegroundColor = UIColor.secondaryLabelColor;
-    close.background.backgroundColor = WQMActionsSoftColor();
+    close.background.backgroundColor = WQMSoftFillColor();
     close.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     UIButton *closeButton = [UIButton buttonWithConfiguration:close primaryAction:nil];
     closeButton.accessibilityIdentifier = @"app.action.close";
@@ -407,56 +400,47 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     return header;
 }
 
-/// Size, growth, source and access as small capsules under the header.
-- (UIView *)chipsView
+/// Size, source and access as one grey line under the header; growth lives in the overview.
+- (UIView *)metaView
 {
-    NSMutableArray<UIView *> *chips = [NSMutableArray new];
-    [chips addObject:[self chipWithText:_app.formattedSize color:UIColor.labelColor]];
-    if (self.growth > 0) {
-        [chips addObject:[self chipWithText:[@"↑ +" stringByAppendingString:WQMFormatBytes((unsigned long long)self.growth)]
-                                      color:UIColor.systemRedColor]];
-    }
-    [chips addObject:[self chipWithText:self.systemApp ? WQML(@"APP_SOURCE_SYSTEM", @"系统")
-                                                       : WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方")
-                                  color:UIColor.labelColor]];
+    NSMutableAttributedString *text = [NSMutableAttributedString new];
+    UIFont *font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+    NSDictionary *plain = @{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor};
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:_app.formattedSize];
+    [parts addObject:self.systemApp ? WQML(@"APP_SOURCE_SYSTEM", @"系统") : WQML(@"APP_SOURCE_THIRD_PARTY", @"第三方")];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:[parts componentsJoinedByString:@" · "]
+                                                                 attributes:plain]];
     if (!_app.accessAvailable) {
-        [chips addObject:[self chipWithText:[@"! " stringByAppendingString:WQML(@"APP_LEGEND_LIMITED", @"访问受限")]
-                                      color:UIColor.systemOrangeColor]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" · " attributes:plain]];
+        [text appendAttributedString:[[NSAttributedString alloc]
+            initWithString:WQML(@"APP_LEGEND_LIMITED", @"访问受限")
+                attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.systemOrangeColor}]];
     }
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:chips];
-    row.spacing = 8;
-    if ([self usesAccessibilityTextSize]) {
-        row.axis = UILayoutConstraintAxisVertical;
-        row.alignment = UIStackViewAlignmentLeading;
-        return row;
-    }
-    // Keep the capsules at their own width, flush left.
-    [row addArrangedSubview:[UIView new]];
-    row.accessibilityIdentifier = @"app.action.chips";
-    return row;
+    UILabel *label = [UILabel new];
+    label.attributedText = text;
+    label.numberOfLines = 0;
+    label.accessibilityIdentifier = @"app.action.meta";
+    return label;
 }
 
-- (UIView *)chipWithText:(NSString *)text color:(UIColor *)color
+/// 「当前情况」四格：7 天变化 / 备份 / 缓存 / 回收站（回收站为空时是数据）。
+- (UIView *)overviewView
 {
-    UILabel *label = [UILabel new];
-    label.text = text;
-    label.textColor = color;
-    label.font = WQMActionsFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    UIView *chip = [UIView new];
-    chip.backgroundColor = WQMActionsSoftColor();
-    chip.layer.cornerRadius = 14;
-    chip.layer.cornerCurve = kCACornerCurveContinuous;
-    [chip addSubview:label];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.topAnchor constraintEqualToAnchor:chip.topAnchor constant:7],
-        [label.bottomAnchor constraintEqualToAnchor:chip.bottomAnchor constant:-7],
-        [label.leadingAnchor constraintEqualToAnchor:chip.leadingAnchor constant:12],
-        [label.trailingAnchor constraintEqualToAnchor:chip.trailingAnchor constant:-12],
-    ]];
-    [chip setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [label setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    return chip;
+    _overviewView = [WQMAppCompactOverviewView new];
+    _overviewView.columns = [self usesAccessibilityTextSize] ? 2 : 4;
+    __weak typeof(self) weakSelf = self;
+    _overviewView.routeHandler = ^(WQMAppPanelRoute route) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        void (^handler)(NSInteger) = self.overviewHandler;
+        [self dismissViewControllerAnimated:YES completion:^{
+            [self notifyDismissal];
+            if (handler) handler((NSInteger)route);
+        }];
+        if (self.willDismissHandler) self.willDismissHandler(self.transitionCoordinator);
+    };
+    if (_summary) [_overviewView updateWithSummary:_summary];
+    return _overviewView;
 }
 
 - (UIButton *)pillWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol
@@ -477,17 +461,17 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMActionsHairlineColor();
+        pill.background.strokeColor = WQMHairlineColor();
         pill.background.strokeWidth = 1;
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
         return attributes;
     };
     pill.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMActionsFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
+        attributes[NSFontAttributeName] = WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);
         return attributes;
     };
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
@@ -549,10 +533,31 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 
 #pragma mark Actions
 
+- (void)dealloc
+{
+    [_summaryLoader cancel];
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    // A swipe down closes the panel without any of the handlers below.
+    if (self.isBeingDismissed || !self.presentingViewController) [self notifyDismissal];
+}
+
+- (void)notifyDismissal
+{
+    [_summaryLoader cancel];
+    dispatch_block_t handler = self.dismissalHandler;
+    self.dismissalHandler = nil;
+    if (handler) handler();
+}
+
 - (void)closeTapped
 {
     dispatch_block_t closed = self.closeHandler;
     [self dismissViewControllerAnimated:YES completion:^{
+        [self notifyDismissal];
         if (closed) closed();
     }];
     if (self.willDismissHandler) self.willDismissHandler(self.transitionCoordinator);
@@ -565,6 +570,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     [feedback impactOccurred];
     void (^handler)(WQMAppAction) = self.actionHandler;
     [self dismissViewControllerAnimated:YES completion:^{
+        [self notifyDismissal];
         if (handler) handler(action);
     }];
     if (self.willDismissHandler) self.willDismissHandler(self.transitionCoordinator);

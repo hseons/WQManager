@@ -29,22 +29,6 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
 
 #pragma mark - Look
 
-static UIFont *WQMContainersFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
-/// The soft grey of the rows, as on the Apps list.
-static UIColor *WQMContainersSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// One colour per ownership group: the distribution bar, the legend and the
 /// edge of every row in that group share it.
 static UIColor *WQMContainersSectionColor(NSInteger section)
@@ -79,8 +63,8 @@ static NSString *WQMContainersLegendTitle(NSInteger section)
 /// "2.43 GB" as a large number and a grey unit.
 static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat scale)
 {
-    UIFont *numberFont = WQMMotionTabularFont(WQMContainersFont(34 * scale, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *unitFont = WQMContainersFont(22 * scale, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
+    UIFont *numberFont = WQMMotionTabularFont(WQMScaledFont(34 * scale, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *unitFont = WQMScaledFont(22 * scale, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
     NSRange space = [formatted rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
     NSString *number = space.location == NSNotFound ? formatted : [formatted substringToIndex:space.location];
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:number attributes:@{
@@ -244,12 +228,12 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         [NSLayoutConstraint activateConstraints:@[[_swatch.widthAnchor constraintEqualToConstant:9],
                                                   [_swatch.heightAnchor constraintEqualToConstant:9]]];
         _titleLabel = [UILabel new];
-        _titleLabel.font = WQMContainersFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _titleLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         _titleLabel.textColor = UIColor.secondaryLabelColor;
         _titleLabel.adjustsFontSizeToFitWidth = YES;
         _titleLabel.minimumScaleFactor = 0.8;
         _countLabel = [UILabel new];
-        _countLabel.font = WQMMotionTabularFont(WQMContainersFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22));
+        _countLabel.font = WQMMotionTabularFont(WQMScaledFont(12.5, UIFontWeightSemibold, UIFontTextStyleFootnote, 22));
         _countLabel.textColor = UIColor.labelColor;
         [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -319,12 +303,12 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     self = [super initWithFrame:frame];
     if (self) {
         _titleLabel = [UILabel new];
-        _titleLabel.font = WQMContainersFont(18, UIFontWeightSemibold, UIFontTextStyleTitle3, 30);
+        _titleLabel.font = WQMScaledFont(18, UIFontWeightSemibold, UIFontTextStyleTitle3, 30);
         _titleLabel.textColor = UIColor.labelColor;
         _titleLabel.numberOfLines = 0;
         _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
         _countLabel = [UILabel new];
-        _countLabel.font = WQMContainersFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _countLabel.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         _countLabel.textColor = UIColor.secondaryLabelColor;
         [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UIView *spacer = [UIView new];
@@ -335,7 +319,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold]]
                      forState:UIControlStateNormal];
         _infoButton.tintColor = UIColor.secondaryLabelColor;
-        _infoButton.backgroundColor = WQMContainersSoftColor();
+        _infoButton.backgroundColor = WQMSoftFillColor();
         _infoButton.layer.cornerRadius = 13;
         _infoButton.translatesAutoresizingMaskIntoConstraints = NO;
         [NSLayoutConstraint activateConstraints:@[[_infoButton.widthAnchor constraintEqualToConstant:26],
@@ -349,7 +333,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         row.alignment = UIStackViewAlignmentCenter;
 
         _noteLabel = [UILabel new];
-        _noteLabel.font = WQMContainersFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _noteLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         _noteLabel.textColor = UIColor.secondaryLabelColor;
         _noteLabel.numberOfLines = 0;
         _noteLabel.hidden = YES;
@@ -445,7 +429,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         self.selectionStyle = UITableViewCellSelectionStyleNone;
 
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMContainersSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 22;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.translatesAutoresizingMaskIntoConstraints = NO;
@@ -465,7 +449,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         _ownersRow.spacing = 5;
         _ownersRow.alignment = UIStackViewAlignmentCenter;
         _detailLabel = [UILabel new];
-        _detailLabel.font = WQMContainersFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+        _detailLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
         _detailLabel.textColor = UIColor.secondaryLabelColor;
         _detailLabel.numberOfLines = 0;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _ownersRow, _detailLabel]];
@@ -476,7 +460,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         [texts setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
         _sizeLabel = [UILabel new];
-        _sizeLabel.font = WQMMotionTabularFont(WQMContainersFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24));
+        _sizeLabel.font = WQMMotionTabularFont(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24));
         _sizeLabel.textColor = UIColor.labelColor;
         _sizeLabel.textAlignment = NSTextAlignmentRight;
         _sizeLabel.numberOfLines = 2;
@@ -544,7 +528,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     _titleLabel.font = monospace
         ? [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
               scaledFontForFont:[UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightSemibold] maximumPointSize:22]
-        : WQMContainersFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+        : WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
     _detailLabel.attributedText = detail;
     _detailLabel.hidden = detail.length == 0;
     _sizeLabel.text = size;
@@ -567,7 +551,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         [disc setBundleIdentifier:owner displayName:name];
         [disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UILabel *label = [UILabel new];
-        label.font = WQMContainersFont(11.5, UIFontWeightMedium, UIFontTextStyleCaption1, 20);
+        label.font = WQMScaledFont(11.5, UIFontWeightMedium, UIFontTextStyleCaption1, 20);
         label.textColor = UIColor.labelColor;
         label.text = name;
         label.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -578,7 +562,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     }
     if (owners.count > shown) {
         UILabel *more = [UILabel new];
-        more.font = WQMContainersFont(11.5, UIFontWeightMedium, UIFontTextStyleCaption1, 20);
+        more.font = WQMScaledFont(11.5, UIFontWeightMedium, UIFontTextStyleCaption1, 20);
         more.textColor = UIColor.secondaryLabelColor;
         more.text = [NSString stringWithFormat:@"+%lu", (unsigned long)(owners.count - shown)];
         [_ownersRow addArrangedSubview:more];
@@ -824,7 +808,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     WQMHeroCardView *card = [WQMHeroCardView new];
     card.layer.cornerRadius = 24;
     UILabel *caption = [UILabel new];
-    caption.font = WQMContainersFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+    caption.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
     caption.textColor = UIColor.secondaryLabelColor;
     caption.numberOfLines = 0;
     caption.text = [NSString stringWithFormat:WQML(@"CONTAINERS_SUMMARY", @"共享容器 %lu 个 · 扩展 %lu 个"),
@@ -891,7 +875,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     }
     if (sources.count) {
         UILabel *source = [UILabel new];
-        source.font = WQMContainersFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+        source.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
         source.textColor = UIColor.tertiaryLabelColor;
         source.numberOfLines = 0;
         source.text = [NSString stringWithFormat:WQML(@"CONTAINERS_SOURCES", @"来源：%@"),
@@ -1003,7 +987,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     ]];
 
     UILabel *text = [UILabel new];
-    text.font = WQMContainersFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+    text.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
     text.textColor = UIColor.labelColor;
     text.numberOfLines = 0;
     text.text = [lines componentsJoinedByString:@"\n"];
@@ -1235,7 +1219,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     if (![self showsEmptyExplanationInSection:section]) return nil;
     if (!_emptyFooter) {
         UILabel *label = [UILabel new];
-        label.font = WQMContainersFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        label.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         label.textColor = UIColor.secondaryLabelColor;
         label.numberOfLines = 0;
         label.text = [self emptyExplanation];
@@ -1355,8 +1339,8 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         NSString *reason = [self reasonTextForEntry:entry];
         if (reason.length) [plain addObject:reason];
     }
-    UIFont *font = WQMContainersFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
-    UIFont *bold = WQMContainersFont(11.5, UIFontWeightSemibold, UIFontTextStyleCaption1, 20);
+    UIFont *font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+    UIFont *bold = WQMScaledFont(11.5, UIFontWeightSemibold, UIFontTextStyleCaption1, 20);
     NSMutableAttributedString *text = [NSMutableAttributedString new];
     NSDictionary *separator = @{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.tertiaryLabelColor};
     for (NSString *part in plain) {

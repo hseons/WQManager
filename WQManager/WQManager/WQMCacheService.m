@@ -330,6 +330,11 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             [WQMOperationStore updateRecord:operation];
             NSString *reason = nil;
             BOOL ok = WQMValidateCleanItem(item, &reason);
+            // A running app is using these directories; emptying them under it can break it.
+            if (ok && wq_app_run_state(item.bundleIdentifier) == WQAppRunStateRunning) {
+                ok = NO;
+                reason = WQML(@"CLEAN_ERROR_APP_RUNNING", @"App 正在运行，没有清理。请在多任务界面关闭它后重试。");
+            }
             if (!ok) {
                 failed++;
                 operation.status = WQMOperationStatusFailure;

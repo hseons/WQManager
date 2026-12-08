@@ -12,35 +12,11 @@
 #import "WQMSpaceLensViewController.h"
 #import "WQMTheme.h"
 #import "WQAccess.h"
+#import <stdatomic.h>
 
 static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 
 #pragma mark - Look
-
-static UIFont *WQMSearchFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
-/// The soft grey of the capsules and the idle search field.
-static UIColor *WQMSearchSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
-static UIColor *WQMSearchHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12]
-            : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
 
 static UIColor *WQMSearchTrackColor(void)
 {
@@ -119,7 +95,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         UIView *selected = [UIView new];
-        selected.backgroundColor = WQMSearchSoftColor();
+        selected.backgroundColor = WQMSoftFillColor();
         self.selectedBackgroundView = selected;
 
         _tile = [UIView new];
@@ -136,7 +112,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         [_tile addSubview:_tileLabel];
 
         _nameLabel = [UILabel new];
-        _nameLabel.font = WQMSearchFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
+        _nameLabel.font = WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26);
         _nameLabel.textColor = UIColor.labelColor;
         _nameLabel.numberOfLines = 2;
         _nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
@@ -144,7 +120,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         _appIcon = [[WQMBackupIconDisc alloc] initWithDiameter:16 iconSide:16];
         _appIcon.backgroundColor = UIColor.clearColor;
         _metaLabel = [UILabel new];
-        _metaLabel.font = WQMSearchFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
+        _metaLabel.font = WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption1, 20);
         _metaLabel.textColor = UIColor.secondaryLabelColor;
         _metaLabel.numberOfLines = 1;
         _metaLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
@@ -158,7 +134,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         texts.alignment = UIStackViewAlignmentLeading;
 
         _sizeLabel = [UILabel new];
-        _sizeLabel.font = WQMMotionTabularFont(WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22));
+        _sizeLabel.font = WQMMotionTabularFont(WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22));
         _sizeLabel.textColor = UIColor.secondaryLabelColor;
         [_sizeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -170,7 +146,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         [self.contentView addSubview:row];
 
         UIView *hairline = [UIView new];
-        hairline.backgroundColor = WQMSearchHairlineColor();
+        hairline.backgroundColor = WQMHairlineColor();
         hairline.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:hairline];
 
@@ -242,7 +218,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         UILabel *hint = [UILabel new];
-        hint.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        hint.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         hint.textColor = UIColor.secondaryLabelColor;
         hint.numberOfLines = 0;
         hint.text = WQML(@"GLOBAL_SEARCH_HINT_SUB", @"可按文件名、路径或 App 名称搜索。");
@@ -258,12 +234,12 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
             UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
             config.title = titles[index];
             config.baseForegroundColor = UIColor.labelColor;
-            config.background.backgroundColor = WQMSearchSoftColor();
+            config.background.backgroundColor = WQMSoftFillColor();
             config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
             config.contentInsets = NSDirectionalEdgeInsetsMake(8, 13, 8, 13);
             config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
                 NSMutableDictionary *attributes = [incoming mutableCopy];
-                attributes[NSFontAttributeName] = WQMSearchFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 24);
+                attributes[NSFontAttributeName] = WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 24);
                 return attributes;
             };
             UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
@@ -325,12 +301,12 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightRegular]]];
         symbol.tintColor = UIColor.tertiaryLabelColor;
         _title = [UILabel new];
-        _title.font = WQMSearchFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
+        _title.font = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
         _title.textColor = UIColor.labelColor;
         _title.numberOfLines = 0;
         _title.textAlignment = NSTextAlignmentCenter;
         _detail = [UILabel new];
-        _detail.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+        _detail.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
         _detail.textColor = UIColor.secondaryLabelColor;
         _detail.numberOfLines = 0;
         _detail.textAlignment = NSTextAlignmentCenter;
@@ -398,6 +374,12 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     BOOL _scanning;
     BOOL _cancelled;
     BOOL _refreshScheduled;
+    // Matching and sorting every file runs here, never on the main thread.
+    dispatch_queue_t _filterQueue;
+    // Bumped by every request; a job whose number is no longer current is stale.
+    atomic_uint_fast64_t _filterGeneration;
+    NSUInteger _filtersInFlight;
+    BOOL _refreshPending;
     /// Paths whose row has already slid in, so a refresh does not replay it.
     NSMutableSet<NSString *> *_arrivedPaths;
     CFTimeInterval _lastArrival;
@@ -413,6 +395,8 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         _appsByBundle = byBundle;
         _allFiles = [NSMutableArray new];
         _visibleFiles = @[];
+        _filterQueue = dispatch_queue_create("mumu.wqmanager.search.filter",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
         _arrivedPaths = [NSMutableSet new];
         _totalApps = apps.count;
     }
@@ -488,10 +472,10 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     _searchField = [UISearchTextField new];
     _searchField.placeholder = WQML(@"GLOBAL_SEARCH_PLACEHOLDER", @"搜索文件名、路径或 App");
     _searchField.accessibilityIdentifier = @"global-search.field";
-    _searchField.font = WQMSearchFont(17, UIFontWeightRegular, UIFontTextStyleBody, 26);
+    _searchField.font = WQMScaledFont(17, UIFontWeightRegular, UIFontTextStyleBody, 26);
     _searchField.adjustsFontForContentSizeCategory = YES;
     _searchField.borderStyle = UITextBorderStyleNone;
-    _searchField.backgroundColor = WQMSearchSoftColor();
+    _searchField.backgroundColor = WQMSoftFillColor();
     _searchField.layer.cornerRadius = 26;
     _searchField.layer.cornerCurve = kCACornerCurveContinuous;
     _searchField.layer.borderColor = UIColor.labelColor.CGColor;
@@ -529,7 +513,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         _scanFillWidth,
     ]];
     _scanLabel = [UILabel new];
-    _scanLabel.font = WQMMotionTabularFont(WQMSearchFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20));
+    _scanLabel.font = WQMMotionTabularFont(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleCaption1, 20));
     _scanLabel.textColor = UIColor.secondaryLabelColor;
     _scanLabel.accessibilityIdentifier = @"global-search.progress";
     _matchLabel = [UILabel new];
@@ -581,7 +565,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
 
     // The heading of the results: "6 个文件" on the left, "共 857 MB" on the right.
     _summaryLabel = [UILabel new];
-    _summaryLabel.font = WQMSearchFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 32);
+    _summaryLabel.font = WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 32);
     _summaryLabel.textColor = UIColor.labelColor;
     _summaryLabel.numberOfLines = 1;
     _summaryLabel.adjustsFontSizeToFitWidth = YES;
@@ -589,7 +573,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     _summaryLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _summaryLabel.accessibilityIdentifier = @"global-search.summary";
     _summaryDetailLabel = [UILabel new];
-    _summaryDetailLabel.font = WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
+    _summaryDetailLabel.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22);
     _summaryDetailLabel.textColor = UIColor.secondaryLabelColor;
     _summaryDetailLabel.textAlignment = NSTextAlignmentRight;
     [_summaryDetailLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -626,7 +610,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     config.contentInsets = NSDirectionalEdgeInsetsMake(8, category == WQMFileCategoryAll ? 14 : 10, 8, 13);
     config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMSearchFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24);
+        attributes[NSFontAttributeName] = WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24);
         return attributes;
     };
     UIButton *chip = [UIButton buttonWithConfiguration:config primaryAction:nil];
@@ -655,13 +639,13 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
 {
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
         initWithString:[label stringByAppendingString:@" "]
-            attributes:@{NSFontAttributeName: WQMSearchFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22),
+            attributes:@{NSFontAttributeName: WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22),
                          NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:value attributes:@{
-        NSFontAttributeName: WQMSearchFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
+        NSFontAttributeName: WQMScaledFont(13, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
         NSForegroundColorAttributeName: UIColor.labelColor}]];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" ▾" attributes:@{
-        NSFontAttributeName: WQMSearchFont(10, UIFontWeightRegular, UIFontTextStyleCaption2, 18),
+        NSFontAttributeName: WQMScaledFont(10, UIFontWeightRegular, UIFontTextStyleCaption2, 18),
         NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
     UIButtonConfiguration *config = button.configuration;
     config.attributedTitle = text;
@@ -675,7 +659,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     for (UIButton *chip in _categoryChips) {
         BOOL on = (WQMFileCategory)chip.tag == _category;
         UIButtonConfiguration *config = chip.configuration;
-        UIColor *background = on ? UIColor.labelColor : WQMSearchSoftColor();
+        UIColor *background = on ? UIColor.labelColor : WQMSoftFillColor();
         UIColor *foreground = on ? UIColor.systemBackgroundColor : UIColor.labelColor;
         if ([config.background.backgroundColor isEqual:background] && [config.baseForegroundColor isEqual:foreground]) continue;
         config.background.backgroundColor = background;
@@ -727,7 +711,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     CALayer *layer = _searchField.layer;
     CGFloat width = focused ? 2 : 0;
     layer.borderColor = [UIColor.labelColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-    UIColor *fill = focused ? UIColor.systemBackgroundColor : WQMSearchSoftColor();
+    UIColor *fill = focused ? UIColor.systemBackgroundColor : WQMSoftFillColor();
     if (WQMTheme.shouldReduceMotion || !_searchField.window) {
         layer.borderWidth = width;
         _searchField.backgroundColor = fill;
@@ -866,6 +850,8 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     NSUInteger generation = _generation;
     [_allFiles removeAllObjects];
     [_arrivedPaths removeAllObjects];
+    // Matches still being worked out belong to the previous scan.
+    atomic_fetch_add(&_filterGeneration, 1);
     _visibleFiles = @[];
     _matchedTotal = 0;
     _matchedBytes = 0;
@@ -965,27 +951,67 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self->_refreshScheduled = NO;
-        [self reapplyFilter];
+        // New files arrive faster than a large list can be matched. Starting
+        // over on every batch would never let a result through: wait for the
+        // one being worked out, then match once more with everything found since.
+        if (self->_filtersInFlight) self->_refreshPending = YES;
+        else [self reapplyFilter];
     });
 }
 
+/// Matches the files against the query, the type and the size, off the main
+/// thread. The newest request wins: an older one is dropped, started or not.
 - (void)reapplyFilter
 {
-    NSArray<WQMAuditFile *> *matched = [WQMFileAudit searchFiles:_allFiles query:_query category:_category
-        minimumBytes:_minimumBytes sort:_sortOrder limit:0];
-    _matchedTotal = matched.count;
-    unsigned long long bytes = 0;
-    for (WQMAuditFile *file in matched) bytes += file.bytes;
-    _matchedBytes = bytes;
+    uint_fast64_t generation = atomic_fetch_add(&_filterGeneration, 1) + 1;
     if (![self hasActiveQuery]) {
-        _visibleFiles = @[];
+        // Nothing is asked for, so there is nothing to match or sort.
         // A new search plays its rows in again.
         [_arrivedPaths removeAllObjects];
-    } else if (matched.count > WQMGlobalSearchDisplayLimit) {
-        _visibleFiles = [matched subarrayWithRange:NSMakeRange(0, WQMGlobalSearchDisplayLimit)];
-    } else {
-        _visibleFiles = matched;
+        [self showMatches:@[] total:0 bytes:0];
+        return;
     }
+    NSArray<WQMAuditFile *> *files = [_allFiles copy];
+    NSString *query = [_query copy];
+    WQMFileCategory category = _category;
+    unsigned long long minimumBytes = _minimumBytes;
+    WQMFileSortOrder sortOrder = _sortOrder;
+    _filtersInFlight += 1;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(_filterQueue, ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        NSArray<WQMAuditFile *> *visible = nil;
+        NSUInteger total = 0;
+        unsigned long long bytes = 0;
+        // A newer request is already waiting: skip the work, not only the result.
+        BOOL current = atomic_load(&self->_filterGeneration) == generation;
+        if (current) {
+            NSArray<WQMAuditFile *> *matched = [WQMFileAudit searchFiles:files query:query category:category
+                minimumBytes:minimumBytes sort:sortOrder limit:0];
+            total = matched.count;
+            for (WQMAuditFile *file in matched) bytes += file.bytes;
+            visible = matched.count > WQMGlobalSearchDisplayLimit
+                ? [matched subarrayWithRange:NSMakeRange(0, WQMGlobalSearchDisplayLimit)] : matched;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_filtersInFlight -= 1;
+            if (current && atomic_load(&self->_filterGeneration) == generation) {
+                [self showMatches:visible total:total bytes:bytes];
+            }
+            if (!self->_filtersInFlight && self->_refreshPending) {
+                self->_refreshPending = NO;
+                [self reapplyFilter];
+            }
+        });
+    });
+}
+
+- (void)showMatches:(NSArray<WQMAuditFile *> *)visible total:(NSUInteger)total bytes:(unsigned long long)bytes
+{
+    _matchedTotal = total;
+    _matchedBytes = bytes;
+    _visibleFiles = visible;
     [self updateScanProgressAnimated:NO];
     [self updateSummary];
     [self.tableView reloadData];

@@ -141,6 +141,27 @@ int main(void)
         WQMAssert(unknownSummary.length && ![unknownSummary isEqualToString:summary],
                   @"unknown app state has its own summary line");
 
+        // 2c. The user's word that the app is closed lets an unknown state through;
+        // it never overrides an app seen running.
+        WQMAssert([WQMSafeTrashMover containerAppsState:box appsConfirmedClosed:YES] == WQMSafeTrashAppsClosed,
+                  @"a confirmed close reads as closed when the query is not answered");
+        WQMRunningBundle = @"com.fixture.app";
+        outcomes = [WQMSafeTrashMover moveItems:items fromContainer:box intoSession:WQMSession(scratch, @"confirmed-running")
+                            appsConfirmedClosed:YES];
+        WQMRunningBundle = nil;
+        WQMAssert(WQMOutcome(outcomes, 0) == WQMSafeTrashOutcomeAppRunning && WQMExists(file),
+                  @"a running app is refused even when the user said it was closed");
+
+        // 2d. A container nobody is known to use is not taken as closed.
+        WQMSafeTrashContainer *unclaimed = WQMCapture(container, @[]);
+        WQMAssert([WQMSafeTrashMover containerAppsState:unclaimed] == WQMSafeTrashAppsUnknown,
+                  @"no known apps reads as unknown, not as closed");
+        WQMAssert([WQMSafeTrashMover containerAppsState:unclaimed appsConfirmedClosed:YES] == WQMSafeTrashAppsClosed,
+                  @"no known apps with the user's word reads as closed");
+        outcomes = [WQMSafeTrashMover moveItems:items fromContainer:unclaimed intoSession:WQMSession(scratch, @"unclaimed")];
+        WQMAssert(WQMOutcome(outcomes, 0) == WQMSafeTrashOutcomeAppStateUnknown && WQMExists(file),
+                  @"an unclaimed container moves nothing without the user's word");
+
         // 3. A different container identifier is refused.
         WQMLabel = @"com.fixture.other";
         outcomes = [WQMSafeTrashMover moveItems:items fromContainer:box intoSession:WQMSession(scratch, @"label")];

@@ -21,8 +21,6 @@ static const CGFloat kWQMSpaceLensFillRatio = 0.62;
 @property (nonatomic, strong) CALayer *grainLayer;
 @property (nonatomic, strong) CAShapeLayer *rimLayer;
 @property (nonatomic, strong) CAShapeLayer *highlightLayer;
-@property (nonatomic, strong) CAGradientLayer *filmLayer;
-@property (nonatomic, strong) CAShapeLayer *filmMask;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, copy) NSString *fileName;
 @property (nonatomic, strong) UILabel *nameLabel;
@@ -721,8 +719,7 @@ static UIImage *WQMBubbleGrainImage(void)
 {
     NSInteger index = sender.tag;
     if (index < 0 || index >= (NSInteger)_visibleItems.count) return;
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
     if (self.selectionHandler) self.selectionHandler(_visibleItems[(NSUInteger)index]);
 }
 

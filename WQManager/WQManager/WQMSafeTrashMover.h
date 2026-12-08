@@ -102,10 +102,23 @@ typedef NS_ENUM(NSInteger, WQMSafeTrashAppsState) {
 + (NSArray<NSNumber *> *)moveItems:(NSArray<WQMSafeTrashItem *> *)items
                      fromContainer:(WQMSafeTrashContainer *)container
                        intoSession:(NSString *)sessionPath;
+/// `appsConfirmedClosed`: the user has said the apps that use the container are
+/// closed (WQMAppClosedPrompt). It stands in for an answer the system would not
+/// give; an app seen running still stops every move.
++ (NSArray<NSNumber *> *)moveItems:(NSArray<WQMSafeTrashItem *> *)items
+                     fromContainer:(WQMSafeTrashContainer *)container
+                       intoSession:(NSString *)sessionPath
+               appsConfirmedClosed:(BOOL)appsConfirmedClosed;
 
 /// Whether the container's apps are closed, running, or could not be checked,
-/// right now. Items move only when they are known to be closed.
+/// right now. Items move only when they are known to be closed. A container
+/// whose apps are not known at all (a shared group nobody claims) reads as
+/// could-not-check: no app on the list is not the same as no app using it.
 + (WQMSafeTrashAppsState)containerAppsState:(WQMSafeTrashContainer *)container;
+/// As above, with the user's word that the apps are closed counting as closed
+/// where the system could not tell. Running still reads as running.
++ (WQMSafeTrashAppsState)containerAppsState:(WQMSafeTrashContainer *)container
+                        appsConfirmedClosed:(BOOL)appsConfirmedClosed;
 
 /// One localized line per kind of failure, with its count. Nil when all moved.
 + (nullable NSString *)failureSummaryForOutcomes:(NSArray<NSNumber *> *)outcomes;

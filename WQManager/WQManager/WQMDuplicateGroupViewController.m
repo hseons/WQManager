@@ -1,6 +1,7 @@
 #import "WQMDuplicateGroupViewController.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMFileAudit.h"
 #import "WQMFileCatalog.h"
 #import "WQMLanguageManager.h"
@@ -369,12 +370,28 @@
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"DUPLICATE_TRASH_ACTION", @"移入回收站")
         style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
-        [self performTrash:selected bytes:bytes];
+        [self confirmAppsClosedThenTrash:selected bytes:bytes];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+/// Files leave only apps that are closed. When the system will not say whether
+/// an app runs, the user has to vouch for it first.
+- (void)confirmAppsClosedThenTrash:(NSArray<WQMAuditFile *> *)selected bytes:(unsigned long long)bytes
+{
+    NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary new];
+    for (WQMAuditFile *file in selected) {
+        WQMAppModel *app = _apps[file.bundleIdentifier];
+        if (app.bundleIdentifier.length) names[app.bundleIdentifier] = app.displayName ?: @"";
+    }
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForApps:names proceed:^(NSSet<NSString *> *confirmedClosed) {
+        [weakSelf performTrash:selected bytes:bytes confirmedClosed:confirmedClosed];
+    } cancel:nil];
+}
+
 - (void)performTrash:(NSArray<WQMAuditFile *> *)selected bytes:(unsigned long long)bytes
+     confirmedClosed:(NSSet<NSString *> *)confirmedClosed
 {
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"DUPLICATE_TRASHING", @"正在移入回收站…")
         status:nil cancelHandler:nil]) return;
@@ -422,7 +439,14 @@
         for (WQMAuditFile *file in selected) {
             NSDictionary *entry = planned[file.absolutePath];
             WQMAppModel *app = apps[file.bundleIdentifier];
-            if (!entry || wq_process_id_for_bundle(app.bundleIdentifier) > 0) { failures++; continue; }
+            if (!entry) { failures++; continue; }
+            // Checked per file: an app can be launched while a long batch is moving.
+            WQAppRunState state = wq_app_run_state(app.bundleIdentifier);
+            if (state == WQAppRunStateRunning ||
+                (state == WQAppRunStateUnknown && ![confirmedClosed containsObject:app.bundleIdentifier])) {
+                failures++;
+                continue;
+            }
             int access = WQMOpenAppContainer(app);
             if (access < 0) { failures++; continue; }
             close(access);

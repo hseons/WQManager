@@ -4,6 +4,7 @@
 #import <ImageIO/ImageIO.h>
 #import "WQMMigrationCardReader.h"
 #import "WQMMigrationTransfer.h"
+#import "WQAccess.h"
 
 // The card reader is the only place a still image becomes a transfer code, so these
 // checks pin the three things that decide whether a photo import works at all:
@@ -20,8 +21,11 @@ BOOL wq_grant(NSString *path) { return YES; }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return @"com.fixture.card"; }
 int wq_process_id_for_bundle(NSString *bundleID) { return 0; }
+WQAppRunState wq_app_run_state(NSString *bundleID) { return WQAppRunStateNotRunning; }
 void wq_log(NSString *format, ...) { }
 BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) { return NO; }
+BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), NSString **reason) { return NO; }
+BOOL wq_copy_entry(NSString *source, NSString *destination, NSString **reason) { return NO; }
 BOOL wq_purge_contents(NSString *dir, unsigned long long *freed) { return NO; }
 
 static NSString *const kDigest = @"a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4";

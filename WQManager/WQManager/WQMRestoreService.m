@@ -508,6 +508,7 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
 
 - (void)restoreBackup:(WQMBackupRecord *)backup
                 toApp:(WQMAppModel *)app
+targetConfirmedClosed:(BOOL)targetConfirmedClosed
              progress:(nullable void (^)(NSString *status))progress
            completion:(void (^)(BOOL success, NSString *message, NSError *_Nullable error))completion
 {
@@ -641,12 +642,18 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
                     return;
                 }
 
-                int targetPID = wq_process_id_for_bundle(app.bundleIdentifier);
-                if (targetPID > 0) {
+                // "Could not tell" is not "closed": only the user's word lets it through.
+                WQAppRunState targetState = wq_app_run_state(app.bundleIdentifier);
+                if (targetState == WQAppRunStateRunning) {
                     finish(NO, [NSString stringWithFormat:
                                 WQML(@"RESTORE_ERROR_APP_RUNNING",
                                      @"目标 App 正在运行（pid %d）。请从多任务界面关闭它后再试。"),
-                                targetPID], nil);
+                                wq_process_id_for_bundle(app.bundleIdentifier)], nil);
+                    return;
+                }
+                if (targetState == WQAppRunStateUnknown && !targetConfirmedClosed) {
+                    finish(NO, WQML(@"RESTORE_ERROR_APP_STATE_UNKNOWN",
+                                    @"无法确认目标 App 是否已关闭，没有恢复。"), nil);
                     return;
                 }
                 unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(app.containerPath);
@@ -780,9 +787,20 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
     return paths;
 }
 
-+ (void)recoverActiveRecoveryWithProgress:(nullable void (^)(NSString *status))progress
-                                completion:(void (^)(BOOL success, NSString *message,
-                                                     NSError *_Nullable error))completion
++ (nullable NSString *)activeRecoveryBundleIdentifier
+{
+    for (NSDictionary *journal in WQMRestoreJournals()) {
+        if (![journal[@"State"] isEqualToString:@"Active"]) continue;
+        NSString *bundleID = journal[@"BundleID"];
+        return [bundleID isKindOfClass:NSString.class] && bundleID.length ? bundleID : nil;
+    }
+    return nil;
+}
+
++ (void)recoverActiveRecoveryWithTargetConfirmedClosed:(BOOL)targetConfirmedClosed
+                                              progress:(nullable void (^)(NSString *status))progress
+                                            completion:(void (^)(BOOL success, NSString *message,
+                                                                 NSError *_Nullable error))completion
 {
     void (^report)(NSString *) = ^(NSString *status) {
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
@@ -869,12 +887,17 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
                             @"目标 App 的容器标识不再匹配，不能自动回滚。"), nil);
             return;
         }
-        int targetPID = wq_process_id_for_bundle(bundleID);
-        if (targetPID > 0) {
+        WQAppRunState targetState = wq_app_run_state(bundleID);
+        if (targetState == WQAppRunStateRunning) {
             finish(NO, [NSString stringWithFormat:
                         WQML(@"RECOVERY_ERROR_APP_RUNNING",
                              @"目标 App 正在运行（pid %d），请从多任务界面关闭它后再修复。"),
-                        targetPID], nil);
+                        wq_process_id_for_bundle(bundleID)], nil);
+            return;
+        }
+        if (targetState == WQAppRunStateUnknown && !targetConfirmedClosed) {
+            finish(NO, WQML(@"RECOVERY_ERROR_APP_STATE_UNKNOWN",
+                            @"无法确认目标 App 是否已关闭，没有修复。"), nil);
             return;
         }
         report(WQML(@"RECOVERY_PROGRESS", @"正在回滚上次中断的恢复…"));

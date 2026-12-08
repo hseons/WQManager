@@ -24,31 +24,6 @@ typedef struct {
 
 #pragma mark - Look
 
-static UIFont *WQMChangesFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
-{
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
-                                                       maximumPointSize:maximum];
-}
-
-/// The soft grey of the list capsules.
-static UIColor *WQMChangesSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
-static UIColor *WQMChangesHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12]
-            : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 /// Growth red, shrinkage green, no change in the given neutral.
 static UIColor *WQMChangesTone(long long change, UIColor *neutral)
 {
@@ -57,21 +32,11 @@ static UIColor *WQMChangesTone(long long change, UIColor *neutral)
     return neutral;
 }
 
-static UILabel *WQMChangesLabel(UIFont *font, UIColor *color, NSInteger lines)
-{
-    UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = lines;
-    return label;
-}
-
 /// "+1.20 GB" as a big number and a slightly smaller, lighter unit, in one colour.
 static NSAttributedString *WQMChangesFigureText(NSString *formatted, UIColor *color)
 {
-    UIFont *numberFont = WQMMotionTabularFont(WQMChangesFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
-    UIFont *unitFont = WQMChangesFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
+    UIFont *numberFont = WQMMotionTabularFont(WQMScaledFont(34, UIFontWeightBold, UIFontTextStyleLargeTitle, 56));
+    UIFont *unitFont = WQMScaledFont(22, UIFontWeightSemibold, UIFontTextStyleTitle2, 38);
     NSRange space = [formatted rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:NSBackwardsSearch];
     NSString *number = space.location == NSNotFound ? formatted : [formatted substringToIndex:space.location];
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:number attributes:@{
@@ -251,7 +216,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     [baseline moveToPoint:CGPointMake(left, baseY + 0.5)];
     [baseline addLineToPoint:CGPointMake(width - right, baseY + 0.5)];
     _baseline.path = baseline.CGPath;
-    _baseline.strokeColor = [WQMChangesHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
+    _baseline.strokeColor = [WQMHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
 
     // One path for the line, broken where samples are not comparable; the fill
     // closes each connected run down to the baseline.
@@ -381,7 +346,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     if (self) {
         self.userInteractionEnabled = NO;
         _centre = [UIView new];
-        _centre.backgroundColor = WQMChangesHairlineColor();
+        _centre.backgroundColor = WQMHairlineColor();
         _bar = [UIView new];
         _bar.layer.cornerRadius = 4;
         _bar.layer.cornerCurve = kCACornerCurveContinuous;
@@ -481,7 +446,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMChangesSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 30;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.translatesAutoresizingMaskIntoConstraints = NO;
@@ -494,8 +459,8 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         [_disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_disc setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-        _nameLabel = WQMChangesLabel(WQMChangesFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
-        _sizeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20)),
+        _nameLabel = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
+        _sizeLabel = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20)),
                                      UIColor.secondaryLabelColor, 1);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _sizeLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
@@ -511,7 +476,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         [_barView setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
         [_barView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-        _valueLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
+        _valueLabel = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
                                       UIColor.secondaryLabelColor, 1);
         _valueLabel.textAlignment = NSTextAlignmentRight;
         [_valueLabel.widthAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
@@ -608,7 +573,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         _upper = [UIView new];
         _lower = [UIView new];
         for (UIView *rule in @[_upper, _lower]) {
-            rule.backgroundColor = WQMChangesHairlineColor();
+            rule.backgroundColor = WQMHairlineColor();
             rule.translatesAutoresizingMaskIntoConstraints = NO;
             [self.contentView addSubview:rule];
         }
@@ -619,13 +584,13 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         _node.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:_node];
 
-        _dateLabel = WQMChangesLabel(WQMChangesFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
-        _sizeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22)),
+        _dateLabel = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 0);
+        _sizeLabel = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 22)),
                                      UIColor.secondaryLabelColor, 1);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_dateLabel, _sizeLabel]];
         texts.axis = UILayoutConstraintAxisVertical;
         texts.spacing = 2;
-        _changeLabel = WQMChangesLabel(WQMMotionTabularFont(WQMChangesFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
+        _changeLabel = WQMMakeLabel(WQMMotionTabularFont(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24)),
                                        UIColor.secondaryLabelColor, 1);
         [_changeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_changeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -702,12 +667,12 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         UIView *capsule = [UIView new];
-        capsule.backgroundColor = WQMChangesSoftColor();
+        capsule.backgroundColor = WQMSoftFillColor();
         capsule.layer.cornerRadius = 24;
         capsule.layer.cornerCurve = kCACornerCurveContinuous;
         capsule.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:capsule];
-        _messageLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 0);
+        _messageLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 0);
         _messageLabel.textAlignment = NSTextAlignmentCenter;
         _messageLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [capsule addSubview:_messageLabel];
@@ -849,12 +814,12 @@ static NSString *WQMChangesSignedBytes(long long bytes)
 /// The white card and the title of the list under it, in one header.
 - (UIView *)headerWithCard:(UIView *)card title:(NSString *)title note:(nullable NSString *)note
 {
-    UILabel *heading = WQMChangesLabel(WQMChangesFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
+    UILabel *heading = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 0);
     heading.text = title;
     heading.accessibilityTraits = UIAccessibilityTraitHeader;
     NSMutableArray<UIView *> *parts = [NSMutableArray arrayWithObject:heading];
     if (note.length) {
-        UILabel *legend = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
+        UILabel *legend = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 1);
         legend.text = note;
         [legend setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [legend setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -895,8 +860,8 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     WQMHeroCardView *card = [WQMHeroCardView new];
     card.layer.cornerRadius = 24;
     UIFont *small = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    _windowLabel = WQMChangesLabel(small, UIColor.secondaryLabelColor, 1);
-    _countLabel = WQMChangesLabel(small, UIColor.secondaryLabelColor, 1);
+    _windowLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
+    _countLabel = WQMMakeLabel(small, UIColor.secondaryLabelColor, 1);
     _countLabel.textAlignment = NSTextAlignmentRight;
     [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -910,7 +875,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     [_figureLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     NSMutableArray<UIView *> *figureParts = [NSMutableArray arrayWithObject:_figureLabel];
     if (figureTrail.length) {
-        UILabel *trail = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 1);
+        UILabel *trail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline], UIColor.secondaryLabelColor, 1);
         trail.text = figureTrail;
         [figureParts addObject:trail];
     } else {
@@ -932,9 +897,9 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         [_trend.heightAnchor constraintEqualToConstant:118].active = YES;
         [views addObject:_trend];
 
-        UIFont *axisFont = WQMChangesFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18);
-        UILabel *from = WQMChangesLabel(axisFont, UIColor.tertiaryLabelColor, 1);
-        UILabel *to = WQMChangesLabel(axisFont, UIColor.tertiaryLabelColor, 1);
+        UIFont *axisFont = WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 18);
+        UILabel *from = WQMMakeLabel(axisFont, UIColor.tertiaryLabelColor, 1);
+        UILabel *to = WQMMakeLabel(axisFont, UIColor.tertiaryLabelColor, 1);
         to.textAlignment = NSTextAlignmentRight;
         from.text = [self axisTextForDate:samples.firstObject[@"Date"]];
         to.text = [self axisTextForDate:samples.lastObject[@"Date"]];
@@ -944,7 +909,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         axis.accessibilityElementsHidden = YES;
         [views addObject:axis];
         if (coverage.length) {
-            UILabel *coverageLabel = WQMChangesLabel(WQMChangesFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20),
+            UILabel *coverageLabel = WQMMakeLabel(WQMScaledFont(11.5, UIFontWeightRegular, UIFontTextStyleCaption2, 20),
                                                      UIColor.tertiaryLabelColor, 0);
             coverageLabel.accessibilityIdentifier = @"storage.total.coverage";
             coverageLabel.text = coverage;
@@ -1030,7 +995,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
 - (void)configureDetailHeader
 {
     NSArray<NSDictionary *> *chronological = [[self.samples reverseObjectEnumerator] allObjects];
-    _detailSummaryLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+    _detailSummaryLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
     _detailSummaryLabel.accessibilityIdentifier = @"storage.detail.summary";
     _detailSummaryLabel.attributedText = [self detailSummaryText];
     // VoiceOver hears the whole sentence, current size first: the card shows the size apart.
@@ -1057,7 +1022,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
 
 - (void)configureFooter
 {
-    _footerLabel = WQMChangesLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
+    _footerLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 0);
     _footerLabel.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 80)];
     [container addSubview:_footerLabel];

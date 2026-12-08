@@ -48,6 +48,39 @@
         ([WQMBackupStore allBackups].count == 0 || getenv("WQM_UI_RESEED_BACKUPS"))) {
         [self seedBackupFixtures];
     }
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
+        [NSProcessInfo.processInfo.environment[@"WQM_UI_HISTORY_BACKUP"] boolValue]) {
+        WQMBackupRecord *backup = [[WQMBackupStore allBackups] filteredArrayUsingPredicate:
+            [NSPredicate predicateWithFormat:@"bundleIdentifier == %@", @"com.tencent.xin"]].firstObject;
+        if (backup) {
+            WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindBackup
+                appName:@"恢复入口回归" bundleIdentifier:backup.bundleIdentifier];
+            record.backupPath = backup.path;
+            record.scope = backup.scopeName;
+            record.status = WQMOperationStatusSuccess;
+            record.finishedAt = NSDate.date;
+            [WQMOperationStore updateRecord:record];
+        }
+    }
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
+        [NSProcessInfo.processInfo.environment[@"WQM_UI_HISTORY_CACHE"] boolValue]) {
+        WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindCleanCache
+            appName:@"缓存入口回归" bundleIdentifier:@"com.tencent.xin"];
+        record.scope = @"Library/Caches、tmp";
+        record.status = WQMOperationStatusSuccess;
+        record.finishedAt = NSDate.date;
+        [WQMOperationStore updateRecord:record];
+    }
+    NSString *deleteFixtureName = NSProcessInfo.processInfo.environment[@"WQM_UI_HISTORY_DELETE_NAME"];
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] && deleteFixtureName.length) {
+        WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindBackup
+            appName:deleteFixtureName bundleIdentifier:@"com.tencent.xin"];
+        record.backupPath = [WQMBackupStore allBackups].firstObject.path ?: @"";
+        record.errorMessage = @"Synthetic history swipe fixture";
+        record.status = WQMOperationStatusFailure;
+        record.finishedAt = NSDate.date;
+        [WQMOperationStore updateRecord:record];
+    }
 #endif
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"WQMContainerReport"]) {
         // Evidence probe for a signed device install: builds the container
@@ -101,6 +134,12 @@
             @"SystemVersion": @"26.0",
         };
         [manifest writeToFile:[directory stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_BACKUP_CORRUPT_AFTER_VERIFY"] boolValue] &&
+            [fixture[5] integerValue] == 0) {
+            [WQMBackupStore recordContentVerifiedForPath:directory error:nil];
+            [@"fixture-corrupted" writeToFile:[documents stringByAppendingPathComponent:@"note.txt"]
+                                  atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
     }
 }
 #endif

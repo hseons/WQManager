@@ -81,28 +81,16 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     return WQMDynamicColor([UIColor colorWithRed:0.10 green:0.34 blue:0.24 alpha:1.0],
                            [UIColor colorWithRed:0.36 green:0.78 blue:0.58 alpha:1.0]);
 }
-+ (UIColor *)warningColor { return self.textSecondaryColor; }
+
 + (CGFloat)smallRadius { return 14.0; }
 + (CGFloat)mediumRadius { return 20.0; }
 + (CGFloat)largeRadius { return 28.0; }
-
-+ (UIFont *)displayNumberFont
-{
-    UIFont *base = [UIFont monospacedDigitSystemFontOfSize:42 weight:UIFontWeightBold];
-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle] scaledFontForFont:base];
-}
 
 + (UIFont *)titleFont
 {
     UIFontDescriptor *descriptor = [UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleTitle2];
     descriptor = [descriptor fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold];
     return [UIFont fontWithDescriptor:descriptor size:0];
-}
-
-+ (UIFont *)sectionTitleFont
-{
-    UIFont *base = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:base];
 }
 
 + (BOOL)shouldReduceMotion { return UIAccessibilityIsReduceMotionEnabled(); }
@@ -125,21 +113,6 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     navigationBar.scrollEdgeAppearance = appearance;
     navigationBar.tintColor = self.textPrimaryColor;
     navigationBar.translucent = YES;
-}
-
-+ (void)animateLabelChange:(UILabel *)label update:(void (^)(void))update
-{
-    if (!label || !update) return;
-    if (self.shouldReduceMotion) {
-        update();
-        return;
-    }
-    [UIView transitionWithView:label
-                      duration:0.22
-                       options:UIViewAnimationOptionTransitionCrossDissolve |
-                               UIViewAnimationOptionAllowUserInteraction
-                    animations:update
-                    completion:nil];
 }
 
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay
@@ -181,71 +154,29 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     } completion:nil];
 }
 
-+ (UIViewController *)placeholderViewControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                 message:(NSString *)message
++ (void)styleRefreshControl:(UIRefreshControl *)control
 {
-    UIViewController *controller = [UIViewController new];
-    controller.title = title;
-    controller.view.backgroundColor = self.canvasColor;
+    if (!control) return;
+    control.tintColor = self.accentColor;
+}
 
-    WQMSoftSurfaceView *card = [[WQMSoftSurfaceView alloc] initWithElevated:YES];
-    card.translatesAutoresizingMaskIntoConstraints = NO;
++ (void)impactHaptic:(UIImpactFeedbackStyle)style
+{
+    UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
+    [generator prepare];
+    [generator impactOccurred];
+}
 
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
-    icon.tintColor = self.textPrimaryColor;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:32
-                                                                                        weight:UIImageSymbolWeightMedium];
++ (void)notifyHaptic:(UINotificationFeedbackType)type
+{
+    UINotificationFeedbackGenerator *generator = [UINotificationFeedbackGenerator new];
+    [generator prepare];
+    [generator notificationOccurred:type];
+}
 
-    UILabel *heading = [UILabel new];
-    heading.text = title;
-    heading.font = self.titleFont;
-    heading.textColor = self.textPrimaryColor;
-    heading.textAlignment = NSTextAlignmentCenter;
-
-    UILabel *body = [UILabel new];
-    body.text = message;
-    body.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    body.textColor = self.textSecondaryColor;
-    body.textAlignment = NSTextAlignmentCenter;
-    body.numberOfLines = 0;
-
-    UILabel *status = [UILabel new];
-    status.text = WQML(@"COMING_SOON", @"等待接入");
-    status.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    status.textColor = self.textSecondaryColor;
-    status.layer.cornerRadius = WQMTheme.smallRadius;
-    status.layer.borderWidth = 1;
-    status.layer.borderColor = self.separatorColor.CGColor;
-    status.clipsToBounds = YES;
-    status.textAlignment = NSTextAlignmentCenter;
-    [status.widthAnchor constraintEqualToConstant:76].active = YES;
-    [status.heightAnchor constraintEqualToConstant:26].active = YES;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, status, heading, body]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentCenter;
-    stack.spacing = 12;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [stack setCustomSpacing:18 afterView:status];
-    [card addSubview:stack];
-    [controller.view addSubview:card];
-
-    UILayoutGuide *margins = controller.view.layoutMarginsGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [icon.widthAnchor constraintEqualToConstant:52],
-        [icon.heightAnchor constraintEqualToConstant:52],
-        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:28],
-        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24],
-        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24],
-        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-28],
-        [card.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:20],
-        [card.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-20],
-        [card.centerYAnchor constraintEqualToAnchor:controller.view.centerYAnchor],
-    ]];
-    [self animateEntrance:card delay:0.04];
-    return controller;
++ (UIEdgeInsets)tabContentInset
+{
+    return UIEdgeInsetsMake(4, 0, 24, 0);
 }
 
 @end
@@ -350,6 +281,42 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
 }
 
 @end
+
+#pragma mark - Shared styling
+
+UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum)
+{
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]
+                                                       maximumPointSize:maximum];
+}
+
+UIColor *WQMSoftFillColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
+UIColor *WQMHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
+UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines)
+{
+    UILabel *label = [UILabel new];
+    label.font = font;
+    label.textColor = color;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = lines;
+    return label;
+}
 
 #pragma mark - Motion
 

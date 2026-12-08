@@ -9,12 +9,124 @@
 #import "WQAccessSafety.h"
 
 #import <errno.h>
+#import <math.h>
 #import <fcntl.h>
 #import <sys/stat.h>
 #import <unistd.h>
 
 static NSString *const kWQMBackupManifestName = @"manifest.plist";
 static NSString *const kWQMBackupStagingPrefix = @".incomplete-";
+
+/// What lstat says about one entry, in the fields the tree signatures use.
+static NSDictionary<NSString *, id> *WQMBackupEntryFacts(NSString *path)
+{
+    struct stat st;
+    if (lstat(path.fileSystemRepresentation, &st) != 0) return nil;
+    NSMutableDictionary *facts = [@{
+        @"type": @((uint64_t)(st.st_mode & S_IFMT)),
+        @"mode": @((uint64_t)(st.st_mode & 07777)),
+        @"inode": @((uint64_t)st.st_ino),
+        @"size": @((uint64_t)st.st_size),
+        @"mtime": @((double)st.st_mtimespec.tv_sec + st.st_mtimespec.tv_nsec / 1e9),
+        @"ctime": @((double)st.st_ctimespec.tv_sec + st.st_ctimespec.tv_nsec / 1e9),
+    } mutableCopy];
+    if (S_ISLNK(st.st_mode)) {
+        char target[PATH_MAX];
+        ssize_t length = readlink(path.fileSystemRepresentation, target, sizeof(target) - 1);
+        if (length >= 0) facts[@"link"] = [[NSString alloc] initWithBytes:target length:(NSUInteger)length
+                                                                 encoding:NSUTF8StringEncoding] ?: @"?";
+    }
+    return facts;
+}
+
+/// How many times entries that changed while a part was copied are read again.
+static const NSUInteger kWQMBackupRecopyRounds = 3;
+
+/// The entries of `root`, relative path → facts, leaving out the subtrees of
+/// the top-level names in `excludedTop`. Nil, with `errorOut` set, when the
+/// tree cannot be listed.
+static NSDictionary<NSString *, NSDictionary *> *WQMBackupTreeFacts(NSString *root, NSSet<NSString *> *excludedTop,
+                                                                   NSString **errorOut)
+{
+    NSArray<NSString *> *paths = WQAppsSupportCompleteTreePaths(root, nil, errorOut);
+    if (!paths) return nil;
+    NSMutableDictionary *facts = [NSMutableDictionary dictionaryWithCapacity:paths.count];
+    for (NSString *relative in paths) {
+        if (excludedTop.count && [excludedTop containsObject:relative.pathComponents.firstObject]) continue;
+        NSDictionary *entry = WQMBackupEntryFacts([root stringByAppendingPathComponent:relative]);
+        if (entry) facts[relative] = entry;
+    }
+    return facts;
+}
+
+/// Whether a copied entry still matches its source in what a reader of the
+/// backup would notice: kind, permissions, link target, and for a file its size
+/// and modification time. Folder times, inode numbers and change times are left
+/// out: they move when nothing a reader sees has changed (the copy itself sets
+/// them, and system services touch them on their own).
+static BOOL WQMBackupFactsMatch(NSDictionary *source, NSDictionary *copy)
+{
+    if (!source || !copy) return NO;
+    if (![source[@"type"] isEqual:copy[@"type"]] || ![source[@"mode"] isEqual:copy[@"mode"]]) return NO;
+    if (source[@"link"] || copy[@"link"]) return [source[@"link"] isEqual:copy[@"link"]];
+    if ([source[@"type"] unsignedLongLongValue] != S_IFREG) return YES;
+    return [source[@"size"] isEqual:copy[@"size"]] &&
+        fabs([source[@"mtime"] doubleValue] - [copy[@"mtime"] doubleValue]) < 0.001;
+}
+
+/// Relative paths, sorted, whose entry is missing on one side or does not match.
+static NSArray<NSString *> *WQMBackupDifferences(NSDictionary<NSString *, NSDictionary *> *source,
+                                               NSDictionary<NSString *, NSDictionary *> *copy)
+{
+    NSMutableSet<NSString *> *paths = [NSMutableSet setWithArray:source.allKeys];
+    [paths addObjectsFromArray:copy.allKeys];
+    NSMutableArray<NSString *> *differences = [NSMutableArray new];
+    for (NSString *relative in paths) {
+        if (!WQMBackupFactsMatch(source[relative], copy[relative])) [differences addObject:relative];
+    }
+    [differences sortUsingSelector:@selector(compare:)];
+    return differences;
+}
+
+/// Brings the copy of a part in line with its source, entry by entry, for
+/// entries that changed after the whole part was copied: a file is read again,
+/// one that is gone is removed from the copy. Repeats while something still
+/// differs, up to kWQMBackupRecopyRounds times. Returns the relative paths that
+/// were still changing after the last round (the copy keeps what was read last),
+/// or nil with `errorOut` set when a tree cannot be listed.
+static NSArray<NSString *> *WQMBackupSettleCopy(NSString *source, NSString *destination, NSSet<NSString *> *excludedTop,
+                                               NSString **errorOut)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSUInteger round = 0;; round++) {
+        NSDictionary *sourceFacts = WQMBackupTreeFacts(source, excludedTop, errorOut);
+        NSDictionary *copyFacts = sourceFacts ? WQMBackupTreeFacts(destination, nil, errorOut) : nil;
+        if (!sourceFacts || !copyFacts) return nil;
+        NSArray<NSString *> *differences = WQMBackupDifferences(sourceFacts, copyFacts);
+        if (!differences.count) return @[];
+        if (round == kWQMBackupRecopyRounds) return differences;
+        NSMutableSet<NSString *> *handled = [NSMutableSet new];
+        for (NSString *relative in differences) {
+            // A folder read again brings its contents with it.
+            BOOL covered = NO;
+            for (NSString *ancestor = relative.stringByDeletingLastPathComponent; ancestor.length;
+                 ancestor = ancestor.stringByDeletingLastPathComponent) {
+                if ([handled containsObject:ancestor]) { covered = YES; break; }
+            }
+            if (covered) continue;
+            NSString *from = [source stringByAppendingPathComponent:relative];
+            NSString *to = [destination stringByAppendingPathComponent:relative];
+            if (!sourceFacts[relative]) {
+                [fm removeItemAtPath:to error:nil];
+            } else {
+                NSString *copyError = nil;
+                if (!wq_copy_entry(from, to, &copyError))
+                    wq_log(@"backup recopy %@: %@", relative, copyError ?: @"failed");
+            }
+            [handled addObject:relative];
+        }
+    }
+}
 
 static BOOL WQMSyncFile(NSString *path)
 {
@@ -55,6 +167,8 @@ static BOOL WQMSyncDirectory(NSString *path)
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         __block WQMOperationRecord *operation = nil;
+        // Entries that kept changing while they were copied; filled in per part below.
+        NSMutableArray<NSString *> *changedDuringBackup = [NSMutableArray new];
         void (^report)(NSString *) = ^(NSString *status) {
             if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
         };
@@ -65,6 +179,11 @@ static BOOL WQMSyncDirectory(NSString *path)
                 operation.backupPath = backup.path ?: operation.backupPath;
                 operation.bytes = backup.totalBytes;
                 operation.errorMessage = error.localizedDescription ?: @"";
+                if (backup && changedDuringBackup.count) {
+                    operation.message = [NSString stringWithFormat:
+                        WQML(@"BACKUP_CHANGED_DURING", @"%lu 个文件在备份期间一直在变化，备份里保存的是最后一次读到的版本。"),
+                        (unsigned long)changedDuringBackup.count];
+                }
                 [WQMOperationStore updateRecord:operation];
             }
             dispatch_async(dispatch_get_main_queue(), ^{ completion(backup, error); });
@@ -107,6 +226,15 @@ static BOOL WQMSyncDirectory(NSString *path)
                                         userInfo:@{NSLocalizedDescriptionKey:
                                                        WQML(@"BACKUP_ERROR_ID_MISMATCH",
                                                             @"App 容器标识不再匹配")}]);
+            return;
+        }
+        // A running app can be mid-write: its database and journal files would
+        // be copied at different moments and not match each other.
+        if (wq_app_run_state(app.bundleIdentifier) == WQAppRunStateRunning) {
+            finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:7
+                                        userInfo:@{NSLocalizedDescriptionKey:
+                                                       WQML(@"BACKUP_ERROR_APP_RUNNING",
+                                                            @"App 正在运行。请在多任务界面关闭它后再备份。")}]);
             return;
         }
         if (!wq_grant(app.containerPath)) {
@@ -153,7 +281,8 @@ static BOOL WQMSyncDirectory(NSString *path)
 
         NSMutableArray<NSString *> *parts = [NSMutableArray new];
         NSMutableDictionary<NSString *, NSString *> *hashes = [NSMutableDictionary new];
-        NSMutableDictionary<NSString *, NSString *> *sourceStates = [NSMutableDictionary new];
+        NSMutableSet<NSString *> *missingParts = [NSMutableSet new];
+        NSMutableArray<NSString *> *excludedPaths = [NSMutableArray new];
         unsigned long long totalBytes = 0;
         NSString *failure = nil;
 
@@ -169,7 +298,7 @@ static BOOL WQMSyncDirectory(NSString *path)
                 if (sourceFD >= 0) close(sourceFD);
                 struct stat sourceStat = {0};
                 if (!wq_stat(source, &sourceStat)) {
-                    if (errno == ENOENT) { sourceStates[part] = @"missing"; continue; }
+                    if (errno == ENOENT) { [missingParts addObject:part]; continue; }
                     failure = [NSString stringWithFormat:
                                WQML(@"BACKUP_ERROR_READ_PART", @"无法读取 %@"), part];
                     break;
@@ -180,43 +309,40 @@ static BOOL WQMSyncDirectory(NSString *path)
                     break;
                 }
 
-                BOOL sourceExists = NO;
-                NSString *sourceState = nil;
-                NSString *sourceShape = nil;
-                if (!WQAppsSupportTreeDigests(source, &sourceExists, &sourceState, &sourceShape, NULL, &failure) ||
-                    !sourceExists) {
-                    failure = failure ?: [NSString stringWithFormat:
-                                          WQML(@"BACKUP_ERROR_VERIFY_PART", @"无法验证 %@"), part];
-                    break;
-                }
-                sourceStates[part] = sourceState;
+                // Quick backups leave out Library/Caches, as Apple's own backups do:
+                // the system and the app change and purge it all the time.
+                NSSet<NSString *> *excludedTop = (descriptor.scope == WQMBackupScopeQuick && [part isEqualToString:@"Library"])
+                    ? [NSSet setWithObject:@"Caches"] : [NSSet set];
+                for (NSString *name in excludedTop) [excludedPaths addObject:[part stringByAppendingPathComponent:name]];
 
                 NSString *destination = [staging stringByAppendingPathComponent:part];
-                if (!wq_copy_contents_paced(source, destination, ^{ [load consumeEntry]; }, &failure)) {
+                if (!wq_copy_contents_paced_excluding(source, destination, excludedTop, ^{ [load consumeEntry]; }, &failure)) {
                     failure = failure ?: [NSString stringWithFormat:
                                           WQML(@"BACKUP_ERROR_COPY_PART", @"复制 %@ 失败"), part];
                     break;
                 }
 
-                // The identity comparison below proves the source did not change
-                // while it was copied, so the pre-copy shape remains the shape to
-                // compare against the destination. Doing the shape and byte count
-                // in the destination walk removes two more full-tree passes.
-                BOOL sourceAfterExists = NO;
-                NSString *sourceAfter = WQAppsSupportTreeSignature(source, YES, &sourceAfterExists, &failure);
-                BOOL destinationExists = NO;
-                NSString *destinationShape = nil;
-                unsigned long long destinationBytes = 0;
-                BOOL destinationDigestsOK = WQAppsSupportTreeDigests(destination, &destinationExists, NULL,
-                                                                     &destinationShape, &destinationBytes,
-                                                                     &failure);
-                if (!destinationDigestsOK || !sourceAfter || !sourceAfterExists ||
-                    !destinationShape || !destinationExists ||
-                    ![sourceState isEqualToString:sourceAfter] ||
-                    ![sourceShape isEqualToString:destinationShape]) {
+                // Entry by entry, as backup tools do: what changed after it was
+                // copied is read again; what keeps changing is noted in the
+                // manifest instead of failing the whole backup.
+                NSArray<NSString *> *unsettled = WQMBackupSettleCopy(source, destination, excludedTop, &failure);
+                if (!unsettled) {
                     failure = failure ?: [NSString stringWithFormat:
-                                          WQML(@"BACKUP_ERROR_PART_CHANGED",
-                                               @"%@ 在复制过程中发生变化或复制不完整"), part];
+                                          WQML(@"BACKUP_ERROR_VERIFY_PART", @"无法验证 %@"), part];
+                    break;
+                }
+                for (NSString *relative in unsettled) {
+                    [changedDuringBackup addObject:[part stringByAppendingPathComponent:relative]];
+                    wq_log(@"backup %@: %@/%@ kept changing; the backup keeps the last version read",
+                           app.bundleIdentifier, part, relative);
+                }
+
+                BOOL destinationExists = NO;
+                unsigned long long destinationBytes = 0;
+                if (!WQAppsSupportTreeDigests(destination, &destinationExists, NULL, NULL, &destinationBytes, &failure) ||
+                    !destinationExists) {
+                    failure = failure ?: [NSString stringWithFormat:
+                                          WQML(@"BACKUP_ERROR_VERIFY_PART", @"无法验证 %@"), part];
                     break;
                 }
                 totalBytes += destinationBytes;
@@ -237,27 +363,20 @@ static BOOL WQMSyncDirectory(NSString *path)
             }
         }
 
+        // A part that did not exist must not have appeared meanwhile: the backup
+        // would say the app had no such folder when it now has one.
         if (!failure) {
-            for (NSString *part in descriptor.relativePaths) {
+            for (NSString *part in missingParts) {
                 NSString *source = [app.containerPath stringByAppendingPathComponent:part];
-                if ([sourceStates[part] isEqual:@"missing"]) {
-                    struct stat absent;
-                    if (lstat(source.fileSystemRepresentation, &absent) != 0 && errno == ENOENT) continue;
-                    failure = WQML(@"BACKUP_ERROR_SOURCE_CHANGED", @"App 数据在备份过程中发生变化，未生成完整备份");
-                    break;
-                }
-                BOOL exists = NO;
-                NSString *current = WQAppsSupportTreeSignature(source, YES, &exists, &failure);
-                if (!current || !exists || ![current isEqualToString:sourceStates[part]]) {
-                    failure = failure ?: WQML(@"BACKUP_ERROR_SOURCE_CHANGED",
-                                              @"App 数据在备份过程中发生变化，未生成完整备份");
-                    break;
-                }
+                struct stat absent;
+                if (lstat(source.fileSystemRepresentation, &absent) != 0 && errno == ENOENT) continue;
+                failure = WQML(@"BACKUP_ERROR_SOURCE_CHANGED", @"App 数据在备份过程中发生变化，未生成完整备份");
+                break;
             }
         }
 
         NSString *systemVersion = NSProcessInfo.processInfo.operatingSystemVersionString ?: @"unknown";
-        NSDictionary *manifest = @{
+        NSMutableDictionary *manifest = [@{
             @"Complete": @YES,
             @"Format": descriptor.scope == WQMBackupScopeCustom ? @3 : @2,
             @"BundleID": app.bundleIdentifier,
@@ -274,7 +393,13 @@ static BOOL WQMSyncDirectory(NSString *path)
             @"SystemVersion": systemVersion,
             @"SourceDevice": @(app.containerDevice),
             @"SourceInode": @(app.containerInode),
-        };
+        } mutableCopy];
+        if (excludedPaths.count) manifest[@"ExcludedPaths"] = excludedPaths;
+        if (changedDuringBackup.count) {
+            manifest[@"ChangedDuringBackupCount"] = @(changedDuringBackup.count);
+            manifest[@"ChangedDuringBackup"] = changedDuringBackup.count > 200
+                ? [changedDuringBackup subarrayWithRange:NSMakeRange(0, 200)] : changedDuringBackup;
+        }
         NSString *manifestPath = [staging stringByAppendingPathComponent:kWQMBackupManifestName];
         if (!failure && ![manifest writeToFile:manifestPath atomically:YES]) {
             failure = WQML(@"BACKUP_ERROR_WRITE_MANIFEST", @"无法写入备份清单");

@@ -40,3 +40,10 @@ rolls back on failure.
 Close the target app before backup, restore, or cleanup. While an app is running
 its files can change, so a copy may not be consistent, and the app may write its
 old state back afterwards.
+
+WQManager refuses to restore, repair an interrupted restore, move items to or
+from the recycle bin, or back up an app it sees running, and cache cleanup skips
+it. iOS does not always say whether an app is running. When it does not, you are
+asked to confirm the app is closed before anything is written; the same applies
+to a shared container whose apps are not known. Your confirmation stands in for
+the system's answer, so close the app in the App Switcher before you confirm.

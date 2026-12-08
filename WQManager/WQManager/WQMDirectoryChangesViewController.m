@@ -1,5 +1,6 @@
 #import "WQMDirectoryChangesViewController.h"
 #import <math.h>
+#import "WQAccess.h"
 #import "WQMAppModel.h"
 #import "WQMDirectorySnapshot.h"
 #import "WQMFileCatalog.h"
@@ -9,15 +10,31 @@
 #import "WQMSpaceLensViewController.h"
 #import "WQMTheme.h"
 
+/// How many folders the current-usage section lists. Beyond that the list stops
+/// being a summary and starts being a space lens with extra steps.
+static const NSUInteger kWQMUsageRowLimit = 8;
+/// Folder names shown flattened from Library, so the summary answers "where did
+/// the space go" instead of stopping at one opaque "Library" row.
+static NSString *const kWQMLibraryFolderName = @"Library";
+
 @interface WQMDirectoryChangesViewController ()
 @property (nonatomic, strong) WQMAppModel *app;
 @property (nonatomic, copy) NSArray<WQMDirectorySnapshot *> *snapshots;
+@property (nonatomic, strong, nullable) NSDate *baselineDate;
+@property (nonatomic, strong, nullable) WQMDirectorySnapshot *baseline;
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *comparison;
 @property (nonatomic, copy) NSArray<NSDictionary *> *directoryRows;
 @property (nonatomic, copy) NSArray<NSDictionary *> *fileRows;
+@property (nonatomic, copy) NSArray<NSDictionary *> *usageRows;
+@property (nonatomic) BOOL usageLoaded;
+@property (nonatomic) WQMeasureResult usageResult;
+@property (nonatomic) unsigned long long usageTotalBytes;
+@property (nonatomic) BOOL usageTotalPartial;
 @property (nonatomic) BOOL busy;
 @property (nonatomic) CGFloat lastHeaderWidth;
 @property (nonatomic, strong, nullable) WQMFileCatalogCancellation *cancellation;
+@property (nonatomic, strong, nullable) WQScanCancellation *usageCancellation;
+@property (nonatomic, strong) dispatch_queue_t usageQueue;
 @end
 
 @implementation WQMDirectoryChangesViewController
@@ -26,6 +43,7 @@
 {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
         _app = app;
+        _usageQueue = dispatch_queue_create("com.wqmanager.directoryusage", DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }
@@ -33,7 +51,7 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQML(@"DIR_TITLE", @"目录变化");
+    self.title = WQML(@"DIR_USAGE_TITLE", @"目录占用");
     self.tableView.backgroundColor = WQMTheme.canvasColor;
     self.view.tintColor = WQMTheme.accentColor;
     self.tableView.accessibilityIdentifier = @"directory.snapshot.table";
@@ -41,8 +59,11 @@
     self.tableView.estimatedRowHeight = 68;
     self.tableView.contentInset = UIEdgeInsetsMake(4, 0, 82, 0);
     self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 82, 0);
+    UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
+    [WQMTheme styleRefreshControl:refresh];
+    [refresh addTarget:self action:@selector(refreshPulled) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
     [self reloadSnapshots];
-    [self updateCaptureItem];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
@@ -50,6 +71,7 @@
     [super viewWillDisappear:animated];
     if (self.isMovingFromParentViewController) {
         [self.cancellation cancel];
+        [self.usageCancellation cancel];
     }
 }
 
@@ -66,17 +88,187 @@
 - (void)dealloc
 {
     [_cancellation cancel];
+    [_usageCancellation cancel];
+}
+
+- (void)refreshPulled
+{
+    [self reloadSnapshots];
 }
 
 - (void)reloadSnapshots
 {
-    NSArray<WQMDirectorySnapshot *> *stored =
-        [WQMDirectorySnapshotStore snapshotsForBundleIdentifier:self.app.bundleIdentifier];
-    self.snapshots = [[stored reverseObjectEnumerator] allObjects];
-    self.comparison = nil;
-    if (self.snapshots.count >= 2) {
-        self.comparison = [WQMDirectorySnapshot compareOlder:self.snapshots[1] newer:self.snapshots[0]];
+    self.busy = YES;
+    [self measureUsage];
+    NSString *bundleID = self.app.bundleIdentifier;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray<WQMDirectorySnapshot *> *stored = [[WQMDirectorySnapshotStore snapshotsForBundleIdentifier:bundleID]
+            reverseObjectEnumerator].allObjects;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.busy = NO;
+            [weakSelf showSnapshots:stored];
+            [weakSelf.refreshControl endRefreshing];
+        });
+    });
+}
+
+#pragma mark - Current usage
+
+/// Measures what the container holds right now, so the page answers "where is
+/// the space" before it asks the user to record anything. Library is expanded
+/// one level because "Library" alone hides every folder people actually look for.
+- (void)measureUsage
+{
+    [self.usageCancellation cancel];
+    self.usageCancellation = nil;
+    self.usageLoaded = NO;
+    self.usageRows = @[];
+    self.usageResult = WQMeasureResultKnown;
+    self.usageTotalBytes = 0;
+    self.usageTotalPartial = NO;
+    [self.tableView reloadData];
+    [self updateHeader];
+
+    NSString *root = self.app.containerPath;
+    if (root.length == 0) {
+        self.usageLoaded = YES;
+        self.usageResult = WQMeasureResultMissing;
+        [self.tableView reloadData];
+        [self updateHeader];
+        return;
     }
+    WQScanCancellation *token = [WQScanCancellation new];
+    self.usageCancellation = token;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.usageQueue, ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self == nil) return;
+        WQMeasureBudget budget = {0, 20.0};
+        WQMeasureResult result = WQMeasureResultMissing;
+        NSArray<NSDictionary<NSString *, id> *> *children = wq_measure_children(root, token, budget, &result);
+        if (token.isCancelled) {
+            return;
+        }
+        NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
+        unsigned long long total = 0;
+        BOOL partial = NO;
+        NSDictionary<NSString *, id> *library = nil;
+        for (NSDictionary<NSString *, id> *child in children) {
+            if (![child isKindOfClass:[NSDictionary class]]) continue;
+            BOOL isDirectory = [child[WQChildIsDirectoryKey] boolValue];
+            unsigned long long bytes = [child[WQChildBytesKey] unsignedLongLongValue];
+            // Root-level files count toward the total but are not rows, so the
+            // headline number matches the container, not just its folders.
+            total += bytes;
+            if (!isDirectory) continue;
+            if ([child[WQChildLimitedKey] boolValue]) partial = YES;
+            NSString *name = [child[WQChildNameKey] isKindOfClass:[NSString class]] ? child[WQChildNameKey] : @"";
+            if ([name isEqualToString:kWQMLibraryFolderName]) {
+                library = child;
+                continue;
+            }
+            [rows addObject:@{@"Path": name, @"Bytes": @(bytes),
+                              @"Limited": @([child[WQChildLimitedKey] boolValue])}];
+        }
+        if (library) {
+            NSString *libraryPath = [root stringByAppendingPathComponent:kWQMLibraryFolderName];
+            WQMeasureBudget libraryBudget = {0, 10.0};
+            WQMeasureResult libraryResult = WQMeasureResultMissing;
+            NSArray<NSDictionary<NSString *, id> *> *libraryChildren =
+                wq_measure_children(libraryPath, token, libraryBudget, &libraryResult);
+            if (token.isCancelled) {
+                return;
+            }
+            BOOL flattened = NO;
+            for (NSDictionary<NSString *, id> *child in libraryChildren) {
+                if (![child isKindOfClass:[NSDictionary class]]) continue;
+                if (![child[WQChildIsDirectoryKey] boolValue]) continue;
+                NSString *name = [child[WQChildNameKey] isKindOfClass:[NSString class]] ? child[WQChildNameKey] : @"";
+                if (name.length == 0) continue;
+                [rows addObject:@{@"Path": [kWQMLibraryFolderName stringByAppendingPathComponent:name],
+                                  @"Bytes": @([child[WQChildBytesKey] unsignedLongLongValue]),
+                                  @"Limited": @([child[WQChildLimitedKey] boolValue])}];
+                flattened = YES;
+            }
+            if (!flattened) {
+                [rows addObject:@{@"Path": kWQMLibraryFolderName,
+                                  @"Bytes": @([library[WQChildBytesKey] unsignedLongLongValue]),
+                                  @"Limited": @([library[WQChildLimitedKey] boolValue])}];
+            }
+            if (libraryResult == WQMeasureResultLimited || libraryResult == WQMeasureResultBudgetExceeded) {
+                partial = YES;
+            }
+        }
+        [rows sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            unsigned long long left = [a[@"Bytes"] unsignedLongLongValue];
+            unsigned long long right = [b[@"Bytes"] unsignedLongLongValue];
+            if (left != right) return left > right ? NSOrderedAscending : NSOrderedDescending;
+            return [a[@"Path"] compare:b[@"Path"] options:NSCaseInsensitiveSearch];
+        }];
+        if (rows.count > kWQMUsageRowLimit) {
+            [rows removeObjectsInRange:NSMakeRange(kWQMUsageRowLimit, rows.count - kWQMUsageRowLimit)];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.usageCancellation != token) return;
+            self.usageCancellation = nil;
+            self.usageLoaded = YES;
+            self.usageResult = result;
+            self.usageRows = rows;
+            self.usageTotalBytes = total;
+            self.usageTotalPartial = partial || result == WQMeasureResultLimited ||
+                result == WQMeasureResultBudgetExceeded;
+            [self.tableView reloadData];
+            [self updateHeader];
+        });
+    });
+}
+
+#pragma mark - Snapshots
+
+- (void)showSnapshots:(NSArray<WQMDirectorySnapshot *> *)snapshots
+{
+    self.snapshots = snapshots;
+    [self updateComparison];
+    [self updateCaptureItem];
+}
+
+- (BOOL)matchesCurrentContainer:(WQMDirectorySnapshot *)snapshot
+{
+    return self.app.identityKnown && snapshot.containerDevice == self.app.containerDevice &&
+        snapshot.containerInode == self.app.containerInode;
+}
+
+- (NSUInteger)currentContainerRecordCount
+{
+    NSUInteger count = 0;
+    for (WQMDirectorySnapshot *snapshot in self.snapshots) {
+        if ([self matchesCurrentContainer:snapshot]) count++;
+    }
+    return count;
+}
+
+- (BOOL)canUseBaseline:(WQMDirectorySnapshot *)candidate
+{
+    WQMDirectorySnapshot *latest = self.snapshots.firstObject;
+    return latest != candidate && [self matchesCurrentContainer:latest] && [self matchesCurrentContainer:candidate];
+}
+
+- (void)updateComparison
+{
+    self.comparison = nil;
+    WQMDirectorySnapshot *baseline = nil;
+    for (WQMDirectorySnapshot *candidate in self.snapshots) {
+        if (![self canUseBaseline:candidate]) continue;
+        if (!baseline) baseline = candidate;
+        if (self.baselineDate && [candidate.capturedAt isEqualToDate:self.baselineDate]) {
+            baseline = candidate;
+            break;
+        }
+    }
+    if (self.baselineDate && ![baseline.capturedAt isEqualToDate:self.baselineDate]) self.baselineDate = nil;
+    self.baseline = baseline;
+    if (baseline) self.comparison = [WQMDirectorySnapshot compareOlder:baseline newer:self.snapshots.firstObject];
     NSMutableArray<NSDictionary *> *directories = [NSMutableArray array];
     for (NSDictionary *row in self.comparison[@"Directories"]) {
         if ([row isKindOfClass:[NSDictionary class]]) {
@@ -111,21 +303,52 @@
 
 - (void)updateHeader
 {
-    NSString *text = nil;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSString *changeLine = nil;
     if (self.comparison) {
         long long delta = [self.comparison[@"TotalDelta"] longLongValue];
         NSString *change = delta == 0 ? @"0 B" : [NSString stringWithFormat:@"%@%@",
             delta < 0 ? @"−" : @"+", WQMFormatBytes((unsigned long long)llabs(delta))];
-        text = [NSString stringWithFormat:WQML(@"DIR_TOTAL_SUMMARY", @"合计 %@ → %@ · %@ · %lu 个目录变化"),
-                WQMFormatBytes([self.comparison[@"TotalBefore"] unsignedLongLongValue]),
-                WQMFormatBytes([self.comparison[@"TotalAfter"] unsignedLongLongValue]),
-                change,
-                (unsigned long)[self.comparison[@"DirectoryChangeCount"] unsignedIntegerValue]];
-    } else if (self.snapshots.count == 1) {
-        text = WQML(@"DIR_SNAPSHOT_SINGLE", @"已记录 1 次快照；再记录一次即可比较目录体积与文件增减。");
-    } else {
-        text = WQML(@"DIR_NO_SNAPSHOT", @"还没有目录快照。先记录一次，使用 App 后再记录一次，就能看到目录体积和文件增减。");
+        NSString *format = [self.comparison[@"DirectoriesComplete"] boolValue]
+            ? WQML(@"DIR_TOTAL_SUMMARY", @"合计 %@ → %@ · %@ · %lu 个目录变化")
+            : WQML(@"DIR_TOTAL_PARTIAL_SUMMARY", @"合计 %@ → %@ · %@ · 已确认 %lu 个目录有变化");
+        changeLine = [NSString stringWithFormat:format,
+                      WQMFormatBytes([self.comparison[@"TotalBefore"] unsignedLongLongValue]),
+                      WQMFormatBytes([self.comparison[@"TotalAfter"] unsignedLongLongValue]),
+                      change,
+                      (unsigned long)[self.comparison[@"DirectoryChangeCount"] unsignedIntegerValue]];
     }
+    NSString *usageLine = nil;
+    if (self.usageLoaded) {
+        NSString *total = self.usageTotalPartial
+            ? [NSString stringWithFormat:WQML(@"APP_TOTAL_PARTIAL_FORMAT", @"≥ %@"),
+                                          WQMFormatBytes(self.usageTotalBytes)]
+            : WQMFormatBytes(self.usageTotalBytes);
+        usageLine = [NSString stringWithFormat:WQML(@"DIR_USAGE_SUMMARY", @"当前合计 %@"), total];
+    }
+    NSString *nextStep = nil;
+    if (self.comparison) {
+        // Change first: the comparison is the reason this page was opened.
+        [lines addObject:changeLine];
+        if (usageLine) [lines addObject:usageLine];
+    } else if (self.snapshots == nil) {
+        nextStep = WQML(@"DIR_SNAPSHOT_LOADING", @"正在读取历史记录…");
+    } else if ([self currentContainerRecordCount] == 0 && self.snapshots.count) {
+        nextStep = WQML(@"DIR_NO_RESULT", @"历史记录来自旧容器。在当前容器记录两次后即可对比。");
+    } else if ([self currentContainerRecordCount] == 1) {
+        nextStep = WQML(@"DIR_SNAPSHOT_SINGLE", @"当前容器已有 1 次记录，再记录一次即可对比。");
+    } else if ([self currentContainerRecordCount] > 1) {
+        // Two records exist yet no comparison: one of them was incomplete, so
+        // saying "record once more" would be misleading.
+        nextStep = WQML(@"DIR_SNAPSHOT_NEED_COMPLETE", @"已有记录不完整，无法对比。等这次目录读取完整后再记一次。");
+    } else {
+        nextStep = WQML(@"DIR_NO_SNAPSHOT", @"现在记录一次，用一会儿 App 再记一次，就能看到哪些文件夹变大了。");
+    }
+    if (!self.comparison) {
+        if (usageLine) [lines addObject:usageLine];
+        if (nextStep) [lines addObject:nextStep];
+    }
+    NSString *text = [lines componentsJoinedByString:@"\n"];
     CGFloat width = MAX(self.view.bounds.size.width, self.tableView.bounds.size.width) - 32;
     UILabel *label = [[UILabel alloc] init];
     label.numberOfLines = 0;
@@ -151,14 +374,17 @@
         self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:spinner];
         return;
     }
-    NSString *title = self.snapshots.count
-        ? WQML(@"DIR_SNAPSHOT_ACTION_UPDATE", @"更新快照")
+    // Records from a previous container cannot be compared, so they do not
+    // count as "one record in hand": the label reflects what this container has.
+    NSString *title = [self currentContainerRecordCount]
+        ? WQML(@"DIR_SNAPSHOT_ACTION_UPDATE", @"再记一次")
         : WQML(@"DIR_SNAPSHOT_ACTION", @"记录快照");
     UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:title
                                                             style:UIBarButtonItemStylePlain
                                                            target:self
                                                            action:@selector(captureSnapshot)];
     item.accessibilityIdentifier = @"directory.snapshot.capture";
+    item.accessibilityHint = WQML(@"DIR_SNAPSHOT_ACTION_NOTE", @"只记录相对路径、大小和修改时间");
     self.navigationItem.rightBarButtonItem = item;
 }
 
@@ -187,8 +413,6 @@
     }
     self.busy = YES;
     [self updateCaptureItem];
-    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                  withRowAnimation:UITableViewRowAnimationNone];
 
     WQMAppModel *app = self.app;
     self.cancellation = cancellation;
@@ -220,36 +444,35 @@
     [WQMLongOperationBanner.shared hide];
     if (cancelled) {
         [self updateCaptureItem];
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                      withRowAnimation:UITableViewRowAnimationNone];
         return;
     }
     if (snapshot == nil || !snapshot.isComplete) {
         [self updateCaptureItem];
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                      withRowAnimation:UITableViewRowAnimationNone];
         [self showMessage:WQML(@"DIR_SNAPSHOT_INCOMPLETE", @"目录读取不完整（权限缺失、读取中断或条目超限），这次不保存。换一次扫描或重新打开 App 后再试。")
                     title:WQML(@"DIR_ALERT_TITLE", @"目录快照")];
         return;
     }
-    if (snapshot.truncatedDirectories) {
+    self.busy = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL saved = [WQMDirectorySnapshotStore saveSnapshot:snapshot];
+        NSArray *stored = saved ? [[WQMDirectorySnapshotStore snapshotsForBundleIdentifier:snapshot.bundleIdentifier]
+            reverseObjectEnumerator].allObjects : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishSavingSnapshots:stored]; });
+    });
+}
+
+- (void)finishSavingSnapshots:(NSArray<WQMDirectorySnapshot *> *)snapshots
+{
+    self.busy = NO;
+    if (!snapshots) {
         [self updateCaptureItem];
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                      withRowAnimation:UITableViewRowAnimationNone];
-        [self showMessage:WQML(@"DIR_SNAPSHOT_TOO_MANY_DIRECTORIES", @"目录数量超过记录上限，这次不保存，也不会生成不可靠的比较。")
-                    title:WQML(@"DIR_ALERT_TITLE", @"目录快照")];
-        return;
-    }
-    if (![WQMDirectorySnapshotStore saveSnapshot:snapshot]) {
-        [self updateCaptureItem];
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                      withRowAnimation:UITableViewRowAnimationNone];
         [self showMessage:WQML(@"DIR_SNAPSHOT_FAILED", @"目录快照保存失败，请检查可用空间后重试。")
                     title:WQML(@"DIR_ALERT_TITLE", @"目录快照")];
         return;
     }
-    [self updateCaptureItem];
-    [self reloadSnapshots];
+    [self showSnapshots:snapshots];
+    [self measureUsage];
 #if DEBUG
     [self mutateFixtureForUITestingIfRequested];
 #endif
@@ -260,7 +483,10 @@
 /// capture has a real folder delta to open in Space Lens.
 - (void)mutateFixtureForUITestingIfRequested
 {
-    if (![NSProcessInfo.processInfo.environment[@"WQM_UI_DIRECTORY_MUTATE"] boolValue]) {
+    NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
+    NSString *fixtureRoot = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"];
+    if (![environment[@"WQM_UI_FIXTURES"] boolValue] || ![environment[@"WQM_UI_DIRECTORY_MUTATE"] boolValue] ||
+        ![self.app.containerPath isEqualToString:fixtureRoot]) {
         return;
     }
     NSString *path = [self.app.containerPath stringByAppendingPathComponent:@"Library/Caches/fixture-cache.bin"];
@@ -280,6 +506,7 @@
 
 - (void)showMessage:(NSString *)message title:(NSString *)title
 {
+    if (!self.viewIfLoaded.window || self.navigationController.topViewController != self) return;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
@@ -291,15 +518,29 @@
 
 #pragma mark - Table
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+/// Section map: 0 current usage, then (only with a comparison) folder changes
+/// and file changes, then history. Actions live in the navigation bar only, so
+/// no row ever duplicates the "record" button.
+- (NSInteger)historySection
 {
     return self.comparison ? 3 : 1;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+{
+    NSInteger sections = 1;
+    if (self.comparison) sections += 2;
+    if (self.snapshots.count) sections += 1;
+    return sections;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
     if (section == 0) {
-        return 1 + self.snapshots.count;
+        return MAX((NSInteger)1, (NSInteger)self.usageRows.count);
+    }
+    if (section == self.historySection) {
+        return (NSInteger)self.snapshots.count;
     }
     if (section == 1) {
         return MAX((NSInteger)1, (NSInteger)self.directoryRows.count);
@@ -310,7 +551,10 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
     if (section == 0) {
-        return WQML(@"DIR_SNAPSHOT_SECTION", @"目录记录");
+        return WQML(@"DIR_USAGE_SECTION", @"当前占用 · 按大小排序");
+    }
+    if (section == self.historySection) {
+        return WQML(@"DIR_SNAPSHOT_SECTION", @"历史记录");
     }
     if (section == 1) {
         return WQML(@"DIR_SECTION_TITLE", @"目录体积变化 · 按变化排序");
@@ -321,15 +565,27 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     if (section == 0) {
-        NSString *footer = WQML(@"DIR_SNAPSHOT_FOOTER", @"只保存相对路径、文件大小和修改时间，不读取文件内容，也不保存文件本身。每个 App 保留最近 2 次记录；记录由你手动触发，不会在后台自动采样。");
-        if (self.snapshots.count >= 2 && self.comparison == nil) {
-            footer = [footer stringByAppendingFormat:@"\n%@",
-                      WQML(@"DIR_NO_RESULT", @"这两次记录不可比：目录读取不完整、条目超过上限，或 App 容器已经更换。重新记录一次后再看。")];
+        NSMutableArray<NSString *> *notes = [NSMutableArray array];
+        if (self.usageRows.count && self.usageLoaded) {
+            [notes addObject:WQML(@"DIR_USAGE_NOTE", @"文件夹体积是其中文件大小的合计。点一行进入空间透镜查看细节；它只说明空间去向，不是清理建议。")];
         }
-        return footer;
+        if (self.usageRows.count >= kWQMUsageRowLimit) {
+            [notes addObject:WQML(@"DIR_USAGE_CAPPED", @"只列出最大的 8 个文件夹，其余请进入空间透镜查看。")];
+        }
+        if (self.usageTotalPartial) {
+            [notes addObject:WQML(@"DIR_USAGE_PARTIAL", @"部分文件夹读取不完整或测量超时，显示的大小可能偏小。")];
+        }
+        return notes.count ? [notes componentsJoinedByString:@"\n"] : nil;
+    }
+    if (section == self.historySection) {
+        return WQML(@"DIR_SNAPSHOT_FOOTER", @"每个 App 保留最近 6 次手动记录。点一份旧记录，可设为对比基准。快照只保存相对路径、大小和修改时间。");
     }
     if (section == 1) {
-        return WQML(@"DIR_COMPARE_NOTE", @"目录体积是目录下文件大小的合计。变化只说明空间去向，不是清理建议，也不等于可清理空间。");
+        NSString *note = WQML(@"DIR_COMPARE_NOTE", @"目录体积是目录下文件大小的合计。变化只说明空间去向，不是清理建议，也不等于可清理空间。");
+        if (![self.comparison[@"DirectoriesComplete"] boolValue]) {
+            return [NSString stringWithFormat:@"%@\n%@", WQML(@"DIR_DIRECTORIES_TRUNCATED", @"目录索引超出上限，仅显示前后大小都能确认的目录。合计仍涵盖完整扫描。"), note];
+        }
+        return note;
     }
     if (![self.comparison[@"FilesComplete"] boolValue]) {
         return WQML(@"DIR_FILES_TRUNCATED", @"文件条目超过记录上限，只比较目录合计，不列出具体文件增减。");
@@ -349,37 +605,66 @@
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
     if (indexPath.section == 0) {
-        if (indexPath.row == 0) {
-            content.text = self.snapshots.count
-                ? WQML(@"DIR_SNAPSHOT_ACTION_UPDATE", @"更新快照")
-                : WQML(@"DIR_SNAPSHOT_ACTION", @"记录快照");
-            content.secondaryText = self.busy
-                ? WQML(@"DIR_SNAPSHOT_BUSY", @"正在读取目录元数据…")
-                : WQML(@"DIR_SNAPSHOT_ACTION_NOTE", @"只记录相对路径、大小和修改时间");
-            cell.selectionStyle = self.busy ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
-            cell.accessibilityIdentifier = @"directory.snapshot.capture.row";
-            if (self.busy) {
-                UIActivityIndicatorView *spinner =
-                    [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-                [spinner startAnimating];
-                cell.accessoryView = spinner;
+        if (!self.usageLoaded) {
+            content.text = WQML(@"DIR_USAGE_LOADING", @"正在测量文件夹…");
+            cell.accessibilityIdentifier = @"directory.usage.loading";
+            UIActivityIndicatorView *spinner =
+                [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [spinner startAnimating];
+            cell.accessoryView = spinner;
+        } else if (self.usageRows.count == 0) {
+            if (self.app.containerPath.length == 0 || self.usageResult == WQMeasureResultMissing) {
+                content.text = WQML(@"DIR_USAGE_UNAVAILABLE", @"当前无法访问这个 App 的容器，无法测量文件夹大小。");
+            } else {
+                content.text = WQML(@"DIR_USAGE_EMPTY", @"容器内没有可统计的文件夹。");
             }
+            cell.accessibilityIdentifier = @"directory.usage.empty";
         } else {
-            WQMDirectorySnapshot *snapshot = self.snapshots[indexPath.row - 1];
+            NSDictionary *row = self.usageRows[indexPath.row];
+            content.text = row[@"Path"];
+            NSString *size = WQMFormatBytes([row[@"Bytes"] unsignedLongLongValue]);
+            content.secondaryText = [row[@"Limited"] boolValue]
+                ? [NSString stringWithFormat:@"%@ · %@", size, WQML(@"DIR_USAGE_LIMITED", @"部分内容读取不完整")]
+                : size;
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            cell.accessibilityIdentifier = [NSString stringWithFormat:@"directory.usage.row.%ld", (long)indexPath.row];
+        }
+    } else if (indexPath.section == self.historySection) {
+        // The history section only exists when there is at least one record, so
+        // no empty state is needed here.
+        {
+            WQMDirectorySnapshot *snapshot = self.snapshots[indexPath.row];
             content.text = [NSDateFormatter localizedStringFromDate:snapshot.capturedAt
                                                         dateStyle:NSDateFormatterMediumStyle
-                                                        timeStyle:NSDateFormatterShortStyle];
+                                                        timeStyle:NSDateFormatterMediumStyle];
             content.secondaryText = [NSString stringWithFormat:
                 WQML(@"DIR_SNAPSHOT_ROW", @"%@ · %lu 个目录 · %lu 个文件"),
                 WQMFormatBytes(snapshot.totalBytes),
                 (unsigned long)snapshot.directoryCount,
                 (unsigned long)snapshot.fileCount];
-            cell.accessibilityIdentifier = indexPath.row == 1
-                ? @"directory.snapshot.latest" : @"directory.snapshot.older";
+            NSString *role = nil;
+            if (![self matchesCurrentContainer:snapshot]) {
+                role = WQML(@"DIR_SNAPSHOT_OTHER_CONTAINER", @"旧容器");
+            } else if (indexPath.row == 0) {
+                role = WQML(@"DIR_SNAPSHOT_LATEST", @"最新记录");
+            } else if ([self canUseBaseline:snapshot]) {
+                cell.selectionStyle = self.busy ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+                if (snapshot == self.baseline) {
+                    cell.accessoryType = UITableViewCellAccessoryCheckmark;
+                    role = WQML(@"DIR_SNAPSHOT_BASELINE", @"对比基准");
+                    cell.accessibilityTraits |= UIAccessibilityTraitSelected;
+                }
+            }
+            if (role) content.secondaryText = [NSString stringWithFormat:@"%@ · %@", role, content.secondaryText];
+            cell.accessibilityIdentifier = indexPath.row == 0 ? @"directory.snapshot.latest" :
+                [NSString stringWithFormat:@"directory.snapshot.older.%ld", (long)indexPath.row];
         }
     } else if (indexPath.section == 1) {
         if (self.directoryRows.count == 0) {
-            content.text = WQML(@"DIR_EMPTY_CHANGES", @"两次记录之间没有目录体积变化");
+            content.text = [self.comparison[@"DirectoriesComplete"] boolValue]
+                ? WQML(@"DIR_EMPTY_CHANGES", @"两次记录之间没有目录体积或文件数变化")
+                : WQML(@"DIR_PARTIAL_EMPTY", @"可比较的目录未发现变化");
         } else {
             NSDictionary *row = self.directoryRows[indexPath.row];
             NSString *path = row[@"Path"];
@@ -391,8 +676,10 @@
                 [self signedBytes:[row[@"Delta"] longLongValue]],
                 (unsigned long)[row[@"FilesBefore"] unsignedIntegerValue],
                 (unsigned long)[row[@"FilesAfter"] unsignedIntegerValue]];
-            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            if ([row[@"ExistsAfter"] boolValue]) {
+                cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            }
         }
     } else {
         if (self.fileRows.count == 0) {
@@ -438,8 +725,19 @@
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0) {
-        if (indexPath.row == 0 && !self.busy) {
-            [self captureSnapshot];
+        if (!self.usageLoaded || self.usageRows.count == 0) return;
+        NSString *relative = self.usageRows[indexPath.row][@"Path"];
+        WQMSpaceLensViewController *lens = [[WQMSpaceLensViewController alloc] initWithApp:self.app
+                                                                              relativePath:relative];
+        [self.navigationController pushViewController:lens animated:YES];
+        return;
+    }
+    if (indexPath.section == self.historySection) {
+        if (self.busy || self.snapshots.count == 0 || indexPath.row == 0) return;
+        WQMDirectorySnapshot *snapshot = self.snapshots[indexPath.row];
+        if ([self canUseBaseline:snapshot]) {
+            self.baselineDate = snapshot.capturedAt;
+            [self updateComparison];
         }
         return;
     }
@@ -448,7 +746,9 @@
         if (self.directoryRows.count == 0) {
             return;
         }
-        path = self.directoryRows[indexPath.row][@"Path"];
+        NSDictionary *row = self.directoryRows[indexPath.row];
+        if (![row[@"ExistsAfter"] boolValue]) return;
+        path = row[@"Path"];
     } else {
         if (self.fileRows.count == 0) {
             return;

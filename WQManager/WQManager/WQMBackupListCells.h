@@ -5,10 +5,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The soft grey of the cards, shared with the Apps screen.
-UIColor *WQMBackupSoftColor(void);
-UIColor *WQMBackupHairlineColor(void);
-UIFont *WQMBackupFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
 /// "今天 18:20", "昨天 09:02", "12月3日 21:40" or, in another year, the full date.
 NSString *WQMBackupTimestampText(NSDate *_Nullable date);
 /// Only the clock time, for rows under a "今天" or "昨天" heading.
@@ -19,6 +15,9 @@ BOOL WQMBackupIsSafety(WQMBackupRecord *backup);
 NSString *WQMBackupSizeText(WQMBackupRecord *backup);
 /// The day heading a backup falls under: today, yesterday, this week or earlier.
 NSString *WQMBackupDayHeading(NSDate *_Nullable date);
+/// "12-07 18:31": when a backup's content was last checked. Fixed and short, so
+/// the check does not push the rest of the line out in either language.
+NSString *WQMBackupVerificationTimestampText(NSDate *date);
 /// The heading's rank, newest first, so rows can be split into sections.
 NSInteger WQMBackupDayRank(NSDate *_Nullable date);
 
@@ -56,6 +55,15 @@ typedef NS_OPTIONS(NSUInteger, WQMBackupCardEdges) {
 @property (nonatomic) BOOL filled;
 @property (nonatomic) BOOL showsSeparator;
 - (void)configureWithBackup:(WQMBackupRecord *)backup;
+/// The content check after the kind: green when it passed, red when it failed
+/// (a failure wins over an older pass). Both nil shows nothing.
+- (void)setVerifiedAt:(nullable NSDate *)verifiedAt failedAt:(nullable NSDate *)failedAt;
+@end
+
+/// A backup folder whose manifest cannot be read: an orange "!", its name and why.
+/// Such folders take no part in restore, export or comparison.
+@interface WQMBackupAnomalyCell : WQMBackupCardRowCell
+- (void)configureWithName:(NSString *)name reason:(NSString *)reason;
 @end
 
 /// "查看全部 54 份 ›" at the foot of an app's card.

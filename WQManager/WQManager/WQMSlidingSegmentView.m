@@ -1,15 +1,6 @@
 #import "WQMSlidingSegmentView.h"
 #import "WQMTheme.h"
 
-static UIColor *WQMSegmentTrackColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 @implementation WQMSlidingSegmentView {
     NSMutableArray<UIButton *> *_buttons;
     UIView *_pill;
@@ -21,7 +12,7 @@ static UIColor *WQMSegmentTrackColor(void)
 {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = WQMSegmentTrackColor();
+        self.backgroundColor = WQMSoftFillColor();
         self.layer.cornerCurve = kCACornerCurveContinuous;
         _pill = [UIView new];
         _pill.userInteractionEnabled = NO;
