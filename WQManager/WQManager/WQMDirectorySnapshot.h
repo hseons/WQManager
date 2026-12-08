@@ -28,8 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
                       containerInode:(unsigned long long)inode
                         cancellation:(WQMFileCatalogCancellation *)cancellation;
 
-/// Both sides must be complete, share the same non-zero container identity, and
-/// have a complete directory index. Returns nil when those do not hold.
+/// Both scans must be complete and share the same non-zero container identity.
+/// A capped index still allows totals and comparisons where both sizes are known.
 + (nullable NSDictionary<NSString *, id> *)compareOlder:(WQMDirectorySnapshot *)older
                                                    newer:(WQMDirectorySnapshot *)newer;
 
@@ -39,7 +39,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 /// One plist per app under Application Support/WQManager/DirectorySnapshots.
-/// The newest two snapshots per app are kept; at most ten apps are retained.
+/// The newest six snapshots per app are kept; at most ten apps are retained.
 @interface WQMDirectorySnapshotStore : NSObject
 + (BOOL)saveSnapshot:(WQMDirectorySnapshot *)snapshot;
 + (NSArray<WQMDirectorySnapshot *> *)snapshotsForBundleIdentifier:(NSString *)bundleIdentifier;

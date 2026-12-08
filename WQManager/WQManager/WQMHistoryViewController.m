@@ -1,4 +1,5 @@
 #import "WQMHistoryViewController.h"
+#import "WQMHistoryDetailViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMOperationStore.h"
 #import "WQMSafetyPolicy.h"
@@ -24,32 +25,6 @@ static NSString *WQMHistoryLocalizedScope(NSString *scope)
     return scope;
 }
 
-static NSString *WQMHistoryLocalizedMessage(NSString *message)
-{
-    NSDictionary<NSString *, NSString *> *translations = @{
-        @"缓存已清理": @"CLEAN_SUCCESS_MESSAGE",
-        @"Cache cleaned": @"CLEAN_SUCCESS_MESSAGE",
-        @"部分缓存未能删除": @"CLEAN_PARTIAL_MESSAGE",
-        @"Some caches could not be deleted": @"CLEAN_PARTIAL_MESSAGE",
-        @"导出失败": @"ARCHIVE_EXPORT_FAILED",
-        @"Export failed": @"ARCHIVE_EXPORT_FAILED",
-        @"备份包已生成": @"ARCHIVE_EXPORTED",
-        @"Backup package created": @"ARCHIVE_EXPORTED",
-        @"导入失败": @"ARCHIVE_IMPORT_FAILED",
-        @"Import failed": @"ARCHIVE_IMPORT_FAILED",
-        @"备份已导入": @"ARCHIVE_IMPORTED",
-        @"Backup imported": @"ARCHIVE_IMPORTED",
-        @"删除备份失败": @"ARCHIVE_DELETE_FAILED",
-        @"Could not delete backup": @"ARCHIVE_DELETE_FAILED",
-        @"备份已删除": @"ARCHIVE_DELETED",
-        @"Backup deleted": @"ARCHIVE_DELETED",
-        @"上次运行在操作完成前结束": @"OPERATION_INTERRUPTED_PREVIOUS",
-        @"The previous run ended before the operation completed": @"OPERATION_INTERRUPTED_PREVIOUS",
-    };
-    NSString *key = translations[message];
-    return key ? WQML(key, message) : message;
-}
-
 static UIColor *WQMHistoryStatusTint(WQMOperationStatus status)
 {
     switch (status) {
@@ -61,6 +36,14 @@ static UIColor *WQMHistoryStatusTint(WQMOperationStatus status)
         case WQMOperationStatusRunning:
         default: return WQMTheme.textSecondaryColor;
     }
+}
+
+static UIColor *WQMHistoryCopyActionColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return [UIColor colorWithWhite:traits.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.23 : 0.32
+                               alpha:1];
+    }];
 }
 
 // 记录页每次重排会配置几十个 cell，NSDateFormatter 创建代价很高，这里按语言缓存复用。
@@ -159,6 +142,7 @@ static NSString *WQMHistorySymbol(WQMOperationKind kind)
         case WQMOperationKindDeleteBackup: return @"trash.fill";
         case WQMOperationKindDeleteFiles: return @"trash.fill";
         case WQMOperationKindCleanCache: return @"trash";
+        case WQMOperationKindRestoreFiles: return @"arrow.uturn.backward";
     }
     return @"clock";
 }
@@ -1043,6 +1027,41 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     [self presentViewController:scope animated:YES completion:nil];
 }
 
+- (void)confirmDeleteRecord:(WQMOperationRecord *)record
+{
+    if (self.presentedViewController || record.status == WQMOperationStatusRunning) return;
+    NSString *message = [NSString stringWithFormat:WQML(@"HISTORY_DELETE_MESSAGE",
+        @"%@ · %@\n\n只删除这条操作记录，备份、回收站文件和恢复日志会保留。删除后无法恢复。"),
+        [WQMOperationRecord displayNameForKind:record.kind], record.appName];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:WQML(@"HISTORY_DELETE_TITLE", @"删除这条记录？")
+                         message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
+        style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"HISTORY_DELETE_RECORD", @"删除记录")
+        style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            BOOL removed = [WQMOperationStore removeRecordWithIdentifier:record.identifier error:&error];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                if (removed) {
+                    [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+                } else if (self.navigationController.topViewController == self && !self.presentedViewController) {
+                    UIAlertController *failure = [UIAlertController
+                        alertControllerWithTitle:WQML(@"HISTORY_DELETE_FAILED", @"记录删除失败")
+                                         message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                    [failure addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
+                        style:UIAlertActionStyleDefault handler:nil]];
+                    [self presentViewController:failure animated:YES completion:nil];
+                }
+            });
+        });
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 #pragma mark Data
 
 - (void)reloadOperations
@@ -1433,46 +1452,77 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         return;
     }
     WQMOperationRecord *record = row.record;
-    NSMutableArray<NSString *> *lines = [NSMutableArray new];
-    [lines addObject:[WQMOperationRecord displayNameForKind:record.kind]];
-    [lines addObject:record.appName ?: @""];
-    [lines addObject:record.bundleIdentifier ?: @""];
-    [lines addObject:[WQMOperationRecord displayNameForStatus:record.status]];
-    if (record.message.length) [lines addObject:WQMHistoryLocalizedMessage(record.message)];
-    if (record.errorMessage.length) {
-        [lines addObject:[NSString stringWithFormat:
-                          WQML(@"HISTORY_ERROR_LINE", @"错误：%@"), record.errorMessage]];
-    }
-    if (record.backupPath.length) {
-        [lines addObject:[NSString stringWithFormat:
-                          WQML(@"HISTORY_BACKUP_LINE", @"备份：%@"), record.backupPath]];
-    }
-    if (record.safetyBackupPath.length) {
-        [lines addObject:[NSString stringWithFormat:
-                          WQML(@"HISTORY_SAFETY_BACKUP_LINE", @"安全备份：%@"), record.safetyBackupPath]];
-    }
-    if (record.journalPath.length) {
-        [lines addObject:[NSString stringWithFormat:
-                          WQML(@"HISTORY_JOURNAL_LINE", @"恢复日志：%@"), record.journalPath]];
-    }
+    if (![record isKindOfClass:WQMOperationRecord.class]) return;
+    // 记录行进详情页：那里能继续查看备份、导出、打开 App，比一段只读文字有用。
+    WQMHistoryDetailViewController *detail =
+        [[WQMHistoryDetailViewController alloc] initWithOperation:record];
+    [self.navigationController pushViewController:detail animated:YES];
+}
 
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"HISTORY_DETAILS_TITLE", @"操作详情")
-                                                                   message:[lines componentsJoinedByString:@"\n\n"]
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    NSString *path = record.backupPath.length ? record.backupPath : record.safetyBackupPath;
-    if (path.length) {
-        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"COPY_PATH", @"复制路径") style:UIAlertActionStyleDefault
-                                                handler:^(__unused UIAlertAction *action) {
-            UIPasteboard.generalPasteboard.string = path;
-        }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLOSE", @"关闭") style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+- (WQMOperationRecord *)recordAtIndexPath:(NSIndexPath *)indexPath
+{
+    if (indexPath.row < 0 || (NSUInteger)indexPath.row >= _rows.count) return nil;
+    WQMHistoryRow *row = _rows[(NSUInteger)indexPath.row];
+    // Only single records and the records inside an open group can be acted on;
+    // a group card, a heading or the empty row has no record of its own.
+    if (row.type != WQMHistoryRowRecord && row.type != WQMHistoryRowChild) return nil;
+    return [row.record isKindOfClass:WQMOperationRecord.class] ? row.record : nil;
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    return nil;
+    WQMOperationRecord *record = [self recordAtIndexPath:indexPath];
+    if (!record) return nil;
+
+    NSMutableArray<UIContextualAction *> *actions = [NSMutableArray new];
+    if (record.status != WQMOperationStatusRunning) {
+        __weak typeof(self) weakSelf = self;
+        UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+            title:WQML(@"HISTORY_DELETE_RECORD", @"删除记录")
+            handler:^(__unused UIContextualAction *action, __unused UIView *sourceView, void (^completion)(BOOL)) {
+                completion(YES);
+                [weakSelf confirmDeleteRecord:record];
+            }];
+        remove.image = [UIImage systemImageNamed:@"trash"];
+        [actions addObject:remove];
+    }
+
+    NSString *path = record.backupPath.length ? record.backupPath : record.safetyBackupPath;
+    if (path.length) {
+        UIContextualAction *copyPath = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                             title:WQML(@"COPY_PATH", @"复制路径")
+                                                                           handler:^(__unused UIContextualAction *action,
+                                                                                     __unused UIView *sourceView,
+                                                                                     void (^completion)(BOOL)) {
+            UIPasteboard.generalPasteboard.string = path;
+            [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+            completion(YES);
+        }];
+        copyPath.image = [UIImage systemImageNamed:@"doc.on.doc"];
+        copyPath.backgroundColor = WQMHistoryCopyActionColor();
+        [actions addObject:copyPath];
+    }
+
+    if (record.errorMessage.length) {
+        NSString *error = record.errorMessage;
+        UIContextualAction *copyError = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                              title:WQML(@"HISTORY_COPY_ERROR", @"复制错误")
+                                                                            handler:^(__unused UIContextualAction *action,
+                                                                                      __unused UIView *sourceView,
+                                                                                      void (^completion)(BOOL)) {
+            UIPasteboard.generalPasteboard.string = error;
+            [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+            completion(YES);
+        }];
+        copyError.image = [UIImage systemImageNamed:@"exclamationmark.bubble"];
+        copyError.backgroundColor = WQMHistoryCopyActionColor();
+        [actions addObject:copyError];
+    }
+
+    if (!actions.count) return nil;
+    UISwipeActionsConfiguration *configuration = [UISwipeActionsConfiguration configurationWithActions:actions];
+    configuration.performsFirstActionWithFullSwipe = NO;
+    return configuration;
 }
 
 @end

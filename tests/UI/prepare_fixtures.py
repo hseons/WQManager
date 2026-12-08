@@ -21,6 +21,9 @@ with identity_plist.open('wb') as file:
 cache = root.parent / 'Library/Caches/fixture-cache.bin'
 cache.parent.mkdir(parents=True, exist_ok=True)
 cache.touch(exist_ok=True)
+temporary = root.parent / 'tmp/cache-navigation.tmp'
+temporary.parent.mkdir(parents=True, exist_ok=True)
+temporary.write_text('Synthetic cache navigation fixture', encoding='utf-8')
 # Seed distinct history before the first launch. Normal fixture scans then append
 # the current size, so the newest and oldest samples cannot accidentally match.
 history = Path(container) / 'Library/Application Support/WQManager/ScanHistory.plist'

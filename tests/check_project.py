@@ -37,5 +37,7 @@ for language in ('en', 'zh-Hans'):
     strings[language] = json.loads(data)
 for key in used:
     pattern = r'%(?:\d+\$)?(?:[-+0 #]*\d*(?:\.\d+)?)?(?:hh|ll|h|l|z|t|j)?[@diuoxXfFeEgGcCsSpaA]'
-    assert re.findall(pattern, strings['en'][key]) == re.findall(pattern, strings['zh-Hans'][key]), f'format mismatch: {key}'
+    # A literal "%%" is not a placeholder; drop it first, or "%% of" reads as a "% o".
+    specifiers = lambda text: re.findall(pattern, text.replace('%%', ''))
+    assert specifiers(strings['en'][key]) == specifiers(strings['zh-Hans'][key]), f'format mismatch: {key}'
 print('Project configuration and localization checks passed')

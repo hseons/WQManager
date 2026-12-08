@@ -56,6 +56,20 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 /// ordering the groups by their most recent backup.
 + (NSArray<WQMBackupGroup *> *)groupsForRecords:(NSArray<WQMBackupRecord *> *)records;
 
+/// 内容校验时间。校验只读地比对清单与内容，不改备份；结果写在备份目录之外的
+/// sidecar（backupRoot/.verification/<bundle>/<备份目录>.plist），这样
+/// WQMBackupSelection 的「不允许未登记内容」检查仍然成立，manifest 也不会变。
++ (nullable NSDate *)contentVerifiedAtForPath:(NSString *)path;
++ (BOOL)recordContentVerifiedForPath:(NSString *)path error:(NSError *_Nullable *_Nullable)error;
+/// 最近一次检查失败时不再返回旧的通过状态；上次通过时间仍留在 sidecar 中。
++ (nullable NSDate *)contentVerificationFailedAtForPath:(NSString *)path;
++ (BOOL)recordContentVerificationFailedForPath:(NSString *)path error:(NSError *_Nullable *_Nullable)error;
+
+/// 列出 backupRoot 下无法通过 WQMBackupRecord 清单检查的备份目录。
+/// 每项包含 path / name / reason；目录读不出来时返回空数组，不抛异常。
+/// allBackups 的返回值不受影响。
++ (NSArray<NSDictionary<NSString *, id> *> *)anomalousBackups;
+
 @end
 
 NS_ASSUME_NONNULL_END

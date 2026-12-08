@@ -1,3 +1,6 @@
+#import "WQMDataRefresh.h"
+#import "WQMOperationStore.h"
+#import "WQMAppModel.h"
 #import "WQMCleanerViewController.h"
 #import "WQMCacheService.h"
 #import "WQMAppIconService.h"
@@ -2129,11 +2132,28 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     BOOL _cleanFlushPending;
     WQMCleanItem *_workingItem;
     NSHashTable<WQMCleanItem *> *_doneItems;
+
+    /// Opened for one app: only it is selected, and the list starts at it.
+    NSString *_focusedBundleIdentifier;
+    NSString *_focusedDisplayName;
+    /// Another screen changed app data; rescan once the page is visible and idle.
+    BOOL _needsOperationRefresh;
+    NSUInteger _operationRefreshToken;
 }
 
 - (instancetype)init
 {
     return [super initWithStyle:UITableViewStylePlain];
+}
+
+- (instancetype)initWithApp:(WQMAppModel *)app
+{
+    self = [super initWithStyle:UITableViewStylePlain];
+    if (self) {
+        _focusedBundleIdentifier = [app.bundleIdentifier copy];
+        _focusedDisplayName = [app.displayName copy];
+    }
+    return self;
 }
 
 - (void)loadView
@@ -2147,7 +2167,10 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQML(@"TAB_CLEAN", @"清理");
+    // Opened for one app, the title says so: this page is about that app's cache.
+    self.title = _focusedDisplayName.length
+        ? [NSString stringWithFormat:WQML(@"CLEAN_FOCUS_TITLE", @"清理 · %@"), _focusedDisplayName]
+        : WQML(@"TAB_CLEAN", @"清理");
     _items = @[];
     _eligible = @[];
     _limited = @[];
@@ -2172,6 +2195,8 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
                                                name:WQMAppIconDidResolveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contentSizeDidChange)
                                                name:UIContentSizeCategoryDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification object:nil];
     [self scan];
 }
 
@@ -2190,6 +2215,7 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
 - (void)viewIsAppearing:(BOOL)animated
 {
     [super viewIsAppearing:animated];
+    [self refreshAfterOperationIfNeeded];
     // Results that came in while the page was out of sight make their entrance now.
     if (_entrancePending && _hasResults && !_scanning) [self playEntrance];
 }
@@ -2388,6 +2414,7 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     _scanCancellation = cancellation;
     NSUInteger generation = ++_scanGeneration;
     _scanning = YES;
+    _needsOperationRefresh = NO;
     _status = WQML(@"CLEAN_SCANNING_APPS", @"正在扫描 App 缓存…");
     [self updateSummary];
     [self.tableView reloadData];
@@ -2407,10 +2434,20 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         self->_eligible = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == YES"]];
         self->_limited = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == NO"]];
         [self->_expandedKeys removeAllObjects];
+        if (self->_focusedBundleIdentifier.length) {
+            // Opened for one app: only it is selected and open. Otherwise "清理 · 微信"
+            // would clean every app's cache.
+            for (WQMCleanItem *item in items) {
+                BOOL mine = [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
+                item.selected = item.eligible && mine;
+                if (mine && item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
+            }
+        }
         self->_status = status;
         [self.refreshControl endRefreshing];
         [self updateSummary];
         [self.tableView reloadData];
+        [self scrollToFocusedAppIfNeeded];
         self->_hasResults = YES;
         if (self->_entrancePending && self.view.window) [self playEntrance];
         // From here on a figure that changes counts to its new value.
@@ -2425,6 +2462,61 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         }
 #endif
     }];
+}
+
+/// Brings the focused app into view; leaves the list alone when it is already visible,
+/// so the overview card is not pushed under the bar for nothing.
+- (void)scrollToFocusedAppIfNeeded
+{
+    if (!_focusedBundleIdentifier.length) return;
+    // The rows of apps that can be cleaned come first, one per entry of _eligible.
+    NSUInteger index = [_eligible indexOfObjectPassingTest:^BOOL(WQMCleanItem *item, __unused NSUInteger i, __unused BOOL *stop) {
+        return [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
+    }];
+    if (index == NSNotFound) return;
+    NSIndexPath *target = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UITableView *table = self.tableView;
+        if (target.section >= table.numberOfSections || target.row >= [table numberOfRowsInSection:target.section]) return;
+        [table layoutIfNeeded];
+        CGRect rect = [table rectForRowAtIndexPath:target];
+        CGFloat top = table.contentOffset.y + table.adjustedContentInset.top;
+        CGFloat bottom = CGRectGetMaxY(table.bounds) - table.adjustedContentInset.bottom;
+        if (CGRectGetMinY(rect) >= top && CGRectGetMaxY(rect) <= bottom) return;
+        [table scrollToRowAtIndexPath:target atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    });
+}
+
+// Deleting, restoring or putting files back elsewhere changes the caches too: rescan.
+// Busy or out of sight, the page keeps the flag and rescans once visible and idle.
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record] : [WQMDataRefreshPlan planForRecord:nil];
+    if (!(plan.scope & WQMDataRefreshScopeAppData)) return;
+    if (_focusedBundleIdentifier.length && ![plan affectsAppWithBundleIdentifier:_focusedBundleIdentifier]) return;
+    _needsOperationRefresh = YES;
+    NSUInteger token = ++_operationRefreshToken;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || token != self->_operationRefreshToken) return;
+        [self refreshAfterOperationIfNeeded];
+    });
+}
+
+- (void)refreshAfterOperationIfNeeded
+{
+    if (!_needsOperationRefresh || _scanning || _cleaning || _stage != WQMCleanStageIdle || !self.viewIfLoaded.window) return;
+    [self scan];
+}
+
+- (void)showHistoryTab
+{
+    UITabBarController *tabs = self.tabBarController;
+    if (tabs.viewControllers.count < 4) return;
+    tabs.selectedIndex = 3;
 }
 
 - (void)rescanTapped
@@ -2988,8 +3080,14 @@ static const NSTimeInterval WQMCleanSettleBudget = 2.5;
                                   WQMFormatBytes(freed),
                                   (unsigned long)cleanedCount, (unsigned long)failedCount]
                   preferredStyle:UIAlertControllerStyleAlert];
-    [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                               style:UIAlertActionStyleDefault handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [result addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_HISTORY", @"查看记录")
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction *action) { [weakSelf showHistoryTab]; }]];
+    UIAlertAction *ok = [UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
+                                                 style:UIAlertActionStyleDefault handler:nil];
+    [result addAction:ok];
+    result.preferredAction = ok;
     [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
 }
 

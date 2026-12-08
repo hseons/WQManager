@@ -128,6 +128,17 @@ NSString *WQMBackupDayHeading(NSDate *date)
     }
 }
 
+NSString *WQMBackupVerificationTimestampText(NSDate *date)
+{
+    static NSDateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        formatter = [NSDateFormatter new];
+        formatter.dateFormat = @"MM-dd HH:mm";
+    });
+    return [formatter stringFromDate:date];
+}
+
 static UILabel *WQMBackupLabel(UIFont *font, UIColor *color)
 {
     UILabel *label = [UILabel new];
@@ -465,6 +476,8 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     UIImageView *_lock;
     UIView *_separator;
     UIStackView *_stack;
+    NSString *_kindText;
+    NSString *_baseAccessibility;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
@@ -556,14 +569,105 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     WQMBackupSetKind(_kindImage, backup, 14);
     _titleLabel.attributedText = WQMBackupTitleWithNote(WQMBackupTimestampText(backup.createdAt), backup.note,
         WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
-    _detailLabel.text = WQMBackupKindText(backup);
+    _kindText = WQMBackupKindText(backup);
+    _detailLabel.text = _kindText;
     _sizeLabel.text = WQMBackupSizeText(backup);
     _lock.hidden = !backup.protectedBackup;
     BOOL large = WQMBackupLargeText(self.traitCollection);
     _stack.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _stack.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    self.accessibilityLabel = WQMBackupAccessibilityText(backup, nil);
+    _baseAccessibility = WQMBackupAccessibilityText(backup, nil);
+    self.accessibilityLabel = _baseAccessibility;
     self.accessibilityIdentifier = @"backups.backup";
+}
+
+- (void)setVerifiedAt:(NSDate *)verifiedAt failedAt:(NSDate *)failedAt
+{
+    if (!failedAt && !verifiedAt) {
+        _detailLabel.text = _kindText;
+        self.accessibilityLabel = _baseAccessibility;
+        return;
+    }
+    NSString *check = failedAt
+        ? [NSString stringWithFormat:WQML(@"BACKUP_CONTENT_FAILED_SUFFIX", @"内容校验未通过 %@"),
+           WQMBackupVerificationTimestampText(failedAt)]
+        : [@"✓ " stringByAppendingString:[NSString stringWithFormat:
+           WQML(@"BACKUP_CONTENT_VERIFIED_SUFFIX", @"内容校验通过 %@"), WQMBackupVerificationTimestampText(verifiedAt)]];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:
+        [NSString stringWithFormat:@"%@ · ", _kindText ?: @""]
+        attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:check attributes:@{
+        NSFontAttributeName: WQMBackupFont(12, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
+        NSForegroundColorAttributeName: failedAt ? UIColor.systemRedColor : UIColor.systemGreenColor}]];
+    _detailLabel.attributedText = text;
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", _baseAccessibility ?: @"", check];
+}
+
+@end
+
+#pragma mark - Anomaly
+
+@implementation WQMBackupAnomalyCell {
+    UILabel *_nameLabel;
+    UILabel *_reasonLabel;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        UIView *disc = [UIView new];
+        disc.backgroundColor = [UIColor.systemOrangeColor colorWithAlphaComponent:0.16];
+        disc.layer.cornerRadius = 17;
+        disc.translatesAutoresizingMaskIntoConstraints = NO;
+        UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"exclamationmark"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold]]];
+        mark.tintColor = UIColor.systemOrangeColor;
+        mark.translatesAutoresizingMaskIntoConstraints = NO;
+        [disc addSubview:mark];
+
+        _nameLabel = WQMBackupLabel(WQMBackupFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28), UIColor.labelColor);
+        _nameLabel.numberOfLines = 0;
+        _nameLabel.lineBreakMode = NSLineBreakByCharWrapping;
+        _reasonLabel = WQMBackupLabel(WQMBackupFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.systemOrangeColor);
+        _reasonLabel.numberOfLines = 0;
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _reasonLabel]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 2;
+        [texts setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]]];
+        chevron.tintColor = UIColor.tertiaryLabelColor;
+        [chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, texts, chevron]];
+        stack.spacing = 11;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.body addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[
+            [disc.widthAnchor constraintEqualToConstant:34],
+            [disc.heightAnchor constraintEqualToConstant:34],
+            [mark.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
+            [mark.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
+            [stack.topAnchor constraintEqualToAnchor:self.body.topAnchor constant:12],
+            [stack.leadingAnchor constraintEqualToAnchor:self.body.leadingAnchor constant:14],
+            [stack.trailingAnchor constraintEqualToAnchor:self.body.trailingAnchor constant:-14],
+            [stack.bottomAnchor constraintEqualToAnchor:self.body.bottomAnchor constant:-12],
+        ]];
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        self.accessibilityIdentifier = @"backups.anomaly";
+    }
+    return self;
+}
+
+- (void)configureWithName:(NSString *)name reason:(NSString *)reason
+{
+    _nameLabel.text = name.length ? name : WQML(@"BACKUP_ANOMALY_UNNAMED", @"未命名的备份目录");
+    _reasonLabel.text = reason;
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", _nameLabel.text, reason ?: @""];
 }
 
 @end

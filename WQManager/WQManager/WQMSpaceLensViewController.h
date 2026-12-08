@@ -18,6 +18,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)new NS_UNAVAILABLE;
 - (instancetype)initWithApp:(WQMAppModel *)app NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithApp:(WQMAppModel *)app relativePath:(NSString *)relativePath;
+/// 直接列出这个 App 的 Library/Caches，沿用空间透镜的查看与回收站操作。
+- (instancetype)initWithCacheForApp:(WQMAppModel *)app;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil
     NS_UNAVAILABLE;

@@ -29,6 +29,8 @@
     WQMBackupIconDisc *_disc;
     UIStackView *_chips;
     UIView *_emptyTitleView;
+    /// The content check by backup path: @[verifiedAt or NSNull, failedAt or NSNull].
+    NSDictionary<NSString *, NSArray *> *_verification;
 }
 
 - (instancetype)initWithBundleIdentifier:(NSString *)bundleIdentifier displayName:(NSString *)displayName
@@ -167,7 +169,12 @@
     _chips.spacing = 8;
     _chips.accessibilityIdentifier = @"app.backups.chips";
 
-    UIButton *workbench = [self pillWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") symbol:@"clock.arrow.circlepath" primary:YES];
+    // Back up what the app holds now: the main action of the page, on a row of its own.
+    UIButton *backupNow = [self pillWithTitle:WQML(@"BACKUP_CURRENT_DATA", @"备份当前数据") symbol:@"plus" primary:YES];
+    backupNow.accessibilityIdentifier = @"app.backups.backup-now";
+    backupNow.accessibilityHint = WQML(@"BACKUP_CURRENT_DATA_HINT", @"先在设备上找到这个 App，再选择备份范围");
+    [backupNow addTarget:self action:@selector(backupCurrentData) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *workbench = [self pillWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") symbol:@"clock.arrow.circlepath" primary:NO];
     workbench.accessibilityIdentifier = @"app.backups.workbench";
     [workbench addTarget:self action:@selector(openWorkbench) forControlEvents:UIControlEventTouchUpInside];
     UIButton *find = [self pillWithTitle:WQML(@"BACKUP_RECOVERY_TITLE", @"找回文件") symbol:@"doc.text.magnifyingglass" primary:NO];
@@ -179,10 +186,11 @@
     pills.distribution = UIStackViewDistributionFillEqually;
     if (large) pills.axis = UILayoutConstraintAxisVertical;
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _chips, pills]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _chips, backupNow, pills]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 14;
     [stack setCustomSpacing:18 afterView:_chips];
+    [stack setCustomSpacing:10 afterView:backupNow];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *header = [UIView new];
     [header addSubview:stack];
@@ -303,9 +311,11 @@
         NSArray<WQMBackupRecord *> *all = [WQMBackupStore allBackups];
         NSArray<WQMBackupRecord *> *mine = [all filteredArrayUsingPredicate:
             [NSPredicate predicateWithFormat:@"bundleIdentifier == %@", bundleIdentifier]];
+        NSDictionary<NSString *, NSArray *> *verification = WQMBackupVerificationStates(mine);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self->_reloadGeneration) return;
             self->_backups = mine;
+            self->_verification = verification;
             [self rebuildRows];
             [self updateHeader];
             [self.tableView reloadData];
@@ -343,10 +353,13 @@
 
 - (void)openWorkbench
 {
-    if (!_backups.count) return;
-    WQMRestoreWorkbenchViewController *workbench = [[WQMRestoreWorkbenchViewController alloc]
-        initWithBackups:_backups targetApp:nil restore:nil];
-    [self.navigationController pushViewController:workbench animated:YES];
+    // The app is looked up on the device first: found, the workbench can restore.
+    if (_backups.count) [_actions openWorkbenchForBackups:_backups];
+}
+
+- (void)backupCurrentData
+{
+    [_actions backupCurrentDataForBundleIdentifier:_bundleIdentifier displayName:_displayName];
 }
 
 - (void)openFileRecovery
@@ -387,6 +400,9 @@
     cell.edges = row.edges;
     cell.showsSeparator = !(row.edges & WQMBackupCardEdgeBottom);
     [cell configureWithBackup:row.backup];
+    NSArray *check = _verification[row.backup.path ?: @""];
+    [cell setVerifiedAt:[check.firstObject isKindOfClass:NSDate.class] ? check.firstObject : nil
+               failedAt:[check.lastObject isKindOfClass:NSDate.class] ? check.lastObject : nil];
     return cell;
 }
 

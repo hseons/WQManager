@@ -181,71 +181,29 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
     } completion:nil];
 }
 
-+ (UIViewController *)placeholderViewControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                 message:(NSString *)message
++ (void)styleRefreshControl:(UIRefreshControl *)control
 {
-    UIViewController *controller = [UIViewController new];
-    controller.title = title;
-    controller.view.backgroundColor = self.canvasColor;
+    if (!control) return;
+    control.tintColor = self.accentColor;
+}
 
-    WQMSoftSurfaceView *card = [[WQMSoftSurfaceView alloc] initWithElevated:YES];
-    card.translatesAutoresizingMaskIntoConstraints = NO;
++ (void)impactHaptic:(UIImpactFeedbackStyle)style
+{
+    UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
+    [generator prepare];
+    [generator impactOccurred];
+}
 
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
-    icon.tintColor = self.textPrimaryColor;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:32
-                                                                                        weight:UIImageSymbolWeightMedium];
++ (void)notifyHaptic:(UINotificationFeedbackType)type
+{
+    UINotificationFeedbackGenerator *generator = [UINotificationFeedbackGenerator new];
+    [generator prepare];
+    [generator notificationOccurred:type];
+}
 
-    UILabel *heading = [UILabel new];
-    heading.text = title;
-    heading.font = self.titleFont;
-    heading.textColor = self.textPrimaryColor;
-    heading.textAlignment = NSTextAlignmentCenter;
-
-    UILabel *body = [UILabel new];
-    body.text = message;
-    body.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    body.textColor = self.textSecondaryColor;
-    body.textAlignment = NSTextAlignmentCenter;
-    body.numberOfLines = 0;
-
-    UILabel *status = [UILabel new];
-    status.text = WQML(@"COMING_SOON", @"等待接入");
-    status.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    status.textColor = self.textSecondaryColor;
-    status.layer.cornerRadius = WQMTheme.smallRadius;
-    status.layer.borderWidth = 1;
-    status.layer.borderColor = self.separatorColor.CGColor;
-    status.clipsToBounds = YES;
-    status.textAlignment = NSTextAlignmentCenter;
-    [status.widthAnchor constraintEqualToConstant:76].active = YES;
-    [status.heightAnchor constraintEqualToConstant:26].active = YES;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, status, heading, body]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentCenter;
-    stack.spacing = 12;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [stack setCustomSpacing:18 afterView:status];
-    [card addSubview:stack];
-    [controller.view addSubview:card];
-
-    UILayoutGuide *margins = controller.view.layoutMarginsGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [icon.widthAnchor constraintEqualToConstant:52],
-        [icon.heightAnchor constraintEqualToConstant:52],
-        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:28],
-        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24],
-        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24],
-        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-28],
-        [card.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:20],
-        [card.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-20],
-        [card.centerYAnchor constraintEqualToAnchor:controller.view.centerYAnchor],
-    ]];
-    [self animateEntrance:card delay:0.04];
-    return controller;
++ (UIEdgeInsets)tabContentInset
+{
+    return UIEdgeInsetsMake(4, 0, 24, 0);
 }
 
 @end

@@ -15,6 +15,12 @@
 #import "WQMFilePreviewViewController.h"
 #import "WQMAppCache.h"
 #import "WQMScanHistory.h"
+#import "WQMOperationStore.h"
+#import "WQMDataRefresh.h"
+#import "WQMNextSteps.h"
+#import "WQMAppOverviewView.h"
+#import "WQMCleanerViewController.h"
+#import "WQMTrashViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMAppActionsViewController.h"
 #import "WQMSpaceLensViewController.h"
@@ -23,6 +29,7 @@
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
 #import "WQMRestoreWorkbenchViewController.h"
+#import "WQMRestoreConfirmationPresenter.h"
 #import "WQMLoadController.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
@@ -38,23 +45,6 @@ static dispatch_queue_t WQMIndexSaveQueue(void)
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("mumu.wqmanager.index-save", DISPATCH_QUEUE_SERIAL); });
     return queue;
-}
-
-static NSString *WQMLoadProfileName(WQMLoadProfile profile)
-{
-    switch (profile) {
-        case WQMLoadProfileStandard: return WQML(@"LOAD_PROFILE_STANDARD", @"标准");
-        case WQMLoadProfileLowLoad: return WQML(@"LOAD_PROFILE_LOWLOAD", @"低负载");
-        case WQMLoadProfileAutomatic:
-        default: return WQML(@"LOAD_PROFILE_AUTOMATIC", @"自动");
-    }
-}
-
-static NSString *WQMLoadProfileConfirmationLine(void)
-{
-    return [NSString stringWithFormat:@"\n\n%@",
-            [NSString stringWithFormat:WQML(@"LOAD_PROFILE_CONFIRM", @"负载模式：%@"),
-             WQMLoadProfileName(WQMLoadProfileCurrent())]];
 }
 
 typedef NS_ENUM(NSInteger, WQMAppSizeFilter) {
@@ -459,6 +449,10 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 /// The first appearance: the cards rise in one after another, the figures
 /// count up and the bars grow. Does nothing the second time.
 - (void)playEntrance;
+/// While searching only the list header stays: the storage card and the tool
+/// chips step aside so the results are not pushed under the keyboard.
+@property (nonatomic, assign, readonly, getter=isCardCollapsed) BOOL cardCollapsed;
+- (void)setCardCollapsed:(BOOL)collapsed;
 
 @end
 
@@ -488,6 +482,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     BOOL _scanMotion;
     CAGradientLayer *_glint;
     NSUInteger _glintGeneration;
+    BOOL _cardCollapsed;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -1105,6 +1100,23 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     [self setNeedsLayout];
 }
 
+- (BOOL)isCardCollapsed
+{
+    return _cardCollapsed;
+}
+
+- (void)setCardCollapsed:(BOOL)collapsed
+{
+    if (_cardCollapsed == collapsed) return;
+    _cardCollapsed = collapsed;
+    // Hidden arranged subviews drop out of the stack's layout but stay in place,
+    // so coming back from a search shows the same card without rebuilding it.
+    for (UIView *view in @[_card, _tiles]) {
+        view.hidden = collapsed;
+        view.accessibilityElementsHidden = collapsed;
+    }
+    [self setNeedsLayout];
+}
 @end
 
 /// One app per row, each on its own soft grey card: the icon on a white disc,
@@ -1538,7 +1550,7 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     WQMBackupQueueViewController *_batchController;
     NSUInteger _scanGeneration;
     BOOL _scanning;
-    WQMConfirmationGate *_restoreGate;
+    WQMRestoreConfirmationPresenter *_restorePresenter;
     WQMAppsSummaryView *_summaryView;
     /// Search lives behind the magnifier in the navigation bar.
     UISearchController *_searchController;
@@ -1557,6 +1569,11 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     /// Bundle identifier → bytes gained since the last comparable scan (> 0 only).
     NSDictionary<NSString *, NSNumber *> *_growthByApp;
     NSUInteger _growthGeneration;
+    NSMutableSet<NSString *> *_pendingRefreshBundles;
+    BOOL _pendingRefreshAll;
+    BOOL _refreshDeferredUntilScanFinishes;
+    NSUInteger _refreshBatchGeneration;
+    WQScanCancellation *_refreshCancellation;
     NSMutableSet<NSString *> *_animatedApps;
     /// When the screen first came on: rows wait for the cards above them to start.
     CFTimeInterval _entranceStart;
@@ -1628,8 +1645,15 @@ static BOOL WQMUIHidesFixtureSpinner(void);
                                            selector:@selector(appIconDidResolve:)
                                                name:WQMAppIconDidResolveNotification
                                              object:nil];
+    // 从备份页恢复或回滚后，索引里的体积已经过期：标记一下，回到本页时重扫，
+    // 免得用户看到恢复前的旧数字。
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification
+                                             object:nil];
 
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(refreshApps) forControlEvents:UIControlEventValueChanged];
     [self loadInitialIndex];
 }
@@ -1686,6 +1710,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
+    if (![self.presentedViewController isKindOfClass:WQMAppActionsViewController.class]) [self removeSheetBlur];
 #if DEBUG
     if (!_presentedFixtureActions &&
         [NSProcessInfo.processInfo.environment[@"WQM_UI_ACTION_PANEL"] boolValue] &&
@@ -1700,7 +1725,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 - (void)presentFixtureLensIfNeeded
 {
 #if DEBUG
-    if (_pushedFixtureLens || !_visibleApps.count) return;
+    if (_pushedFixtureLens) return;
+    if (!_visibleApps.count) {
+        // 扫描还没回来时先退让，扫描完成前会再次调用；这里再兜一次，避免时序卡住。
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ [self presentFixtureLensIfNeeded]; });
+        return;
+    }
     NSString *feature = NSProcessInfo.processInfo.environment[@"WQM_UI_FEATURE"];
     if (![NSProcessInfo.processInfo.environment[@"WQM_UI_LENS"] boolValue] && !feature.length) return;
     _pushedFixtureLens = YES;
@@ -1729,6 +1760,8 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         else if ([feature isEqual:@"search"]) [self showGlobalSearch];
         else if ([feature isEqual:@"containers"]) [self showContainers];
         else if ([feature isEqual:@"tools"]) [self showAllTools];
+        else if ([feature isEqual:@"cleaner"]) [self.navigationController pushViewController:[[WQMCleanerViewController alloc] initWithApp:app] animated:NO];
+        else if ([feature isEqual:@"trash"]) [self.navigationController pushViewController:[WQMTrashViewController new] animated:NO];
         else if ([feature isEqual:@"selection"]) [self.navigationController pushViewController:[[WQMBackupSelectionViewController alloc] initWithApp:app completion:^(WQMBackupScopeDescriptor *selection) {}] animated:NO];
         else if ([feature isEqual:@"backup"] || [feature isEqual:@"compare"]) {
             NSArray *records = [WQMBackupStore allBackups];
@@ -1781,15 +1814,59 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 {
     NSString *query = [searchController.searchBar.text stringByTrimmingCharactersInSet:
                        NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if ((query.length ? query : nil) == _query || [query isEqualToString:_query]) return;
+    if ((query.length ? query : nil) == _query || [query isEqualToString:_query]) {
+        // Called with the same text when the search opens or closes: only the card changes.
+        [self updateSummaryCardForSearchStateScrollToTop:searchController.isActive];
+        return;
+    }
     [WQMAppIconService cancelPendingRequests];
     _query = query.length ? query : nil;
     [self rebuildVisibleApps];
-    [_animatedApps removeAllObjects];
+    // 输入过滤时保留已播过入场动画的 key，避免每敲一个字整列表重播。
     _pendingDataReload = NO;
     [self.tableView reloadData];
+    [self updateSummaryCardForSearchStateScrollToTop:NO];
 }
 
+// 搜索态把首页顶部的存储卡片和工具入口收起，只留列表标题和筛选。
+// 原因：卡片很高，键盘弹出后过滤结果会被挤到键盘下方看不见。
+- (void)updateSummaryCardForSearchStateScrollToTop:(BOOL)scrollToTop
+{
+    BOOL searching = _searchController.isActive || _query.length > 0;
+    BOOL changed = _summaryView.isCardCollapsed != searching;
+    [_summaryView setCardCollapsed:searching];
+    if (!changed) return;
+    [self relayoutSummaryHeader];
+    if (!scrollToTop) return;
+    // 收起后表头变矮，把列表拉回顶部让结果进入视野；
+    // 等这一轮布局落地再滚动，避免和键盘弹出时的自动滚动打架。
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self_ = weakSelf;
+        if (!self_) return;
+        [self_.tableView layoutIfNeeded];
+        CGFloat top = -self_.tableView.adjustedContentInset.top;
+        if (self_.tableView.contentOffset.y > top + 1) {
+            [self_.tableView setContentOffset:CGPointMake(0, top) animated:YES];
+        }
+    });
+}
+
+- (void)relayoutSummaryHeader
+{
+    UIView *header = self.tableView.tableHeaderView;
+    if (!header) return;
+    CGSize fitting = [_summaryView systemLayoutSizeFittingSize:
+                      CGSizeMake(self.tableView.bounds.size.width, UILayoutFittingCompressedSize.height)
+                                        withHorizontalFittingPriority:UILayoutPriorityRequired
+                                              verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGRect frame = header.frame;
+    frame.size.width = self.tableView.bounds.size.width;
+    frame.size.height = fitting.height;
+    header.frame = frame;
+    // 重新赋值才会让 UITableView 采用新的表头高度。
+    self.tableView.tableHeaderView = header;
+}
 - (void)refreshApps
 {
     if (_scanning) {
@@ -1923,6 +2000,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [self updateSummary];
         [self.refreshControl endRefreshing];
         [self reloadAppListForDataChange];
+        if (self->_refreshDeferredUntilScanFinishes) [self flushPendingAppRefresh];
 #if DEBUG
         if (!self->_presentedFixtureActions &&
             [NSProcessInfo.processInfo.environment[@"WQM_UI_ACTION_PANEL"] boolValue] &&
@@ -1937,6 +2015,163 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [self presentFixtureLensIfNeeded];
 #endif
     }];
+}
+
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record]
+        : [WQMDataRefreshPlan planForRecord:nil];
+    // 备份、导入、导出不改变容器占用，列表不用动。
+    if (!(plan.scope & WQMDataRefreshScopeAppData)) return;
+    [self scheduleAppRefreshWithPlan:plan];
+}
+
+// 清理、恢复、删除、还原往往连着来（清理一次会为每个 App 各写一条记录），
+// 合并成一批，只对受影响的 App 各刷一次，不重扫整台设备。
+- (void)scheduleAppRefreshWithPlan:(WQMDataRefreshPlan *)plan
+{
+    if (!_pendingRefreshBundles) _pendingRefreshBundles = [NSMutableSet new];
+    if (plan.requiresFullReload || plan.bundleIdentifiers.count == 0) {
+        _pendingRefreshAll = YES;
+    } else {
+        [_pendingRefreshBundles addObjectsFromArray:plan.bundleIdentifiers];
+    }
+    NSUInteger generation = ++_refreshBatchGeneration;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || generation != self->_refreshBatchGeneration) return;
+        [self flushPendingAppRefresh];
+    });
+}
+
+- (void)flushPendingAppRefresh
+{
+    if (!_pendingRefreshAll && !_pendingRefreshBundles.count) return;
+    if (_scanning) {
+        // 全量扫描正在进行，等它结束再补，避免两个遍历同时压磁盘。
+        _refreshDeferredUntilScanFinishes = YES;
+        return;
+    }
+    _refreshDeferredUntilScanFinishes = NO;
+    BOOL all = _pendingRefreshAll;
+    NSSet<NSString *> *identifiers = _pendingRefreshBundles ? [_pendingRefreshBundles copy] : [NSSet set];
+    [_pendingRefreshBundles removeAllObjects];
+    _pendingRefreshAll = NO;
+
+    if (all) { [self scan]; return; }
+
+    NSMutableArray<WQMAppModel *> *targets = [NSMutableArray new];
+    for (WQMAppModel *app in _apps) {
+        if (!app.bundleIdentifier.length) continue;
+        if ([identifiers containsObject:app.bundleIdentifier]) [targets addObject:app];
+    }
+    if (!targets.count) return;
+    [self refreshAppsInPlace:targets];
+}
+
+// 逐个刷新：一次只重算一个容器，滚动和交互不会被一轮全量扫描卡住。
+- (void)refreshAppsInPlace:(NSArray<WQMAppModel *> *)apps
+{
+    [_refreshCancellation cancel];
+    WQScanCancellation *cancellation = [WQScanCancellation new];
+    _refreshCancellation = cancellation;
+    [self refreshAppsInPlace:apps index:0 cancellation:cancellation changed:NO];
+}
+
+- (void)refreshAppsInPlace:(NSArray<WQMAppModel *> *)apps
+                     index:(NSUInteger)index
+              cancellation:(WQScanCancellation *)cancellation
+                   changed:(BOOL)changed
+{
+    if (index >= apps.count || cancellation.isCancelled) {
+        if (changed) {
+            _cacheLoadedAt = NSDate.date;
+            [self updateSummary];
+            [self updateRecentGrowthForApps:_apps];
+            [self saveIndexWithoutHistory];
+        }
+        return;
+    }
+    WQMAppModel *app = apps[index];
+    __weak typeof(self) weakSelf = self;
+    [[WQMAppScanner new] refreshApp:app cancellation:cancellation completion:^(WQMAppModel *updated) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || cancellation.isCancelled) return;
+        BOOL didChange = NO;
+        if (updated) {
+            NSMutableArray<WQMAppModel *> *list = [self->_apps mutableCopy];
+            NSUInteger position = [list indexOfObjectPassingTest:
+                ^BOOL(WQMAppModel *item, NSUInteger __unused idx, BOOL *__unused stop) {
+                    return [item.containerPath isEqualToString:app.containerPath];
+                }];
+            if (position != NSNotFound) {
+                list[position] = updated;
+                self->_apps = list;
+                didChange = YES;
+            }
+        }
+        if (didChange) {
+            [self rebuildVisibleApps];
+            [self updateSummary];
+            [self reloadAppListForDataChange];
+        }
+        [self refreshAppsInPlace:apps
+                           index:index + 1
+                    cancellation:cancellation
+                         changed:(changed || didChange)];
+    }];
+}
+
+- (void)saveIndexWithoutHistory
+{
+    WQMAppScanResult *result = [WQMAppScanResult new];
+    result.apps = _apps;
+    result.status = _status;
+    for (WQMAppModel *item in _apps) {
+        if (!item.sizeKnown || !item.identityKnown || !item.accessAvailable) result.limitedCount++;
+    }
+    dispatch_async(WQMIndexSaveQueue(), ^{ [WQMAppCache saveResult:result recordHistory:NO]; });
+}
+
+// 「当前情况」的点按：每一行都落到已有的那一屏，并带上这个 App 的上下文。
+- (void)handleOverviewRoute:(WQMAppPanelRoute)route forApp:(WQMAppModel *)app
+{
+    if (!app) return;
+    switch (route) {
+        case WQMAppPanelRouteSpace:
+            [self showSpaceLensForApp:app];
+            break;
+        case WQMAppPanelRouteGrowth:
+            [self.navigationController pushViewController:
+                [[WQMDirectoryChangesViewController alloc] initWithApp:app] animated:YES];
+            break;
+        case WQMAppPanelRouteCache:
+            [self.navigationController pushViewController:
+                [[WQMSpaceLensViewController alloc] initWithCacheForApp:app] animated:YES];
+            break;
+        case WQMAppPanelRouteTrash:
+            [self.navigationController pushViewController:[WQMTrashViewController new] animated:YES];
+            break;
+        case WQMAppPanelRouteBackups: {
+            UITabBarController *tabs = self.tabBarController;
+            if (!tabs || tabs.viewControllers.count < 2) break;
+            tabs.selectedIndex = 1;
+            UINavigationController *navigation = (UINavigationController *)tabs.viewControllers[1];
+            UIViewController *root = navigation.viewControllers.firstObject;
+            // 备份页的这个入口用 performSelector 调用：它由备份页自己提供，
+            // 应用页不因此多依赖一个控制器头文件。
+            SEL focus = NSSelectorFromString(@"showBackupsForBundleIdentifier:");
+            if (root && [root respondsToSelector:focus]) {
+                IMP imp = [root methodForSelector:focus];
+                ((void (*)(id, SEL, NSString *))imp)(root, focus, app.bundleIdentifier);
+            }
+            break;
+        }
+    }
 }
 
 - (void)appIconDidResolve:(NSNotification *)notification
@@ -2533,12 +2768,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                         withHorizontalFittingPriority:UILayoutPriorityRequired
                                               verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     if (fabs(self.tableView.tableHeaderView.frame.size.height - fitting.height) > 0.5) {
-        UIView *header = self.tableView.tableHeaderView;
-        CGRect frame = header.frame;
-        frame.size.width = self.tableView.bounds.size.width;
-        frame.size.height = fitting.height;
-        header.frame = frame;
-        self.tableView.tableHeaderView = header;
+        [self relayoutSummaryHeader];
     }
 }
 
@@ -2648,8 +2878,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.row >= (NSInteger)_visibleApps.count) return;
     [self dismissSearchKeyboard];
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
     WQMAppModel *app = _visibleApps[(NSUInteger)indexPath.row];
     [self presentActionsForApp:app];
 }
@@ -2666,8 +2895,10 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     actions.willDismissHandler = ^(id<UIViewControllerTransitionCoordinator> coordinator) {
         [weakSelf hideSheetBlurAlongside:coordinator];
     };
+    actions.overviewHandler = ^(NSInteger route) {
+        [weakSelf handleOverviewRoute:(WQMAppPanelRoute)route forApp:app];
+    };
     actions.actionHandler = ^(WQMAppAction action) {
-        [self removeSheetBlur];
         if (action == WQMAppActionDiagnose) {
             [self.navigationController pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES]; return;
         }
@@ -2675,8 +2906,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (action == WQMAppActionCopyBundleID) {
             if (!app.bundleIdentifier.length) return;
             UIPasteboard.generalPasteboard.string = app.bundleIdentifier;
-            UINotificationFeedbackGenerator *done = [UINotificationFeedbackGenerator new];
-            [done notificationOccurred:UINotificationFeedbackTypeSuccess];
+            [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
             return;
         }
         if (action == WQMAppActionRestore) {
@@ -2803,6 +3033,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
     blur.translatesAutoresizingMaskIntoConstraints = NO;
     blur.userInteractionEnabled = NO;
+    blur.accessibilityIdentifier = @"apps.sheet-blur";
     blur.alpha = 0;
     UIView *host = self.navigationController.view ?: self.view;
     [host addSubview:blur];
@@ -2863,7 +3094,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 {
     [self hideSheetBlurAlongside:presentationController.presentedViewController.transitionCoordinator];
 }
-
 - (void)presentationControllerDidDismiss:(__unused UIPresentationController *)presentationController
 {
     [self removeSheetBlur];
@@ -2916,120 +3146,15 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
 - (void)beginRestoreConfirmationForBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
 {
-    _restoreGate = [WQMConfirmationGate new];
-    NSString *operation = [@"restore:" stringByAppendingString:NSUUID.UUID.UUIDString];
-    if (![_restoreGate beginForOperation:operation]) return;
-
-    NSString *separator = WQML(@"LIST_SEPARATOR", @"、");
-    NSString *message = [NSString stringWithFormat:
-        WQML(@"WORKBENCH_CONFIRM_SCOPE", @"目标 App：%@（%@）\n\n写回范围：%@\n\n执行前会先备份当前数据。请保持目标 App 关闭。"),
-        app.displayName, app.bundleIdentifier, [backup.requestedParts componentsJoinedByString:separator]];
-    NSMutableArray<NSString *> *cleared = [backup.requestedParts mutableCopy];
-    [cleared removeObjectsInArray:backup.parts];
-    if (cleared.count) {
-        message = [message stringByAppendingFormat:@"\n\n%@",
-            [NSString stringWithFormat:WQML(@"WORKBENCH_CONFIRM_CLEAR", @"备份中没有这些目录，它们的现有内容会被清空：%@"),
-             [cleared componentsJoinedByString:separator]]];
-    }
-    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
-    UIAlertController *scopeAlert = [UIAlertController
-        alertControllerWithTitle:WQML(@"RESTORE_SCOPE_TITLE", @"恢复范围确认")
-                         message:message preferredStyle:UIAlertControllerStyleAlert];
+    // 确认流程与备份页共用同一个 presenter，避免两个入口的文案和顺序漂移。
+    _restorePresenter = [[WQMRestoreConfirmationPresenter alloc]
+        initWithNavigationController:self.navigationController];
     __weak typeof(self) weakSelf = self;
-    [scopeAlert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                                handler:^(__unused UIAlertAction *action) {
+    [_restorePresenter beginForBackup:backup app:app completion:^(BOOL restored) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self->_restoreGate cancel];
-    }]];
-    [scopeAlert addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_restoreGate acknowledgeScopeForOperation:operation]) return;
-        [self showFinalRestoreConfirmationForBackup:backup app:app operation:operation];
-    }]];
-    [WQMAlertPresenter presentViewController:scopeAlert animated:YES completion:nil];
-}
-
-- (void)showFinalRestoreConfirmationForBackup:(WQMBackupRecord *)backup
-                                          app:(WQMAppModel *)app
-                                    operation:(NSString *)operation
-{
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"WORKBENCH_CONFIRM_FINAL",
-                              @"选定范围内的当前数据将被替换或清空。\n\n"
-                               "请输入 App 名称“%@”以确认执行。"), app.displayName];
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"RESTORE_FINAL_TITLE", @"最终确认：替换 App 数据")
-                         message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = app.displayName;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self->_restoreGate cancel];
-    }]];
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"RESTORE_REPLACE_ACTION", @"替换数据")
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:
-                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:app.displayName]) {
-            UIAlertController *error = [UIAlertController
-                alertControllerWithTitle:WQML(@"RESTORE_NAME_MISMATCH_TITLE", @"名称不匹配")
-                                 message:WQML(@"RESTORE_NAME_MISMATCH_MESSAGE",
-                                              @"没有执行任何操作，请重新确认。")
-                preferredStyle:UIAlertControllerStyleAlert];
-            [error addAction:[UIAlertAction actionWithTitle:WQML(@"REENTER", @"重新输入") style:UIAlertActionStyleDefault
-                                                    handler:^(__unused UIAlertAction *a) {
-                [self showFinalRestoreConfirmationForBackup:backup app:app operation:operation];
-            }]];
-            [WQMAlertPresenter presentViewController:error animated:YES completion:nil];
-            return;
-        }
-        if (![self->_restoreGate authorizeExecutionForOperation:operation]) return;
-        [self startRestoreBackup:backup app:app];
-    }]];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startRestoreBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
-{
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RESTORE_PROGRESS_TITLE", @"正在恢复")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
-    WQMRestoreService *service = [WQMRestoreService new];
-    [service restoreBackup:backup toApp:app progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(BOOL success, NSString *message, NSError *error) {
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        [banner hideWithCompletion:^{
-            UIAlertController *result = [UIAlertController
-                alertControllerWithTitle:success
-                    ? WQML(@"RESTORE_COMPLETE_TITLE", @"恢复完成")
-                    : WQML(@"RESTORE_INCOMPLETE_TITLE", @"恢复未完成")
-                                 message:message ?: error.localizedDescription
-                          preferredStyle:UIAlertControllerStyleAlert];
-            __weak typeof(self) weakSelf = self;
-            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault
-                                                     handler:^(__unused UIAlertAction *a) {
-                [weakSelf scan];
-            }]];
-            if (!success) [result addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                [self.navigationController pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
-            }]];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
-        }];
+        if (!self || !restored) return;
+        // 只有这个 App 的容器变了，不重扫整台设备。
+        [self refreshAppsInPlace:@[app]];
     }];
 }
 
@@ -3063,26 +3188,52 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [UIApplication sharedApplication].idleTimerDisabled = YES;
 
     WQMBackupService *service = [WQMBackupService new];
+    __weak typeof(self) weakSelf = self;
     [service backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(WQMBackupRecord *backup, NSError *error) {
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         if (!error) [self refreshBackupSummary];
         [banner hideWithCompletion:^{
-            UIAlertController *result = [UIAlertController
-                alertControllerWithTitle:error
-                    ? WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
-                    : WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
-                message:error ? error.localizedDescription
-                               : [NSString stringWithFormat:@"%@\n%@\n%@",
-                                  backup.displayName, backup.scopeName, backup.path]
-                preferredStyle:UIAlertControllerStyleAlert];
-            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault
-                                                     handler:nil]];
-            if (error != nil) [result addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                [self.navigationController pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
-            }]];
+            if (error != nil) {
+                UIAlertController *failure = [UIAlertController
+                    alertControllerWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
+                                     message:error.localizedDescription
+                              preferredStyle:UIAlertControllerStyleAlert];
+                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
+                                                            style:UIAlertActionStyleDefault handler:nil]];
+                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力")
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:^(__unused UIAlertAction *action) {
+                    [self.navigationController pushViewController:
+                        [[WQMAccessViewController alloc] initWithApp:app] animated:YES];
+                }]];
+                [WQMAlertPresenter presentViewController:failure animated:YES completion:nil];
+                return;
+            }
+            // 备份成功后最自然的下一步就是看这份备份；导出放在次要位置，
+            // 不让用户在一堆按钮里重新找入口。
+            __weak typeof(weakSelf) self = weakSelf;
+            UIAlertController *result = [WQMNextSteps
+                alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
+                      message:[NSString stringWithFormat:WQML(@"BACKUP_COMPLETE_MESSAGE",
+                                                             @"%@ · %@\n%@"),
+                               backup.displayName, backup.scopeName, WQMFormatBytes(backup.totalBytes)]
+                 primaryTitle:WQML(@"VIEW_THIS_BACKUP", @"查看这份备份")
+               primaryHandler:^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                [self.navigationController pushViewController:
+                    [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup
+                                                                     targetApp:app
+                                                                       restore:^(WQMBackupRecord *selected) {
+                        [self beginRestoreConfirmationForBackup:selected app:app];
+                    }] animated:YES];
+            }
+               secondaryTitle:WQML(@"EXPORT_CENTER_TITLE", @"导出")
+             secondaryHandler:^{
+                [WQMNextSteps exportBackup:backup from:self sourceView:nil];
+            }];
             [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
         }];
     }];

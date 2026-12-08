@@ -33,9 +33,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay;
 + (void)animatePress:(UIView *)view pressed:(BOOL)pressed;
 
-+ (UIViewController *)placeholderViewControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                 message:(NSString *)message;
+/// 统一下拉刷新的颜色，避免各页各自设置。
++ (void)styleRefreshControl:(UIRefreshControl *)control;
+/// 统一触觉反馈：新建 generator 前先 prepare，避免首次触发延迟。
++ (void)impactHaptic:(UIImpactFeedbackStyle)style;
++ (void)notifyHaptic:(UINotificationFeedbackType)type;
+/// tab 页滚动视图统一的底部留白，给 tab bar 让位。
++ (UIEdgeInsets)tabContentInset;
 
 @end
 

@@ -41,6 +41,17 @@
                                                         tag:0];
 
     WQMCleanerViewController *cleanerRoot = [WQMCleanerViewController new];
+#if DEBUG
+    // UI 冒烟用：直接落到某个 App 的清理页，验证「清理 · 微信」的聚焦形态。
+    NSString *fixtureCleanerApp = NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_APP"];
+    if (fixtureCleanerApp.length) {
+        WQMAppModel *fixture = [[WQMAppModel alloc] initWithBundleIdentifier:fixtureCleanerApp
+                                                                displayName:fixtureCleanerApp
+                                                              containerPath:@""
+                                                                   dataSize:0];
+        cleanerRoot = [[WQMCleanerViewController alloc] initWithApp:fixture];
+    }
+#endif
     UINavigationController *cleaner = [[UINavigationController alloc] initWithRootViewController:cleanerRoot];
     cleaner.navigationBar.prefersLargeTitles = YES;
     cleaner.tabBarItem = [[UITabBarItem alloc] initWithTitle:WQML(@"TAB_CLEAN", @"清理")
@@ -58,6 +69,7 @@
 
     self.viewControllers = @[apps, backups, cleaner, history, settings];
     self.delegate = self;
+    [self updateTabBarMinimization];
     self.tabBar.tintColor = [WQMTheme highlightColor];
     self.tabBar.unselectedItemTintColor = WQMTheme.textSecondaryColor;
     self.view.backgroundColor = WQMTheme.canvasColor;
@@ -66,9 +78,52 @@
     }
 }
 
+- (void)setSelectedIndex:(NSUInteger)selectedIndex
+{
+    [super setSelectedIndex:selectedIndex];
+    if (self.isViewLoaded) [self updateTabBarMinimization];
+}
+
+- (void)updateTabBarMinimization
+{
+    UIViewController *root = ((UINavigationController *)self.selectedViewController).viewControllers.firstObject;
+    BOOL browsing = [root isKindOfClass:WQMAppsViewController.class] ||
+        [root isKindOfClass:WQMBackupsViewController.class] ||
+        [root isKindOfClass:WQMHistoryViewController.class];
+    BOOL shouldMinimize = self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone && browsing;
+    UITabBarMinimizeBehavior behavior = shouldMinimize ? UITabBarMinimizeBehaviorOnScrollDown : UITabBarMinimizeBehaviorNever;
+    if (self.tabBarMinimizeBehavior != behavior) self.tabBarMinimizeBehavior = behavior;
+}
+
+// 再次点按当前 tab：回到该 tab 的根页面并滚回顶部，收缩的 tab bar 随之上展。
+- (BOOL)tabBarController:(UITabBarController *)tabBarController
+shouldSelectViewController:(UIViewController *)viewController
+{
+    if (viewController != tabBarController.selectedViewController) return YES;
+    if (![viewController isKindOfClass:UINavigationController.class]) return NO;
+    UINavigationController *navigation = (UINavigationController *)viewController;
+    if (navigation.presentedViewController) return NO;
+
+    if (navigation.viewControllers.count > 1) {
+        [navigation popToRootViewControllerAnimated:YES];
+        return NO;
+    }
+
+    UIViewController *root = navigation.viewControllers.firstObject;
+    if ([root isKindOfClass:UITableViewController.class]) {
+        UITableView *tableView = ((UITableViewController *)root).tableView;
+        CGFloat top = -tableView.adjustedContentInset.top;
+        if (tableView.contentOffset.y < top - 1.0 || tableView.contentOffset.y > top + 1.0) {
+            [tableView setContentOffset:CGPointMake(0, top) animated:YES];
+        }
+    }
+    return NO;
+}
+
 - (void)tabBarController:(UITabBarController *)tabBarController
  didSelectViewController:(UIViewController *)viewController
 {
+    [self updateTabBarMinimization];
     for (UIViewController *controller in tabBarController.viewControllers) {
         [controller.view endEditing:YES];
     }
@@ -152,18 +207,6 @@
         WQMBackupsViewController *backups = navigation.viewControllers.firstObject;
         [backups presentImportPicker];
     });
-}
-
-- (UINavigationController *)navigationControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                  message:(NSString *)message
-{
-    UIViewController *root = [WQMTheme placeholderViewControllerWithTitle:title symbol:symbol message:message];
-    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:root];
-    navigation.navigationBar.prefersLargeTitles = YES;
-    navigation.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:[UIImage systemImageNamed:symbol] tag:0];
-    navigation.tabBarItem.title = title;
-    return navigation;
 }
 
 - (UINavigationController *)settingsNavigationController

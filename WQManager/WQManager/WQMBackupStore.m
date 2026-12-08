@@ -7,6 +7,9 @@
 NSNotificationName const WQMBackupStoreDidChangeNotification = @"WQMBackupStoreDidChangeNotification";
 
 static NSString *const kWQMBackupManifestName = @"manifest.plist";
+static NSString *const kWQMBackupVerificationDirectoryName = @".verification";
+static NSString *const kWQMBackupVerifiedAtKey = @"VerifiedAt";
+static NSString *const kWQMBackupVerificationFailedAtKey = @"FailedAt";
 static NSString *gWQMBackupRootForTesting;
 
 static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
@@ -232,6 +235,126 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
         return [b.createdAt compare:a.createdAt];
     }];
     return records;
+}
+
+
+/// 校验时间是「这台设备上这份备份」的本地状态，不属于备份内容：写进备份目录会被
+/// WQMBackupSelection 判成未登记内容，导出时也会误导接收方。因此放在同构的隐藏
+/// 元数据树里，路径由 backupRoot 下的两级相对路径唯一决定。
++ (nullable NSString *)wqm_verificationPathForBackupPath:(NSString *)path
+{
+    NSString *root = self.backupRoot.stringByStandardizingPath;
+    NSString *standardized = path.stringByStandardizingPath;
+    NSString *prefix = [root stringByAppendingString:@"/"];
+    if (![standardized hasPrefix:prefix]) return nil;
+    NSString *relative = [standardized substringFromIndex:prefix.length];
+    NSArray<NSString *> *components = relative.pathComponents;
+    if (components.count != 2) return nil;
+    NSString *directory = [[root stringByAppendingPathComponent:kWQMBackupVerificationDirectoryName]
+                           stringByAppendingPathComponent:components[0]];
+    return [directory stringByAppendingPathComponent:
+            [components[1] stringByAppendingPathExtension:@"plist"]];
+}
+
++ (nullable NSDate *)contentVerifiedAtForPath:(NSString *)path
+{
+    NSString *verificationPath = [self wqm_verificationPathForBackupPath:path];
+    if (!verificationPath) return nil;
+    NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:verificationPath];
+    if (![plist isKindOfClass:NSDictionary.class]) return nil;
+    if ([plist[kWQMBackupVerificationFailedAtKey] isKindOfClass:NSDate.class]) return nil;
+    id value = plist[kWQMBackupVerifiedAtKey];
+    // 只信 NSDate：手工改过的 plist 可能存字符串或数字，按「未校验」处理。
+    return [value isKindOfClass:NSDate.class] ? value : nil;
+}
+
++ (BOOL)recordContentVerifiedForPath:(NSString *)path error:(NSError **)error
+{
+    return [self wqm_recordContentVerificationForPath:path passed:YES error:error];
+}
+
++ (nullable NSDate *)contentVerificationFailedAtForPath:(NSString *)path
+{
+    NSString *verificationPath = [self wqm_verificationPathForBackupPath:path];
+    if (!verificationPath) return nil;
+    NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:verificationPath];
+    id value = plist[kWQMBackupVerificationFailedAtKey];
+    return [value isKindOfClass:NSDate.class] ? value : nil;
+}
+
++ (BOOL)recordContentVerificationFailedForPath:(NSString *)path error:(NSError **)error
+{
+    return [self wqm_recordContentVerificationForPath:path passed:NO error:error];
+}
+
++ (BOOL)wqm_recordContentVerificationForPath:(NSString *)path passed:(BOOL)passed error:(NSError **)error
+{
+    @synchronized (self) {
+        NSString *verificationPath = [self wqm_verificationPathForBackupPath:path];
+        if (!verificationPath) {
+            if (error) *error = [NSError errorWithDomain:@"WQMBackupStore" code:3 userInfo:@{
+                NSLocalizedDescriptionKey: WQML(@"BACKUP_VERIFY_PATH_INVALID", @"不是有效的备份目录，无法记录校验时间。") }];
+            return NO;
+        }
+        BOOL isDirectory = NO;
+        if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&isDirectory] || !isDirectory) {
+            if (error) *error = [NSError errorWithDomain:@"WQMBackupStore" code:4 userInfo:@{
+                NSLocalizedDescriptionKey: WQML(@"BACKUP_VERIFY_PATH_MISSING", @"备份目录已不存在，无法记录校验时间。") }];
+            return NO;
+        }
+        NSString *directory = verificationPath.stringByDeletingLastPathComponent;
+        if (![NSFileManager.defaultManager createDirectoryAtPath:directory
+                                     withIntermediateDirectories:YES attributes:nil error:error]) {
+            return NO;
+        }
+        NSMutableDictionary *state = [[NSDictionary dictionaryWithContentsOfFile:verificationPath] mutableCopy]
+            ?: [NSMutableDictionary new];
+        if (passed) {
+            state[kWQMBackupVerifiedAtKey] = NSDate.date;
+            [state removeObjectForKey:kWQMBackupVerificationFailedAtKey];
+        } else {
+            state[kWQMBackupVerificationFailedAtKey] = NSDate.date;
+        }
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:state
+                                                                format:NSPropertyListBinaryFormat_v1_0
+                                                               options:0 error:error];
+        if (!data) return NO;
+        if (![data writeToFile:verificationPath options:NSDataWritingAtomic error:error]) return NO;
+        [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+        return YES;
+    }
+}
+
++ (NSArray<NSDictionary<NSString *, id> *> *)anomalousBackups
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *root = self.backupRoot;
+    NSArray<NSString *> *bundleDirectories = [fm contentsOfDirectoryAtPath:root error:nil];
+    if (!bundleDirectories) return @[];
+    NSMutableArray<NSDictionary<NSString *, id> *> *anomalies = [NSMutableArray new];
+    for (NSString *bundleDirectory in bundleDirectories) {
+        if ([bundleDirectory hasPrefix:@"."]) continue;
+        NSString *bundlePath = [root stringByAppendingPathComponent:bundleDirectory];
+        NSArray<NSString *> *backupDirectories = [fm contentsOfDirectoryAtPath:bundlePath error:nil];
+        if (!backupDirectories) continue;
+        for (NSString *backupDirectory in backupDirectories) {
+            if ([backupDirectory hasPrefix:@"."]) continue;
+            NSString *path = [bundlePath stringByAppendingPathComponent:backupDirectory];
+            BOOL isDirectory = NO;
+            if (![fm fileExistsAtPath:path isDirectory:&isDirectory] || !isDirectory) continue;
+            NSString *reason = nil;
+            if ([WQMBackupRecord recordAtPath:path error:&reason] != nil) continue;
+            [anomalies addObject:@{
+                @"path": path,
+                @"name": backupDirectory,
+                @"reason": reason.length ? reason : WQML(@"BACKUP_ERROR_UNREADABLE", @"备份无法读取"),
+            }];
+        }
+    }
+    [anomalies sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [a[@"name"] localizedStandardCompare:b[@"name"]];
+    }];
+    return anomalies;
 }
 
 

@@ -1,5 +1,13 @@
 #import "WQMBackupActionsPresenter.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppLocator.h"
+#import "WQMAppModel.h"
+#import "WQMAppPickerViewController.h"
+#import "WQMBackupSelectionViewController.h"
+#import "WQMBackupService.h"
+#import "WQMNextSteps.h"
+#import "WQMRestoreConfirmationPresenter.h"
+#import "WQAccess.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupListCells.h"
 #import "WQMBackupStore.h"
@@ -17,6 +25,33 @@
     WQMBackupArchiveService *_archiveService;
     WQMConfirmationGate *_deleteGate;
     NSProgress *_packingMigration;
+    WQMRestoreConfirmationPresenter *_restorePresenter;
+    WQScanCancellation *_locateCancellation;
+}
+
+/// Failures whose state could not be written this session: the list must not
+/// keep showing an older pass for them.
+static NSMutableDictionary<NSString *, NSDate *> *WQMUnsavedVerificationFailures(void)
+{
+    static NSMutableDictionary *failures;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ failures = [NSMutableDictionary new]; });
+    return failures;
+}
+
+NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBackupRecord *> *backups)
+{
+    NSDictionary *unsaved;
+    @synchronized (WQMUnsavedVerificationFailures()) { unsaved = [WQMUnsavedVerificationFailures() copy]; }
+    NSMutableDictionary<NSString *, NSArray *> *states = [NSMutableDictionary new];
+    for (WQMBackupRecord *backup in backups) {
+        if (!backup.path.length) continue;
+        NSDate *failed = unsaved[backup.path] ?: [WQMBackupStore contentVerificationFailedAtForPath:backup.path];
+        NSDate *verified = failed ? nil : [WQMBackupStore contentVerifiedAtForPath:backup.path];
+        if (!failed && !verified) continue;
+        states[backup.path] = @[verified ?: (id)NSNull.null, failed ?: (id)NSNull.null];
+    }
+    return states;
 }
 
 - (instancetype)initWithHost:(UIViewController *)host
@@ -70,15 +105,15 @@
                                             handler:^(__unused UIAlertAction *action) { [weakSelf shareMigrationForBackup:backup]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_DETAILS", @"查看详情") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) { [weakSelf showDetailsForBackup:backup]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_VERIFY_CONTENT", @"校验备份内容") style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) { [weakSelf verifyContentForBackup:backup]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_BROWSE", @"浏览备份内容") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) {
         [weakHost.navigationController pushViewController:[[WQMFilesViewController alloc] initWithBackup:backup] animated:YES];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) {
-        WQMRestoreWorkbenchViewController *workbench = [[WQMRestoreWorkbenchViewController alloc]
-            initWithBackups:versions.count ? versions : @[backup] targetApp:nil restore:nil];
-        [weakHost.navigationController pushViewController:workbench animated:YES];
+        [weakSelf openWorkbenchForBackups:versions.count ? versions : @[backup]];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_COMPARE", @"备份对比") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) {
@@ -99,6 +134,250 @@
     sheet.popoverPresentationController.sourceView = sourceView;
     sheet.popoverPresentationController.sourceRect = sourceRect;
     [host presentViewController:sheet animated:YES completion:nil];
+}
+
+#pragma mark Restore from the Backups tab
+
+- (void)openWorkbenchForBackups:(NSArray<WQMBackupRecord *> *)versions
+{
+    WQMBackupRecord *backup = versions.firstObject;
+    if (!_host || !backup) return;
+    [_locateCancellation cancel];
+    WQScanCancellation *token = [WQScanCancellation new];
+    _locateCancellation = token;
+    BOOL bannerShown = [WQMLongOperationBanner
+        tryStartOperationWithTitle:WQML(@"RESTORE_LOCATE_TITLE", @"正在查找 App")
+                            status:backup.displayName
+                     cancelHandler:^{ [token cancel]; }];
+    __weak typeof(self) weakSelf = self;
+    [WQMAppLocator locateAppForBundleIdentifier:backup.bundleIdentifier cancellation:token
+                                     completion:^(WQMAppModel *_Nullable app) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self->_locateCancellation != token || token.isCancelled) return;
+        self->_locateCancellation = nil;
+        void (^push)(void) = ^{
+            UIViewController *host = self->_host;
+            if (!host || host.navigationController.topViewController != host || !host.viewIfLoaded.window) return;
+            WQMRestoreWorkbenchViewController *workbench = app
+                ? [[WQMRestoreWorkbenchViewController alloc] initWithBackups:versions targetApp:app
+                                                                    restore:^(WQMBackupRecord *selected) {
+                      [weakSelf beginRestoreForBackup:selected app:app];
+                  }]
+                // No writable app on the device: the contents can still be read, and the page says why it cannot restore.
+                : [[WQMRestoreWorkbenchViewController alloc] initWithBackups:versions targetApp:nil restore:nil];
+            [host.navigationController pushViewController:workbench animated:YES];
+        };
+        if (bannerShown) [WQMLongOperationBanner.shared hideWithCompletion:push];
+        else push();
+    }];
+}
+
+- (void)beginRestoreForBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
+{
+    // The same two confirmations as a restore started from the Apps tab.
+    _restorePresenter = [[WQMRestoreConfirmationPresenter alloc]
+        initWithNavigationController:_host.navigationController];
+    __weak typeof(self) weakSelf = self;
+    [_restorePresenter beginForBackup:backup app:app completion:^(BOOL restored) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self notifyChange];
+        if (restored) [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+    }];
+}
+
+#pragma mark Content check
+
+- (void)verifyContentForBackup:(WQMBackupRecord *)backup
+{
+    if (!backup.path.length) return;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_VERIFY_TITLE", @"正在校验备份内容")
+                                                  status:WQML(@"IMPORT_VERIFYING", @"校验备份包…")
+                                           cancelHandler:nil]) return;
+    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    __weak typeof(self) weakSelf = self;
+    [WQMRestoreService inspectBackup:backup targetApp:nil
+                          completion:^(BOOL verified, __unused NSDictionary<NSString *, NSNumber *> *impacts,
+                                       NSString *_Nullable message) {
+        // Writing the state touches the file system.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            NSError *error = nil;
+            BOOL saved = verified
+                ? [WQMBackupStore recordContentVerifiedForPath:backup.path error:&error]
+                : [WQMBackupStore recordContentVerificationFailedForPath:backup.path error:&error];
+            @synchronized (WQMUnsavedVerificationFailures()) {
+                // A failure that could not be saved must still hide the older pass this session.
+                if (!verified && !saved) WQMUnsavedVerificationFailures()[backup.path] = NSDate.date;
+                else if (saved) [WQMUnsavedVerificationFailures() removeObjectForKey:backup.path];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [banner hideWithCompletion:^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    [self notifyChange];
+                    if (!verified) {
+                        NSString *failure = message ?: WQML(@"BACKUP_VERIFY_FAILED_MESSAGE",
+                                                            @"备份内容与清单不一致，请重新备份或导入。");
+                        if (!saved) failure = [failure stringByAppendingFormat:@"\n\n%@",
+                            WQML(@"BACKUP_VERIFY_FAILURE_SAVE_FAILED", @"未能保存本次校验失败状态，请勿依据旧的通过时间判断备份有效。")];
+                        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_VERIFY_FAILED_TITLE", @"内容校验未通过")
+                                                         message:failure];
+                        return;
+                    }
+                    if (!saved) {
+                        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_VERIFY_SAVE_FAILED", @"校验通过，但没能记下时间")
+                                                         message:error.localizedDescription];
+                        return;
+                    }
+                    [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+                    [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_VERIFY_PASSED_TITLE", @"内容校验通过")
+                                                     message:WQML(@"BACKUP_VERIFY_PASSED_MESSAGE",
+                                                                  @"备份内容与清单一致，校验时间已记录。")];
+                }];
+            });
+        });
+    }];
+}
+
+#pragma mark New backups
+
+- (void)presentNewBackupPicker
+{
+    UIViewController *host = _host;
+    if (!host || host.presentedViewController) return;
+    __weak typeof(self) weakSelf = self;
+    WQMAppPickerViewController *picker = [[WQMAppPickerViewController alloc]
+        initWithCompletion:^(WQMAppModel *_Nullable app) {
+            if (app) [weakSelf beginBackupFlowForApp:app];
+        }];
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [WQMTheme configureNavigationBar:navigation.navigationBar];
+    [host presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)backupCurrentDataForBundleIdentifier:(NSString *)bundleIdentifier displayName:(NSString *)displayName
+{
+    // A backup only records a bundle identifier: find the container on the device before writing.
+    if (!bundleIdentifier.length || _locateCancellation) return;
+    WQScanCancellation *token = [WQScanCancellation new];
+    _locateCancellation = token;
+    BOOL bannerShown = [WQMLongOperationBanner
+        tryStartOperationWithTitle:WQML(@"BACKUP_LOCATE_APP", @"正在查找 App")
+                            status:displayName ?: bundleIdentifier
+                     cancelHandler:^{ [token cancel]; }];
+    __weak typeof(self) weakSelf = self;
+    [WQMAppLocator locateAppForBundleIdentifier:bundleIdentifier cancellation:token
+                                     completion:^(WQMAppModel *_Nullable app) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self->_locateCancellation != token || token.isCancelled) return;
+        self->_locateCancellation = nil;
+        void (^next)(void) = ^{
+            if (!app) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_APP_MISSING_TITLE", @"这个 App 已不在设备上")
+                                                 message:WQML(@"BACKUP_APP_MISSING_MESSAGE",
+                                                              @"可能是被卸载或容器发生了变化。可在应用页刷新列表，或改为导入已有备份。")];
+                return;
+            }
+            [self beginBackupFlowForApp:app];
+        };
+        if (bannerShown) [WQMLongOperationBanner.shared hideWithCompletion:next];
+        else next();
+    }];
+}
+
+- (void)beginBackupFlowForApp:(WQMAppModel *)app
+{
+    UIViewController *host = _host;
+    // The picker pops itself before calling back; only go on while the host is on top,
+    // so a confirmation never appears over another screen.
+    if (!host || host.navigationController.topViewController != host) return;
+    __weak typeof(self) weakSelf = self;
+    WQMBackupSelectionViewController *selection = [[WQMBackupSelectionViewController alloc]
+        initWithApp:app completion:^(WQMBackupScopeDescriptor *descriptor) {
+            if (descriptor) [weakSelf confirmBackupForApp:app scope:descriptor];
+        }];
+    [host.navigationController pushViewController:selection animated:YES];
+}
+
+- (void)confirmBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
+{
+    NSString *message = [NSString stringWithFormat:
+                         WQML(@"BACKUP_CONFIRM_MESSAGE",
+                              @"%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。"
+                               "这不是文件系统快照，运行中的数据可能导致备份失败。"),
+                         scope.title, scope.detail, [scope.relativePaths componentsJoinedByString:@", "]];
+    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份") style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf startBackupForApp:app scope:scope];
+    }]];
+    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)startBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
+{
+    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
+                                                  status:WQML(@"PREPARING", @"准备中…")
+                                           cancelHandler:nil]) return;
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    __weak typeof(self) weakSelf = self;
+    [[WQMBackupService new] backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
+        [banner updateStatus:status];
+    } completion:^(WQMBackupRecord *backup, NSError *error) {
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        [banner hideWithCompletion:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            [self notifyChange];
+            if (error || !backup) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
+                                                 message:error.localizedDescription
+                                                         ?: WQML(@"BACKUP_FAILED_UNKNOWN", @"备份没有完成，请重试。")];
+                return;
+            }
+            [self presentBackupNextStepsForBackup:backup];
+        }];
+    }];
+}
+
+/// The natural next step after a backup is to look at it; exporting comes second.
+- (void)presentBackupNextStepsForBackup:(WQMBackupRecord *)backup
+{
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [WQMNextSteps
+        alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
+               message:[NSString stringWithFormat:@"%@ · %@", backup.displayName, backup.scopeName]
+          primaryTitle:WQML(@"BACKUP_VIEW_THIS", @"查看这份备份")
+        primaryHandler:^{
+            // recordAtPath reads the manifest: off the main thread; fall back to what the service returned.
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                WQMBackupRecord *record = [WQMBackupRecord recordAtPath:backup.path error:NULL];
+                dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf showDetailsForBackup:record ?: backup]; });
+            });
+        }
+      secondaryTitle:WQML(@"EXPORT_BACKUP", @"导出备份包")
+    secondaryHandler:^{ [weakSelf exportBackup:backup]; }];
+    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentImportNextStepsForBackup:(WQMBackupRecord *)backup
+{
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [WQMNextSteps
+        alertWithTitle:WQML(@"IMPORT_COMPLETE_TITLE", @"导入完成")
+               message:[NSString stringWithFormat:@"%@ · %@", backup.displayName, backup.scopeName]
+          primaryTitle:WQML(@"RESTORE_ENTER_WORKBENCH", @"进入恢复工作台")
+        // An import may come from another device: the workbench looks the app up
+        // and stays read-only when this device does not have it.
+        primaryHandler:^{ [weakSelf openWorkbenchForBackups:@[backup]]; }
+      secondaryTitle:WQML(@"EXPORT_BACKUP", @"导出备份包")
+    secondaryHandler:^{ [weakSelf exportBackup:backup]; }];
+    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
 }
 
 #pragma mark Wi‑Fi transfer
@@ -206,6 +485,26 @@
 
 - (void)showDetailsForBackup:(WQMBackupRecord *)backup
 {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray *state = WQMBackupVerificationStates(@[backup])[backup.path];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSDate *verified = [state.firstObject isKindOfClass:NSDate.class] ? state.firstObject : nil;
+            NSDate *failed = [state.lastObject isKindOfClass:NSDate.class] ? state.lastObject : nil;
+            NSString *line = failed
+                ? [NSString stringWithFormat:WQML(@"BACKUP_DETAILS_CONTENT_FAILED", @"内容校验：未通过 · %@"),
+                   WQMBackupVerificationTimestampText(failed)]
+                : verified
+                    ? [NSString stringWithFormat:WQML(@"BACKUP_DETAILS_CONTENT_VERIFIED", @"内容校验：通过 · %@"),
+                       WQMBackupVerificationTimestampText(verified)]
+                    : WQML(@"BACKUP_DETAILS_CONTENT_UNVERIFIED", @"内容校验：未校验");
+            [weakSelf showDetailsForBackup:backup contentLine:line];
+        });
+    });
+}
+
+- (void)showDetailsForBackup:(WQMBackupRecord *)backup contentLine:(NSString *)contentLine
+{
     NSString *reason = WQMBackupIsSafety(backup) ? WQML(@"RESTORE_SAFETY_REASON", @"恢复前自动安全备份") : backup.reason;
     NSString *message = [NSString stringWithFormat:
                          WQML(@"BACKUP_DETAILS_MESSAGE",
@@ -218,6 +517,7 @@
                          backup.path];
     message = [message stringByAppendingFormat:@"\n\n%@\n%@", backup.note,
                backup.protectedBackup ? WQML(@"BACKUP_PROTECTED", @"重要备份已保护") : @""];
+    if (contentLine.length) message = [message stringByAppendingFormat:@"\n%@", contentLine];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_DETAILS_TITLE", @"备份详情")
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];

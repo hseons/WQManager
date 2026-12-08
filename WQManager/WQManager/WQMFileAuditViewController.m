@@ -610,6 +610,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     [self.tableView registerClass:WQMAuditNoteCell.class forCellReuseIdentifier:@"note"];
     [self.tableView registerClass:WQMAuditEmptyCell.class forCellReuseIdentifier:@"empty"];
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(loadAudit) forControlEvents:UIControlEventValueChanged];
     [self configureHeader];
     [self loadAudit];
