@@ -214,7 +214,7 @@
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMBackupHairlineColor();
+        pill.background.strokeColor = WQMHairlineColor();
         pill.background.strokeWidth = 1;
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {

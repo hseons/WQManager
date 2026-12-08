@@ -18,15 +18,6 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 
 #pragma mark - Look
 
-static UIColor *WQMSearchHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12]
-            : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 static UIColor *WQMSearchTrackColor(void)
 {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -155,7 +146,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
         [self.contentView addSubview:row];
 
         UIView *hairline = [UIView new];
-        hairline.backgroundColor = WQMSearchHairlineColor();
+        hairline.backgroundColor = WQMHairlineColor();
         hairline.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:hairline];
 

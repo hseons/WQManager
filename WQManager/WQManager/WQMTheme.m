@@ -274,6 +274,15 @@ UIColor *WQMSoftFillColor(void)
     }];
 }
 
+UIColor *WQMHairlineColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1 alpha:0.12]
+            : [UIColor colorWithWhite:0 alpha:0.08];
+    }];
+}
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

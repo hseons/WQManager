@@ -5,7 +5,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-UIColor *WQMBackupHairlineColor(void);
 /// "今天 18:20", "昨天 09:02", "12月3日 21:40" or, in another year, the full date.
 NSString *WQMBackupTimestampText(NSDate *_Nullable date);
 /// Only the clock time, for rows under a "今天" or "昨天" heading.

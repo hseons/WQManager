@@ -6,14 +6,6 @@
 
 #pragma mark - Helpers
 
-UIColor *WQMBackupHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12] : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 // Rows are configured over and over; formatters are cached per language.
 static NSDateFormatter *WQMBackupFormatter(NSString *key, void (^setup)(NSDateFormatter *formatter))
 {
@@ -485,7 +477,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         [_row addSubview:_stack];
 
         _separator = [UIView new];
-        _separator.backgroundColor = WQMBackupHairlineColor();
+        _separator.backgroundColor = WQMHairlineColor();
         _separator.translatesAutoresizingMaskIntoConstraints = NO;
         [self.body addSubview:_separator];
 

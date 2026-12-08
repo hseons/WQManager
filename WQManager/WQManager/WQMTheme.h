@@ -38,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
 /// The soft grey of list rows, capsules and the idle search field.
 FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
+/// The hairline around cards and between rows.
+FOUNDATION_EXPORT UIColor *WQMHairlineColor(void);
 
 #pragma mark - Motion
 

@@ -24,15 +24,6 @@ typedef struct {
 
 #pragma mark - Look
 
-static UIColor *WQMChangesHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12]
-            : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 /// Growth red, shrinkage green, no change in the given neutral.
 static UIColor *WQMChangesTone(long long change, UIColor *neutral)
 {
@@ -235,7 +226,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     [baseline moveToPoint:CGPointMake(left, baseY + 0.5)];
     [baseline addLineToPoint:CGPointMake(width - right, baseY + 0.5)];
     _baseline.path = baseline.CGPath;
-    _baseline.strokeColor = [WQMChangesHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
+    _baseline.strokeColor = [WQMHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
 
     // One path for the line, broken where samples are not comparable; the fill
     // closes each connected run down to the baseline.
@@ -365,7 +356,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
     if (self) {
         self.userInteractionEnabled = NO;
         _centre = [UIView new];
-        _centre.backgroundColor = WQMChangesHairlineColor();
+        _centre.backgroundColor = WQMHairlineColor();
         _bar = [UIView new];
         _bar.layer.cornerRadius = 4;
         _bar.layer.cornerCurve = kCACornerCurveContinuous;
@@ -592,7 +583,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         _upper = [UIView new];
         _lower = [UIView new];
         for (UIView *rule in @[_upper, _lower]) {
-            rule.backgroundColor = WQMChangesHairlineColor();
+            rule.backgroundColor = WQMHairlineColor();
             rule.translatesAutoresizingMaskIntoConstraints = NO;
             [self.contentView addSubview:rule];
         }

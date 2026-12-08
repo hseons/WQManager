@@ -548,7 +548,7 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         }
 
         _legendRule = [UIView new];
-        _legendRule.backgroundColor = WQMBackupHairlineColor();
+        _legendRule.backgroundColor = WQMHairlineColor();
         [_legendRule.heightAnchor constraintEqualToConstant:1].active = YES;
         _legend = [UIStackView new];
         _legend.axis = UILayoutConstraintAxisVertical;
@@ -1499,9 +1499,9 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
         ]];
         [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
                           withHandler:^(WQMCleanerLimitedCell *cell, __unused UITraitCollection *previous) {
-            cell->_box.layer.borderColor = [WQMBackupHairlineColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
+            cell->_box.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
         }];
-        _box.layer.borderColor = [WQMBackupHairlineColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+        _box.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;
         self.accessibilityIdentifier = @"cleaner.limited";
@@ -1839,7 +1839,7 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
 {
     BOOL enabled = self.isEnabled;
     UITraitCollection *traits = self.traitCollection;
-    CGColorRef hairline = [WQMBackupHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
+    CGColorRef hairline = [WQMHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
     self.backgroundColor = enabled ? WQMSweepRGB(163, 112, 240) : WQMSoftFillColor();
     self.layer.borderColor = hairline;
     self.layer.borderWidth = enabled ? 0 : 1;

@@ -21,14 +21,6 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     return @"app.action.unknown";
 }
 
-static UIColor *WQMActionsHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12] : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 /// A symbol on a white disc, as the home screen draws app icons.
 static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
@@ -461,7 +453,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMActionsHairlineColor();
+        pill.background.strokeColor = WQMHairlineColor();
         pill.background.strokeWidth = 1;
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {

@@ -214,16 +214,6 @@ static NSString *WQMAppSortSummary(WQMAppSortOrder order)
 
 @end
 
-/// Hairline around cards.
-static UIColor *WQMAppsHairlineColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.12]
-            : [UIColor colorWithWhite:0 alpha:0.08];
-    }];
-}
-
 /// Colours of the bar segments: the three largest apps, the other apps, and
 /// everything else in use.
 static NSArray<UIColor *> *WQMAppsSegmentColors(void)
@@ -371,7 +361,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 {
     UITraitCollection *traits = self.traitCollection;
     BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    self.layer.borderColor = [WQMAppsHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
+    self.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
     if (!_tinted) {
         self.backgroundColor = UIColor.systemBackgroundColor;
         _disc.backgroundColor = WQMSoftFillColor();
