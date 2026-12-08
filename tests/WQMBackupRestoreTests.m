@@ -151,6 +151,11 @@ int main(void) { @autoreleasepool {
     __block BOOL finished = NO;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; if (error) fprintf(stderr, "backup error: %s\n", error.localizedDescription.UTF8String); }];
     Check(Wait(^BOOL{ return finished; }) && backup != nil, @"custom backup service publishes a valid format 3 package");
+    // An app seen running is not backed up: its files could be copied mid-write.
+    gRunState = WQAppRunStateRunning; finished = NO; __block WQMBackupRecord *whileRunning = backup;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { whileRunning = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && whileRunning == nil, @"a running app is not backed up");
+    gRunState = WQAppRunStateNotRunning;
     Check(backup.formatVersion == 3 && [backup.requestedParts isEqual:@[@"Library/Preferences"]], @"partial restore scope round-trips");
     __block NSURL *exportURL;
     finished = NO;

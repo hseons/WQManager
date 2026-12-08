@@ -1250,3 +1250,5 @@
 "APP_STATE_UNKNOWN_CONTINUE" = "已关闭，继续";
 "RESTORE_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有恢复。";
 "RECOVERY_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有修复。";
+"BACKUP_ERROR_APP_RUNNING" = "App 正在运行。请在多任务界面关闭它后再备份。";
+"CLEAN_ERROR_APP_RUNNING" = "App 正在运行，没有清理。请在多任务界面关闭它后重试。";

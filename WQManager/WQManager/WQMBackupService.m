@@ -109,6 +109,15 @@ static BOOL WQMSyncDirectory(NSString *path)
                                                             @"App 容器标识不再匹配")}]);
             return;
         }
+        // A running app can be mid-write: its database and journal files would
+        // be copied at different moments and not match each other.
+        if (wq_app_run_state(app.bundleIdentifier) == WQAppRunStateRunning) {
+            finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:7
+                                        userInfo:@{NSLocalizedDescriptionKey:
+                                                       WQML(@"BACKUP_ERROR_APP_RUNNING",
+                                                            @"App 正在运行。请在多任务界面关闭它后再备份。")}]);
+            return;
+        }
         if (!wq_grant(app.containerPath)) {
             finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:5
                                         userInfo:@{NSLocalizedDescriptionKey:

@@ -1250,3 +1250,5 @@
 "APP_STATE_UNKNOWN_CONTINUE" = "Closed, Continue";
 "RESTORE_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was restored.";
 "RECOVERY_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was repaired.";
+"BACKUP_ERROR_APP_RUNNING" = "The app is running. Close it in the App Switcher, then back up.";
+"CLEAN_ERROR_APP_RUNNING" = "The app is running, so nothing was cleaned. Close it in the App Switcher and try again.";
