@@ -1254,3 +1254,4 @@
 "CLEAN_ERROR_APP_RUNNING" = "The app is running, so nothing was cleaned. Close it in the App Switcher and try again.";
 "LENS_TRASH_DELETE_FAILED" = "Could not delete. The item is still in the recycle bin.";
 "LENS_TRASH_CLEAR_FAILED" = "Some items could not be deleted and are still in the recycle bin.";
+"LENS_DELETE_DONE" = "Deleted %lu items";

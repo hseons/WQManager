@@ -927,7 +927,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             record.bytes = bytes;
             record.finishedAt = NSDate.date;
             record.status = urls.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-            record.message = [NSString stringWithFormat:@"导出 %lu 项", (unsigned long)urls.count];
+            record.message = [NSString stringWithFormat:WQML(@"EXPORT_HISTORY_ITEMS", @"导出 %lu 项"), (unsigned long)urls.count];
             if (!urls.count) record.errorMessage = WQML(@"LENS_UNREADABLE", @"无法读取这个目录");
             [WQMOperationStore updateRecord:record];
             if (!urls.count) {
@@ -1128,9 +1128,9 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             record.bytes = freed;
             record.finishedAt = NSDate.date;
             record.status = removed == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-            record.message = [NSString stringWithFormat:@"删除 %lu 项", (unsigned long)removed];
+            record.message = [NSString stringWithFormat:WQML(@"LENS_DELETE_DONE", @"删除 %lu 项"), (unsigned long)removed];
             if (record.status == WQMOperationStatusFailure) {
-                record.errorMessage = summary ?: [NSString stringWithFormat:@"%lu 项未能删除",
+                record.errorMessage = summary ?: [NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
                                                   (unsigned long)(items.count - removed)];
             }
             [WQMOperationStore updateRecord:record];
