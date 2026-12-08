@@ -193,7 +193,7 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
     pill.baseForegroundColor = UIColor.labelColor;
     if (!primary) {
         // Soft grey on the white card.
-        pill.background.backgroundColor = WQMBackupSoftColor();
+        pill.background.backgroundColor = WQMSoftFillColor();
     }
     pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];

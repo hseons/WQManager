@@ -135,7 +135,7 @@
 {
     BOOL large = [self largeText];
     _disc = [[WQMBackupIconDisc alloc] initWithDiameter:64 iconSide:44];
-    _disc.backgroundColor = WQMBackupSoftColor();
+    _disc.backgroundColor = WQMSoftFillColor();
     [_disc setBundleIdentifier:_bundleIdentifier displayName:_displayName];
 
     UILabel *name = [UILabel new];
@@ -247,7 +247,7 @@
     }
     label.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *chip = [UIView new];
-    chip.backgroundColor = WQMBackupSoftColor();
+    chip.backgroundColor = WQMSoftFillColor();
     chip.layer.cornerRadius = 14;
     chip.layer.cornerCurve = kCACornerCurveContinuous;
     [chip addSubview:label];

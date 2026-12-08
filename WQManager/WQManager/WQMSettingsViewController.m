@@ -177,7 +177,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
-        self.backgroundColor = WQMBackupSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         UIView *pressed = [UIView new];
         pressed.backgroundColor = UIColor.tertiarySystemFillColor;
         self.selectedBackgroundView = pressed;

@@ -428,7 +428,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [self.body addSubview:_row];
 
         UIImageView *symbol = nil;
-        UIView *disc = WQMHistoryDisc(34, 13, WQMBackupSoftColor(), &symbol);
+        UIView *disc = WQMHistoryDisc(34, 13, WQMSoftFillColor(), &symbol);
         _symbol = symbol;
         _titleLabel = WQMHistoryLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28), UIColor.labelColor, 2);
         _detailLabel = WQMHistoryLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 2);
@@ -559,7 +559,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [_card addSubview:content];
 
         _searchField = [UISearchTextField new];
-        _searchField.backgroundColor = WQMBackupSoftColor();
+        _searchField.backgroundColor = WQMSoftFillColor();
         _searchField.layer.cornerRadius = 22;
         _searchField.layer.cornerCurve = kCACornerCurveContinuous;
         _searchField.clipsToBounds = YES;

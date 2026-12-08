@@ -644,7 +644,7 @@ static WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
         configuration.baseForegroundColor = on ? WQMCleanAccentColor()
             : sender.isEnabled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
         configuration.background.backgroundColor = on
-            ? [WQMCleanAccentColor() colorWithAlphaComponent:0.14] : WQMBackupSoftColor();
+            ? [WQMCleanAccentColor() colorWithAlphaComponent:0.14] : WQMSoftFillColor();
         sender.configuration = configuration;
     };
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:34].active = YES;
@@ -1123,7 +1123,7 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _card = [UIView new];
-        _card.backgroundColor = WQMBackupSoftColor();
+        _card.backgroundColor = WQMSoftFillColor();
         _card.layer.cornerRadius = 30;
         _card.layer.cornerCurve = kCACornerCurveContinuous;
         _card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1840,7 +1840,7 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
     BOOL enabled = self.isEnabled;
     UITraitCollection *traits = self.traitCollection;
     CGColorRef hairline = [WQMBackupHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
-    self.backgroundColor = enabled ? WQMSweepRGB(163, 112, 240) : WQMBackupSoftColor();
+    self.backgroundColor = enabled ? WQMSweepRGB(163, 112, 240) : WQMSoftFillColor();
     self.layer.borderColor = hairline;
     self.layer.borderWidth = enabled ? 0 : 1;
     _shade.hidden = !enabled;

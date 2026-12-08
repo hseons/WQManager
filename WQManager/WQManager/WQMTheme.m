@@ -265,6 +265,15 @@ UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, 
                                                        maximumPointSize:maximum];
 }
 
+UIColor *WQMSoftFillColor(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
+            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
+    }];
+}
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

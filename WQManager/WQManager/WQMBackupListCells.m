@@ -6,15 +6,6 @@
 
 #pragma mark - Helpers
 
-UIColor *WQMBackupSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 UIColor *WQMBackupHairlineColor(void)
 {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -257,7 +248,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         self.contentView.clipsToBounds = NO;
 
         _cardView = [UIView new];
-        _cardView.backgroundColor = WQMBackupSoftColor();
+        _cardView.backgroundColor = WQMSoftFillColor();
         _cardView.layer.cornerRadius = [self cornerRadius];
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
         _cardView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -534,7 +525,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 {
     _filled = filled;
     _row.backgroundColor = filled ? UIColor.systemBackgroundColor : UIColor.clearColor;
-    _kindDisc.backgroundColor = filled ? WQMBackupSoftColor() : UIColor.systemBackgroundColor;
+    _kindDisc.backgroundColor = filled ? WQMSoftFillColor() : UIColor.systemBackgroundColor;
     self.pressView = filled ? _row : self.cardView;
     self.edges = self.edges;
 }
@@ -634,7 +625,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         _badgeImage = badgeImage;
         _badge.backgroundColor = UIColor.systemBackgroundColor;
         _badge.layer.borderWidth = 2;
-        _badge.layer.borderColor = WQMBackupSoftColor().CGColor;
+        _badge.layer.borderColor = WQMSoftFillColor().CGColor;
         UIView *icon = [UIView new];
         icon.translatesAutoresizingMaskIntoConstraints = NO;
         [icon addSubview:_disc];
@@ -675,7 +666,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         // The badge's ring is a CGColor; follow light and dark by hand.
         [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
                           withHandler:^(WQMBackupTimelineCell *cell, __unused UITraitCollection *previous) {
-            cell->_badge.layer.borderColor = [WQMBackupSoftColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
+            cell->_badge.layer.borderColor = [WQMSoftFillColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
         }];
     }
     return self;
@@ -695,7 +686,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     _displayName = backup.displayName;
     [self refreshIcon];
     WQMBackupSetKind(_badgeImage, backup, 10);
-    _badge.layer.borderColor = [WQMBackupSoftColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    _badge.layer.borderColor = [WQMSoftFillColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     NSString *name = backup.displayName.length ? backup.displayName : backup.bundleIdentifier;
     _titleLabel.attributedText = WQMBackupTitleWithNote(name ?: @"", backup.note,
         WQMScaledFont(15.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));

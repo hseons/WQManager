@@ -36,6 +36,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// A system font of `size` and `weight` that follows Dynamic Type as `style`
 /// does, up to `maximum` points.
 FOUNDATION_EXPORT UIFont *WQMScaledFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, CGFloat maximum);
+/// The soft grey of list rows, capsules and the idle search field.
+FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
 
 #pragma mark - Motion
 

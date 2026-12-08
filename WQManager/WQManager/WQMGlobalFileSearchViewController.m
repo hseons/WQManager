@@ -18,16 +18,6 @@ static const NSUInteger WQMGlobalSearchDisplayLimit = 300;
 
 #pragma mark - Look
 
-/// The soft grey of the capsules and the idle search field.
-static UIColor *WQMSearchSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 static UIColor *WQMSearchHairlineColor(void)
 {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -114,7 +104,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     if (self) {
         self.backgroundColor = UIColor.clearColor;
         UIView *selected = [UIView new];
-        selected.backgroundColor = WQMSearchSoftColor();
+        selected.backgroundColor = WQMSoftFillColor();
         self.selectedBackgroundView = selected;
 
         _tile = [UIView new];
@@ -253,7 +243,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
             UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
             config.title = titles[index];
             config.baseForegroundColor = UIColor.labelColor;
-            config.background.backgroundColor = WQMSearchSoftColor();
+            config.background.backgroundColor = WQMSoftFillColor();
             config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
             config.contentInsets = NSDirectionalEdgeInsetsMake(8, 13, 8, 13);
             config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
@@ -494,7 +484,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     _searchField.font = WQMScaledFont(17, UIFontWeightRegular, UIFontTextStyleBody, 26);
     _searchField.adjustsFontForContentSizeCategory = YES;
     _searchField.borderStyle = UITextBorderStyleNone;
-    _searchField.backgroundColor = WQMSearchSoftColor();
+    _searchField.backgroundColor = WQMSoftFillColor();
     _searchField.layer.cornerRadius = 26;
     _searchField.layer.cornerCurve = kCACornerCurveContinuous;
     _searchField.layer.borderColor = UIColor.labelColor.CGColor;
@@ -678,7 +668,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     for (UIButton *chip in _categoryChips) {
         BOOL on = (WQMFileCategory)chip.tag == _category;
         UIButtonConfiguration *config = chip.configuration;
-        UIColor *background = on ? UIColor.labelColor : WQMSearchSoftColor();
+        UIColor *background = on ? UIColor.labelColor : WQMSoftFillColor();
         UIColor *foreground = on ? UIColor.systemBackgroundColor : UIColor.labelColor;
         if ([config.background.backgroundColor isEqual:background] && [config.baseForegroundColor isEqual:foreground]) continue;
         config.background.backgroundColor = background;
@@ -730,7 +720,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     CALayer *layer = _searchField.layer;
     CGFloat width = focused ? 2 : 0;
     layer.borderColor = [UIColor.labelColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-    UIColor *fill = focused ? UIColor.systemBackgroundColor : WQMSearchSoftColor();
+    UIColor *fill = focused ? UIColor.systemBackgroundColor : WQMSoftFillColor();
     if (WQMTheme.shouldReduceMotion || !_searchField.window) {
         layer.borderWidth = width;
         _searchField.backgroundColor = fill;

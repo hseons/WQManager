@@ -4,16 +4,6 @@
 #import "WQMSparklineView.h"
 #import "WQMTheme.h"
 
-/// The soft grey of the Apps list rows.
-static UIColor *WQMToolsSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// A round disc with a monochrome symbol, as at the head of the Apps rows.
 static UIView *WQMToolsDisc(NSString *symbol, UIColor *fill, CGFloat diameter)
 {
@@ -89,7 +79,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     self = [super initWithFrame:CGRectZero];
     if (self) {
         self.tool = tool;
-        self.backgroundColor = WQMToolsSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         self.layer.cornerRadius = 30;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.isAccessibilityElement = YES;
@@ -270,7 +260,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     [text setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
     [name setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
 
-    NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(@"chart.line.uptrend.xyaxis", WQMToolsSoftColor(), 48), text] mutableCopy];
+    NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(@"chart.line.uptrend.xyaxis", WQMSoftFillColor(), 48), text] mutableCopy];
     if (_change && _samples.count >= 2) {
         WQMSparklineView *line = [WQMSparklineView new];
         [line setValues:_samples color:change == 0 ? UIColor.secondaryLabelColor : tone];
@@ -340,7 +330,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     WQMToolControl *line = [WQMToolControl new];
     line.tool = WQMToolRecentGrowth;
     line.accessibilityIdentifier = @"tools.recent-growth";
-    line.backgroundColor = WQMToolsSoftColor();
+    line.backgroundColor = WQMSoftFillColor();
     line.layer.cornerRadius = 19;
     line.layer.cornerCurve = kCACornerCurveContinuous;
 

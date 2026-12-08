@@ -13,16 +13,6 @@
 
 #pragma mark - Helpers
 
-/// The soft grey of the Apps list rows.
-static UIColor *WQMBatchSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// The empty part of the progress ring and of the step bar.
 static UIColor *WQMBatchTrackColor(void)
 {
@@ -273,7 +263,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 {
     UITraitCollection *traits = self.traitCollection;
     CGColorRef accent = [WQMTheme.accentColor resolvedColorWithTraitCollection:traits].CGColor;
-    self.backgroundColor = _checked ? WQMTheme.heroCardColor : WQMBatchSoftColor();
+    self.backgroundColor = _checked ? WQMTheme.heroCardColor : WQMSoftFillColor();
     self.layer.borderWidth = _checked ? 2 : 0;
     self.layer.borderColor = accent;
     _checkRing.backgroundColor = _checked ? WQMTheme.accentColor : UIColor.clearColor;
@@ -364,7 +354,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:34 iconSide:26];
-        _disc.backgroundColor = WQMBatchSoftColor();
+        _disc.backgroundColor = WQMSoftFillColor();
         _nameLabel = WQMBatchLabel(WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
         _detailLabel = WQMBatchLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
@@ -753,7 +743,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 - (UIView *)noticeWithLabel:(UILabel *__strong *)labelOut button:(NSString *)title action:(SEL)action identifier:(NSString *)identifier
 {
     UIView *notice = [UIView new];
-    notice.backgroundColor = WQMBatchSoftColor();
+    notice.backgroundColor = WQMSoftFillColor();
     notice.layer.cornerRadius = 20;
     notice.layer.cornerCurve = kCACornerCurveContinuous;
     UILabel *label = WQMBatchLabel(WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24), UIColor.labelColor, 0);
@@ -901,7 +891,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 
     UIButtonConfiguration *finish = [UIButtonConfiguration filledButtonConfiguration];
     finish.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    finish.baseBackgroundColor = WQMBatchSoftColor();
+    finish.baseBackgroundColor = WQMSoftFillColor();
     finish.baseForegroundColor = UIColor.labelColor;
     finish.title = WQML(@"BATCH_FINISH", @"完成");
     finish.contentInsets = NSDirectionalEdgeInsetsMake(12, 20, 12, 20);

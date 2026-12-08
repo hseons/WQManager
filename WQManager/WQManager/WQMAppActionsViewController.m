@@ -21,16 +21,6 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     return @"app.action.unknown";
 }
 
-/// The soft grey of the home screen's cards, shared by the panel's rows and tiles.
-static UIColor *WQMActionsSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 static UIColor *WQMActionsHairlineColor(void)
 {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -74,7 +64,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = WQMActionsSoftColor();
+        self.backgroundColor = WQMSoftFillColor();
         self.layer.cornerRadius = tile ? 22 : 28;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.isAccessibilityElement = YES;
@@ -304,7 +294,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 - (UIView *)headerView
 {
     UIView *disc = [UIView new];
-    disc.backgroundColor = WQMActionsSoftColor();
+    disc.backgroundColor = WQMSoftFillColor();
     disc.layer.cornerRadius = 32;
     disc.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageView *icon = [[UIImageView alloc] initWithImage:
@@ -348,7 +338,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         UIButtonConfiguration *copy = [UIButtonConfiguration plainButtonConfiguration];
         copy.title = WQML(@"APP_ACTIONS_COPY_SHORT", @"复制");
         copy.baseForegroundColor = UIColor.labelColor;
-        copy.background.backgroundColor = WQMActionsSoftColor();
+        copy.background.backgroundColor = WQMSoftFillColor();
         copy.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         copy.contentInsets = NSDirectionalEdgeInsetsMake(3, 9, 3, 9);
         copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
@@ -383,7 +373,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     close.image = [UIImage systemImageNamed:@"xmark"
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
     close.baseForegroundColor = UIColor.secondaryLabelColor;
-    close.background.backgroundColor = WQMActionsSoftColor();
+    close.background.backgroundColor = WQMSoftFillColor();
     close.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     UIButton *closeButton = [UIButton buttonWithConfiguration:close primaryAction:nil];
     closeButton.accessibilityIdentifier = @"app.action.close";
@@ -438,7 +428,7 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
     label.font = WQMScaledFont(12.5, UIFontWeightMedium, UIFontTextStyleFootnote, 24);
     label.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *chip = [UIView new];
-    chip.backgroundColor = WQMActionsSoftColor();
+    chip.backgroundColor = WQMSoftFillColor();
     chip.layer.cornerRadius = 14;
     chip.layer.cornerCurve = kCACornerCurveContinuous;
     [chip addSubview:label];

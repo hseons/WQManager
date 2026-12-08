@@ -23,16 +23,6 @@ static const NSUInteger WQMTreemapLimit = 12;
 
 #pragma mark - Look
 
-/// The soft grey of the list capsules.
-static UIColor *WQMAuditSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// A capsule that has just been located from the treemap.
 static UIColor *WQMAuditFlashColor(void)
 {
@@ -198,7 +188,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMAuditSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 26;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.clipsToBounds = YES;
@@ -272,7 +262,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
     _size.text = WQMFormatBytes(file.bytes);
     _meter.backgroundColor = [color colorWithAlphaComponent:0.55];
     _fraction = MIN(MAX(fraction, 0), 1);
-    _capsule.backgroundColor = WQMAuditSoftColor();
+    _capsule.backgroundColor = WQMSoftFillColor();
     [_capsule.layer removeAllAnimations];
     _meter.layer.mask = nil;
     self.accessibilityLabel = _name.text;
@@ -298,7 +288,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
 {
     _capsule.backgroundColor = WQMAuditFlashColor();
     [UIView animateWithDuration:0.6 delay:1.0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        self->_capsule.backgroundColor = WQMAuditSoftColor();
+        self->_capsule.backgroundColor = WQMSoftFillColor();
     } completion:nil];
 }
 
@@ -339,7 +329,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         _near = [UIView new];
         UIView *front = [UIView new];
         for (UIView *card in @[_far, _near, front]) {
-            card.backgroundColor = WQMAuditSoftColor();
+            card.backgroundColor = WQMSoftFillColor();
             card.layer.cornerRadius = 24;
             card.layer.cornerCurve = kCACornerCurveContinuous;
             card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -498,7 +488,7 @@ static UILabel *WQMAuditLabel(UIFont *font, UIColor *color, NSInteger lines)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         UIView *disc = [UIView new];
-        disc.backgroundColor = WQMAuditSoftColor();
+        disc.backgroundColor = WQMSoftFillColor();
         disc.layer.cornerRadius = 32;
         disc.translatesAutoresizingMaskIntoConstraints = NO;
         _icon = [UIImageView new];

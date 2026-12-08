@@ -224,16 +224,6 @@ static UIColor *WQMAppsHairlineColor(void)
     }];
 }
 
-/// The soft grey of the list rows and of the small parts inside the storage card.
-static UIColor *WQMAppsSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// Colours of the bar segments: the three largest apps, the other apps, and
 /// everything else in use.
 static NSArray<UIColor *> *WQMAppsSegmentColors(void)
@@ -384,7 +374,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     self.layer.borderColor = [WQMAppsHairlineColor() resolvedColorWithTraitCollection:traits].CGColor;
     if (!_tinted) {
         self.backgroundColor = UIColor.systemBackgroundColor;
-        _disc.backgroundColor = WQMAppsSoftColor();
+        _disc.backgroundColor = WQMSoftFillColor();
         return;
     }
     _disc.backgroundColor = UIColor.systemBackgroundColor;
@@ -582,7 +572,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     round.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     round.contentInsets = NSDirectionalEdgeInsetsZero;
     round.baseForegroundColor = UIColor.labelColor;
-    if (!primary) round.background.backgroundColor = WQMAppsSoftColor();
+    if (!primary) round.background.backgroundColor = WQMSoftFillColor();
     UIButton *button = [UIButton buttonWithConfiguration:round primaryAction:nil];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     [NSLayoutConstraint activateConstraints:@[[button.widthAnchor constraintEqualToConstant:40],
@@ -833,7 +823,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     all.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     all.contentInsets = NSDirectionalEdgeInsetsZero;
     all.baseForegroundColor = UIColor.labelColor;
-    all.background.backgroundColor = WQMAppsSoftColor();
+    all.background.backgroundColor = WQMSoftFillColor();
     _allToolsButton = [UIButton buttonWithConfiguration:all primaryAction:nil];
     _allToolsButton.accessibilityIdentifier = @"apps.tools.all";
     _allToolsButton.accessibilityLabel = WQML(@"APP_TOOLS_ALL_A11Y", @"全部工具");
@@ -1161,7 +1151,7 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
         self.selectionStyle = UITableViewCellSelectionStyleNone;
 
         _card = [UIView new];
-        _card.backgroundColor = WQMAppsSoftColor();
+        _card.backgroundColor = WQMSoftFillColor();
         _card.layer.cornerRadius = 30;
         _card.layer.cornerCurve = kCACornerCurveContinuous;
         _card.translatesAutoresizingMaskIntoConstraints = NO;

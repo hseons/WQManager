@@ -29,16 +29,6 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
 
 #pragma mark - Look
 
-/// The soft grey of the rows, as on the Apps list.
-static UIColor *WQMContainersSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 /// One colour per ownership group: the distribution bar, the legend and the
 /// edge of every row in that group share it.
 static UIColor *WQMContainersSectionColor(NSInteger section)
@@ -329,7 +319,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold]]
                      forState:UIControlStateNormal];
         _infoButton.tintColor = UIColor.secondaryLabelColor;
-        _infoButton.backgroundColor = WQMContainersSoftColor();
+        _infoButton.backgroundColor = WQMSoftFillColor();
         _infoButton.layer.cornerRadius = 13;
         _infoButton.translatesAutoresizingMaskIntoConstraints = NO;
         [NSLayoutConstraint activateConstraints:@[[_infoButton.widthAnchor constraintEqualToConstant:26],
@@ -439,7 +429,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         self.selectionStyle = UITableViewCellSelectionStyleNone;
 
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMContainersSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 22;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.translatesAutoresizingMaskIntoConstraints = NO;

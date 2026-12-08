@@ -24,16 +24,6 @@ typedef struct {
 
 #pragma mark - Look
 
-/// The soft grey of the list capsules.
-static UIColor *WQMChangesSoftColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.086 green:0.086 blue:0.094 alpha:1]
-            : [UIColor colorWithRed:0.957 green:0.957 blue:0.965 alpha:1];
-    }];
-}
-
 static UIColor *WQMChangesHairlineColor(void)
 {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -475,7 +465,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _capsule = [UIView new];
-        _capsule.backgroundColor = WQMChangesSoftColor();
+        _capsule.backgroundColor = WQMSoftFillColor();
         _capsule.layer.cornerRadius = 30;
         _capsule.layer.cornerCurve = kCACornerCurveContinuous;
         _capsule.translatesAutoresizingMaskIntoConstraints = NO;
@@ -696,7 +686,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         self.backgroundColor = UIColor.clearColor;
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         UIView *capsule = [UIView new];
-        capsule.backgroundColor = WQMChangesSoftColor();
+        capsule.backgroundColor = WQMSoftFillColor();
         capsule.layer.cornerRadius = 24;
         capsule.layer.cornerCurve = kCACornerCurveContinuous;
         capsule.translatesAutoresizingMaskIntoConstraints = NO;
