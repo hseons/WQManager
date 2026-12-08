@@ -135,8 +135,15 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
     -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
     -derivedDataPath .work/DerivedDataLdid \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+    DEPLOYMENT_POSTPROCESSING=YES \
     build
 ```
+
+`DEPLOYMENT_POSTPROCESSING=YES` is what makes a plain `build` strip the
+binaries: the project asks for stripping, but Xcode only does it on an archive
+or with this setting. Without it the symbol table ships inside the app (about
+0.9 MB of the main binary, some 160 KB of the IPA). The dSYM is written either
+way, so crash logs still symbolicate.
 
 `CURRENT_PROJECT_VERSION` comes from the project file; pass
 `CURRENT_PROJECT_VERSION=n` to override it for a one-off build, and remember that
