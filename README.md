@@ -48,15 +48,26 @@ Everything is local. No account, no analytics, no cloud.
 
 ## Screenshots
 
-Version 0.6.2 (build 8) on the iPhone simulator with sample data.
+The 0.7.0 interface on the iPhone simulator with sample data. The images follow
+your GitHub theme: light or dark.
 
-| Applications | Cleaner |
-|---|---|
-| ![Applications](docs/images/apps.png) | ![Cleaner](docs/images/cleaner.png) |
-
-| History | Settings |
-|---|---|
-| ![History](docs/images/history.png) | ![Settings](docs/images/settings.png) |
+<table>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/home-dark.png"><img src="docs/images/screenshots/home-light.png" width="240" alt="Applications"></picture><br><sub>Applications</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tools-dark.png"><img src="docs/images/screenshots/tools-light.png" width="240" alt="Tools"></picture><br><sub>Tools</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-dark.png"><img src="docs/images/screenshots/space-changes-light.png" width="240" alt="Space changes"></picture><br><sub>Space changes</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-detail-dark.png"><img src="docs/images/screenshots/space-changes-detail-light.png" width="240" alt="Space change detail"></picture><br><sub>Space change detail</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/large-files-dark.png"><img src="docs/images/screenshots/large-files-light.png" width="240" alt="Large files"></picture><br><sub>Large files</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-dark.png"><img src="docs/images/screenshots/file-search-light.png" width="240" alt="File search"></picture><br><sub>File search</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-results-dark.png"><img src="docs/images/screenshots/file-search-results-light.png" width="240" alt="Search results"></picture><br><sub>Search results</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/batch-backup-dark.png"><img src="docs/images/screenshots/batch-backup-light.png" width="240" alt="Batch backup"></picture><br><sub>Batch backup</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/shared-data-dark.png"><img src="docs/images/screenshots/shared-data-light.png" width="240" alt="Shared data"></picture><br><sub>Shared data</sub></td>
+</tr>
+</table>
 
 ## Features
 
