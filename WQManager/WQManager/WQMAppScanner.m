@@ -428,7 +428,12 @@ static dispatch_queue_t WQMScanQueue(void)
             unsigned long long bytes = 0;
             WQMScanDiagSetStage(index, @"measure");
             if (granted && hasIdentity) {
-                WQMeasureBudget budget = { .maxEntries = 12000, .maxSeconds = 0.25 };
+                // Time only: with bulk listing the largest containers measured on a
+                // device take under 0.7 s, while 12,000 entries was hit by every large
+                // app, which then measured from scratch again in the deferred pass
+                // (docs/SCAN_INDEX_PLAN.md §9.7). A container still going after 1.5 s
+                // is left to the deferred pass, so it cannot hold up the list.
+                WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
                 WQMeasureResult measured = wq_measure_tree_budgeted(container, cancellation, &bytes, budget);
                 if (measured == WQMeasureResultCancelled) {
                     wq_drop_grant(container);
