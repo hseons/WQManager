@@ -10,6 +10,7 @@
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
 #import "WQMPerfProbe.h"
+#import "WQMSecurityProbe.h"
 #if DEBUG
 #import "WQAppsSupport.h"
 #endif
@@ -24,6 +25,8 @@
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();
+    // Keychain, Secure Enclave and file protection checks, only in S0 test builds.
+    WQMSecurityProbeRunIfBuilt();
 #if DEBUG
     if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
         [WQMOperationStore allOperations].count == 0) {
