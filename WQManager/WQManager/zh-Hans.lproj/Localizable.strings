@@ -1245,3 +1245,8 @@
 "BACKUP_CHIP_COUNT" = "%lu 份备份";
 "BACKUP_CHIP_LATEST" = "最近 %@";
 "SPACE_CHANGES_CHIP_WAIT" = "再扫描一次可见";
+"APP_STATE_UNKNOWN_TITLE" = "无法确认 App 是否已关闭";
+"APP_STATE_UNKNOWN_MESSAGE" = "系统没有告诉 WQManager 这些 App 是否在运行：%@。\n\n请在多任务界面把它们完全关闭，再继续。";
+"APP_STATE_UNKNOWN_CONTINUE" = "已关闭，继续";
+"RESTORE_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有恢复。";
+"RECOVERY_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有修复。";

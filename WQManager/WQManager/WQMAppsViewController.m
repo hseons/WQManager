@@ -26,6 +26,7 @@
 #import "WQMLoadController.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMSafetyPolicy.h"
 #import "WQMTheme.h"
 #import "WQAccess.h"
@@ -3002,13 +3003,23 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
 - (void)startRestoreBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
 {
+    // When the system will not say whether the target runs, ask before starting.
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForApps:@{app.bundleIdentifier ?: @"": app.displayName ?: @""}
+                                     proceed:^(NSSet<NSString *> *confirmedClosed) {
+        [weakSelf runRestoreBackup:backup app:app targetConfirmedClosed:confirmedClosed.count > 0];
+    } cancel:nil];
+}
+
+- (void)runRestoreBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app targetConfirmedClosed:(BOOL)targetConfirmedClosed
+{
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RESTORE_PROGRESS_TITLE", @"正在恢复")
                                                   status:WQML(@"PREPARING", @"准备中…")
                                            cancelHandler:nil]) return;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     WQMRestoreService *service = [WQMRestoreService new];
-    [service restoreBackup:backup toApp:app progress:^(NSString *status) {
+    [service restoreBackup:backup toApp:app targetConfirmedClosed:targetConfirmedClosed progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(BOOL success, NSString *message, NSError *error) {
         [UIApplication sharedApplication].idleTimerDisabled = NO;

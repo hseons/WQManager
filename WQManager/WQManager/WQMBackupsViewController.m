@@ -3,6 +3,7 @@
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupFileRecoveryViewController.h"
@@ -1287,11 +1288,22 @@ static void WQMRemoveSharedImportSource(NSURL *url)
 
 - (void)runRecovery
 {
+    // When the system will not say whether the target runs, ask before starting.
+    NSString *target = [WQMRestoreService activeRecoveryBundleIdentifier];
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForApps:target.length ? @{target: @""} : @{}
+                                     proceed:^(NSSet<NSString *> *confirmedClosed) {
+        [weakSelf runRecoveryWithTargetConfirmedClosed:confirmedClosed.count > 0];
+    } cancel:nil];
+}
+
+- (void)runRecoveryWithTargetConfirmedClosed:(BOOL)targetConfirmedClosed
+{
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RECOVERY_PROGRESS_TITLE", @"正在修复")
                                                   status:WQML(@"PREPARING", @"准备中…")
                                            cancelHandler:nil]) return;
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    [WQMRestoreService recoverActiveRecoveryWithProgress:^(NSString *status) {
+    [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:targetConfirmedClosed progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(BOOL success, NSString *message, NSError *error) {
         [banner hideWithCompletion:^{

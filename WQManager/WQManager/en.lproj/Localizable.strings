@@ -1245,3 +1245,8 @@
 "BACKUP_CHIP_COUNT" = "%lu backups";
 "BACKUP_CHIP_LATEST" = "Latest %@";
 "SPACE_CHANGES_CHIP_WAIT" = "Scan again to see";
+"APP_STATE_UNKNOWN_TITLE" = "Can't Tell Whether the App Is Closed";
+"APP_STATE_UNKNOWN_MESSAGE" = "iOS did not tell WQManager whether these apps are running: %@.\n\nClose them completely in the App Switcher, then continue.";
+"APP_STATE_UNKNOWN_CONTINUE" = "Closed, Continue";
+"RESTORE_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was restored.";
+"RECOVERY_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was repaired.";
