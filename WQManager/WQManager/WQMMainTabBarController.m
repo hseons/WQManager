@@ -154,18 +154,6 @@
     });
 }
 
-- (UINavigationController *)navigationControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                  message:(NSString *)message
-{
-    UIViewController *root = [WQMTheme placeholderViewControllerWithTitle:title symbol:symbol message:message];
-    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:root];
-    navigation.navigationBar.prefersLargeTitles = YES;
-    navigation.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:[UIImage systemImageNamed:symbol] tag:0];
-    navigation.tabBarItem.title = title;
-    return navigation;
-}
-
 - (UINavigationController *)settingsNavigationController
 {
     WQMSettingsViewController *root = [WQMSettingsViewController new];

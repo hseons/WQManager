@@ -17,25 +17,17 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIColor *)dangerColor;
 + (UIColor *)accentColor;
 + (UIColor *)highlightColor;
-+ (UIColor *)warningColor;
 
 + (CGFloat)smallRadius;
 + (CGFloat)mediumRadius;
 + (CGFloat)largeRadius;
 
-+ (UIFont *)displayNumberFont;
 + (UIFont *)titleFont;
-+ (UIFont *)sectionTitleFont;
 
 + (BOOL)shouldReduceMotion;
 + (void)configureNavigationBar:(UINavigationBar *)navigationBar;
-+ (void)animateLabelChange:(UILabel *)label update:(void (^)(void))update;
 + (void)animateEntrance:(UIView *)view delay:(NSTimeInterval)delay;
 + (void)animatePress:(UIView *)view pressed:(BOOL)pressed;
-
-+ (UIViewController *)placeholderViewControllerWithTitle:(NSString *)title
-                                                   symbol:(NSString *)symbol
-                                                 message:(NSString *)message;
 
 @end
 
