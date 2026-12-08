@@ -4,9 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
-## [0.7.0] — 2026-12-07
+## [0.7.0] — 2026-12-08
 
-Version 0.7.0, build 8. 0.7.0 全面重做了界面，接通了备份与记录的流程，并让恢复、回收站和
+Version 0.7.0, build 9. 0.7.0 全面重做了界面，接通了备份与记录的流程，并让恢复、回收站和
 备份更安全、更可靠。
 
 ### 首页

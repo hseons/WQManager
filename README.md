@@ -393,7 +393,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.7.0, build 8; release revisions remain
+marked. The displayed version is 0.7.0, build 9; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
