@@ -1,5 +1,6 @@
 #import "WQMFileAuditViewController.h"
 #import "WQMFileIndex.h"
+#import "WQMScanConcurrency.h"
 #import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
@@ -854,17 +855,21 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
     // The person is on this page waiting for the list. Utility QoS throttles
     // the disk reads this walk is made of (docs/SCAN_INDEX_PLAN.md §9.7).
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableArray<WQMAuditFile *> *allFiles = [NSMutableArray new];
         WQM_PERF_BEGIN(perfScan);
-        for (NSUInteger index = 0; index < apps.count; index++) {
-            if (cancellation.cancelled) break;
+        // Several apps at a time (WQMScanWidth). Each app's files go to its own
+        // slot, so the list is put together in the same order as one at a time.
+        NSMutableArray *perApp = [NSMutableArray arrayWithCapacity:apps.count];
+        for (NSUInteger index = 0; index < apps.count; index++) [perApp addObject:@[]];
+        NSObject *gate = [NSObject new];
+        WQMRunConcurrently(apps.count, WQMScanWidth(), QOS_CLASS_USER_INITIATED,
+                           ^BOOL { return cancellation.cancelled; }, ^(NSUInteger index) {
             WQMAppModel *app = apps[index];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [WQMLongOperationBanner.shared updateStatus:[NSString stringWithFormat:
                     WQML(@"AUDIT_PROGRESS", @"正在扫描 %lu/%lu · %@"),
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
-            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) continue;
+            if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) return;
             WQM_PERF_BEGIN(perfItem);
             // Shared with Find Files: an app unchanged since the last walk is not walked again.
             BOOL reused = NO;
@@ -874,11 +879,14 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
                           catalog && !catalog.complete ? [@", incomplete: " stringByAppendingString:catalog.incompleteReason ?: @"?"] : @"");
             (void)reused;
             if (catalog) {
-                [allFiles addObjectsFromArray:[WQMFileAudit filesFromCatalog:catalog appName:app.displayName
-                                                            bundleIdentifier:app.bundleIdentifier
-                                                               containerPath:app.containerPath includeCaches:NO]];
+                NSArray *files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
+                                               bundleIdentifier:app.bundleIdentifier
+                                                  containerPath:app.containerPath includeCaches:NO];
+                @synchronized (gate) { perApp[index] = files; }
             }
-        }
+        });
+        NSMutableArray<WQMAuditFile *> *allFiles = [NSMutableArray new];
+        for (NSArray *files in perApp) [allFiles addObjectsFromArray:files];
         WQM_PERF_FLUSH(perfScan, @"files.audit", @"%lu apps, %lu files%@, bulk fallback %lu/%lu", (unsigned long)apps.count,
                        (unsigned long)allFiles.count, cancellation.cancelled ? @", cancelled" : @"", WQBulkListFallbackCounts().used, WQBulkListFallbackCounts().succeeded);
         NSArray *large = [WQMFileAudit largeFiles:allFiles minimumBytes:WQMLargeFileMinimum limit:200];

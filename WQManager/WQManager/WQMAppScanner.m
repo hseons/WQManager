@@ -1,4 +1,5 @@
 #import "WQMAppScanner.h"
+#import "WQMScanConcurrency.h"
 #import "WQMPerf.h"
 #import "WQMScanHistory.h"
 #import "WQMAppModel.h"
@@ -384,18 +385,26 @@ static dispatch_queue_t WQMScanQueue(void)
         NSMutableArray<WQMAppModel *> *apps = [NSMutableArray arrayWithCapacity:containers.count];
         NSMutableArray<WQMAppModel *> *deferred = [NSMutableArray new];
         NSUInteger limited = 0;
-        NSUInteger index = 0;
+        // Several apps are read at once (WQMScanWidth): the grant, label and size of
+        // one app do not depend on another's. Everything shared below is changed
+        // under `gate`; the list is still sorted at the end.
+        NSObject *gate = [NSObject new];
+        __block NSUInteger reached = 0;
+        __block BOOL stopped = NO;
+        NSUInteger width = WQMScanWidth();
+        BOOL (^shouldStop)(void) = ^BOOL {
+            if (cancellation.isCancelled) return YES;
+            @synchronized (gate) { return stopped; }
+        };
 
-        for (NSString *container in containers) {
-            if (cancellation.isCancelled) {
-                result.cancelled = YES;
-                break;
-            }
-            index++;
-            if ([[container stringByResolvingSymlinksInPath] isEqualToString:home]) continue;
-
+        WQMRunConcurrently(containers.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+            NSString *container = containers[offset];
+            NSUInteger index = offset + 1;
+            if ([[container stringByResolvingSymlinksInPath] isEqualToString:home]) return;
+            NSUInteger position;
+            @synchronized (gate) { position = ++reached; }
             report([NSString stringWithFormat:WQML(@"SCAN_READING_PROGRESS", @"正在读取 %lu/%lu…"),
-                    (unsigned long)index, (unsigned long)containers.count]);
+                    (unsigned long)position, (unsigned long)containers.count]);
 
             WQM_PERF_BEGIN(perfItem);
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
@@ -426,6 +435,7 @@ static dispatch_queue_t WQMScanQueue(void)
             app.containerInode = hasIdentity ? identity.st_ino : 0;
 
             unsigned long long bytes = 0;
+            BOOL overBudget = NO;
             WQMScanDiagSetStage(index, @"measure");
             if (granted && hasIdentity) {
                 // Time only: with bulk listing the largest containers measured on a
@@ -437,16 +447,14 @@ static dispatch_queue_t WQMScanQueue(void)
                 WQMeasureResult measured = wq_measure_tree_budgeted(container, cancellation, &bytes, budget);
                 if (measured == WQMeasureResultCancelled) {
                     wq_grant_release(container);
-                    result.cancelled = YES;
-                    break;
+                    @synchronized (gate) { stopped = YES; }
+                    return;
                 }
                 app.dataSize = bytes;
                 app.sizeKnown = measured == WQMeasureResultKnown;
-                if (measured == WQMeasureResultBudgetExceeded) {
-                    // Huge or badly fragmented trees are measured after the quick
-                    // pass so one container cannot stall the whole scan.
-                    [deferred addObject:app];
-                }
+                // Huge or badly fragmented trees are measured after the quick
+                // pass so one container cannot stall the whole scan.
+                overBudget = measured == WQMeasureResultBudgetExceeded;
             } else {
                 app.sizeKnown = NO;
             }
@@ -464,46 +472,47 @@ static dispatch_queue_t WQMScanQueue(void)
             WQM_PERF_ITEM(perfItem, @"apps.quick", bundleID ?: container.lastPathComponent,
                           @"grant %.0f label %.0f measure %.0f ms, %llu bytes%@",
                           (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, bytes,
-                          [deferred containsObject:app] ? @", over budget" : @"");
-            [apps addObject:app];
-            if (apps.count % 12 == 0) publish(apps);
-        }
-        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget",
-                       (unsigned long)apps.count, (unsigned long)deferred.count);
-        publish(apps);
+                          overBudget ? @", over budget" : @"");
+            @synchronized (gate) {
+                [apps addObject:app];
+                if (overBudget) [deferred addObject:app];
+                if (apps.count % 12 == 0) publish([apps copy]);
+            }
+        });
+        if (cancellation.isCancelled || stopped) result.cancelled = YES;
+        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget, %lu at a time",
+                       (unsigned long)apps.count, (unsigned long)deferred.count, (unsigned long)width);
+        publish([apps copy]);
 
         WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
-            NSUInteger done = 0;
-            for (WQMAppModel *app in deferred) {
-                if (cancellation.isCancelled) {
-                    result.cancelled = YES;
-                    break;
-                }
-                done++;
+            __block NSUInteger done = 0;
+            NSArray<WQMAppModel *> *large = [deferred copy];
+            WQMRunConcurrently(large.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+                WQMAppModel *app = large[offset];
+                NSUInteger position;
+                @synchronized (gate) { position = ++done; }
                 report([NSString stringWithFormat:
                         WQML(@"SCAN_DEFERRED_PROGRESS", @"正在统计大型 App %lu/%lu…"),
-                        (unsigned long)done, (unsigned long)deferred.count]);
-                @autoreleasepool {
-                    WQM_PERF_BEGIN(perfItem);
-                    NSString *path = app.containerPath;
-                    BOOL borrowed = path.length && wq_grant_acquire(path);
-                    if (borrowed) {
-                        unsigned long long bytes = 0;
-                        WQMeasureResult measured = wq_measure_tree(path, cancellation, &bytes);
-                        if (measured == WQMeasureResultCancelled) {
-                            wq_grant_release(path);
-                            result.cancelled = YES;
-                            break;
-                        }
-                        app.dataSize = bytes;
-                        app.sizeKnown = measured != WQMeasureResultLimited;
-                        wq_grant_release(path);
+                        (unsigned long)position, (unsigned long)large.count]);
+                WQM_PERF_BEGIN(perfItem);
+                NSString *path = app.containerPath;
+                BOOL borrowed = path.length && wq_grant_acquire(path);
+                if (borrowed) {
+                    unsigned long long bytes = 0;
+                    WQMeasureResult measured = wq_measure_tree(path, cancellation, &bytes);
+                    wq_grant_release(path);
+                    if (measured == WQMeasureResultCancelled) {
+                        @synchronized (gate) { stopped = YES; }
+                        return;
                     }
-                    WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
+                    app.dataSize = bytes;
+                    app.sizeKnown = measured != WQMeasureResultLimited;
                 }
-                publish(apps);
-            }
+                WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
+                @synchronized (gate) { publish([apps copy]); }
+            });
+            if (cancellation.isCancelled || stopped) result.cancelled = YES;
             WQM_PERF_FLUSH(perfStage, @"apps.deferred", @"%lu apps", (unsigned long)done);
         }
 

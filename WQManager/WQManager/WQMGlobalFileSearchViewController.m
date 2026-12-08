@@ -1,5 +1,6 @@
 #import "WQMGlobalFileSearchViewController.h"
 #import "WQMFileIndex.h"
+#import "WQMScanConcurrency.h"
 #import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
@@ -869,8 +870,11 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     // the disk reads this walk is made of (docs/SCAN_INDEX_PLAN.md §9.7).
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         WQM_PERF_BEGIN(perfScan);
-        for (NSUInteger index = 0; index < apps.count; index++) {
-            if (cancellation.cancelled) break;
+        // Several apps at a time (WQMScanWidth); each app's files are shown as it finishes.
+        NSObject *gate = [NSObject new];
+        __block NSUInteger finished = 0;
+        WQMRunConcurrently(apps.count, WQMScanWidth(), QOS_CLASS_USER_INITIATED,
+                           ^BOOL { return cancellation.cancelled; }, ^(NSUInteger index) {
             WQMAppModel *app = apps[index];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [WQMLongOperationBanner.shared updateStatus:[NSString stringWithFormat:
@@ -902,13 +906,15 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                 }
             }
             // The line under the field moves on once this app is done, readable or not.
+            NSUInteger done;
+            @synchronized (gate) { done = ++finished; }
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
                 if (!self || generation != self->_generation) return;
-                self->_scannedApps = index + 1;
+                self->_scannedApps = MAX(self->_scannedApps, done);
                 [self updateScanProgressAnimated:YES];
             });
-        }
+        });
         WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@, bulk fallback %lu/%lu", (unsigned long)apps.count,
                        cancellation.cancelled ? @", cancelled" : @"", WQBulkListFallbackCounts().used, WQBulkListFallbackCounts().succeeded);
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -268,7 +268,7 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -lsqlite3 \
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMScanHistory.m" \
-  "$SOURCE_DIR/WQMAppScanner.m" "$ROOT/tests/WQMAppScannerTests.m" \
+  "$SOURCE_DIR/WQMAppScanner.m" "$SOURCE_DIR/WQMScanConcurrency.m" "$ROOT/tests/WQMAppScannerTests.m" \
   -o "$OUTPUT_DIR/WQMAppScannerTests"
 "$OUTPUT_DIR/WQMAppScannerTests"
 
@@ -329,3 +329,8 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQGrantTable.m" \
   "$ROOT/tests/WQGrantTableTests.m" -o "$OUTPUT_DIR/WQGrantTableTests"
 "$OUTPUT_DIR/WQGrantTableTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMScanConcurrency.m" \
+  "$ROOT/tests/WQMScanConcurrencyTests.m" -o "$OUTPUT_DIR/WQMScanConcurrencyTests"
+"$OUTPUT_DIR/WQMScanConcurrencyTests"
