@@ -18,6 +18,8 @@ static NSString *containerRoot;
 static NSUInteger failTargetCopies;
 // Set: the next backup copy loosens the mode of one copied file, so the copy no longer matches.
 static BOOL loosenNextCopy;
+// Set: once the next backup copy is done, this source file is removed, as another process might.
+static NSString *removeAfterCopy;
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -48,6 +50,10 @@ BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^cons
                     }
                 }
             }
+        }
+        if (removeAfterCopy && child == children.lastObject) {
+            [fm removeItemAtPath:removeAfterCopy error:nil];
+            removeAfterCopy = nil;
         }
         if (failTargetCopies && [destination hasPrefix:[containerRoot stringByAppendingString:@"/"]]) {
             failTargetCopies -= 1; if (reason) *reason = @"injected apply failure"; return NO;
@@ -177,6 +183,16 @@ int main(void) { @autoreleasepool {
     Check([loosenedMessage containsString:@"Library/Preferences/"] && [loosenedMessage containsString:@"mode"] &&
           [loosenedMessage containsString:@"0666"], @"the failure names the differing entry and its mode");
     loosenNextCopy = NO;
+    // A source entry removed by someone else while the part is copied is named in the failure.
+    NSString *vanishing = [containerRoot stringByAppendingPathComponent:@"Library/Preferences/vanishing.plist"];
+    Write(vanishing, @"gone soon");
+    removeAfterCopy = vanishing; finished = NO;
+    __block WQMBackupRecord *vanished = backup; __block NSString *vanishedMessage = nil;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { vanished = record; vanishedMessage = error.localizedDescription; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && vanished == nil, @"a source entry removed during the copy fails the backup");
+    Check([vanishedMessage containsString:@"Library/Preferences/vanishing.plist"],
+          @"the failure names the entry that was removed during the copy");
+    removeAfterCopy = nil;
     gRunState = WQAppRunStateNotRunning;
     Check(backup.formatVersion == 3 && [backup.requestedParts isEqual:@[@"Library/Preferences"]], @"partial restore scope round-trips");
     __block NSURL *exportURL;

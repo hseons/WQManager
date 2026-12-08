@@ -1360,3 +1360,6 @@
 "BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "拷贝前后源目录不一致，但找不到拷贝期间改动的项（可能有项被删除）";
 "BACKUP_DIAG_COPY_DIFFERS" = "副本与原件不一致：%@";
 "BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "现在再比已经一致";
+"BACKUP_DIAG_REMOVED" = "删除";
+"BACKUP_DIAG_ADDED" = "新增";
+"BACKUP_DIAG_MODIFIED" = "修改";

@@ -1360,3 +1360,6 @@
 "BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN" = "The source differs before and after copying, but no item changed during the copy was found (something may have been deleted)";
 "BACKUP_DIAG_COPY_DIFFERS" = "The copy differs from the original: %@";
 "BACKUP_DIAG_COPY_DIFFERS_NOW_SAME" = "they match when compared again";
+"BACKUP_DIAG_REMOVED" = "Removed";
+"BACKUP_DIAG_ADDED" = "Added";
+"BACKUP_DIAG_MODIFIED" = "Changed";

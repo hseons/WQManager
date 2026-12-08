@@ -9,6 +9,7 @@
 #import "WQAccessSafety.h"
 
 #import <errno.h>
+#import <math.h>
 #import <fcntl.h>
 #import <sys/stat.h>
 #import <unistd.h>
@@ -39,11 +40,18 @@ static NSDictionary<NSString *, id> *WQMBackupEntryFacts(NSString *path)
 }
 
 /// Says why a part failed the after-copy check: which entries of the source
-/// changed while it was copied (their ctime is not older than the copy), and
-/// the first entry where the copy differs from the source in a field the shape
-/// signature covers. Runs only after the check has already failed.
+/// were removed, added or changed since the check began, and the first entry
+/// where the copy differs from the source in a field the shape signature
+/// covers. Runs only after the check has already failed.
+///
+/// When only the source changed, the copy still has the shape the source had
+/// before, so it serves as the "before" picture: an entry in the copy but not
+/// in the source was removed, one only in the source was added, and one whose
+/// size, mtime or mode now differs from its copy (or whose ctime is not older
+/// than the check) was changed. A removal leaves no timestamp to find, which is
+/// why the comparison with the copy is needed at all.
 static NSString *WQMBackupDescribeMismatch(NSString *part, NSString *source, NSString *destination,
-                                          NSTimeInterval copyStarted, BOOL sourceChanged, BOOL copyDiffers)
+                                          NSTimeInterval checkStarted, BOOL sourceChanged, BOOL copyDiffers)
 {
     NSString *sourceError = nil, *destinationError = nil;
     NSArray<NSString *> *sourcePaths = WQAppsSupportCompleteTreePaths(source, nil, &sourceError) ?: @[];
@@ -53,17 +61,43 @@ static NSString *WQMBackupDescribeMismatch(NSString *part, NSString *source, NSS
     if (destinationError) [notes addObject:[NSString stringWithFormat:@"copy unreadable: %@", destinationError]];
 
     if (sourceChanged) {
-        NSMutableArray<NSString *> *touched = [NSMutableArray new];
-        NSUInteger count = 0;
-        for (NSString *relative in sourcePaths) {
-            NSDictionary *facts = WQMBackupEntryFacts([source stringByAppendingPathComponent:relative]);
-            if (!facts || [facts[@"ctime"] doubleValue] < copyStarted) continue;
-            if (count++ < 3) [touched addObject:[NSString stringWithFormat:@"%@/%@", part, relative]];
+        NSSet *inCopy = [NSSet setWithArray:destinationPaths];
+        NSSet *inSource = [NSSet setWithArray:sourcePaths];
+        NSMutableArray<NSString *> *removed = [NSMutableArray new], *added = [NSMutableArray new], *changed = [NSMutableArray new];
+        for (NSString *relative in destinationPaths) {
+            if (![inSource containsObject:relative]) [removed addObject:relative];
         }
-        [notes addObject:count
+        for (NSString *relative in sourcePaths) {
+            if (![inCopy containsObject:relative]) { [added addObject:relative]; continue; }
+            NSDictionary *now = WQMBackupEntryFacts([source stringByAppendingPathComponent:relative]);
+            NSDictionary *copied = WQMBackupEntryFacts([destination stringByAppendingPathComponent:relative]);
+            if (!now) { [removed addObject:relative]; continue; }
+            BOOL regular = [now[@"type"] unsignedLongLongValue] == S_IFREG;
+            BOOL differs = !copied || ![now[@"type"] isEqual:copied[@"type"]] || ![now[@"mode"] isEqual:copied[@"mode"]] ||
+                (regular && (![now[@"size"] isEqual:copied[@"size"]] ||
+                             fabs([now[@"mtime"] doubleValue] - [copied[@"mtime"] doubleValue]) > 0.001));
+            if (differs || [now[@"ctime"] doubleValue] >= checkStarted) [changed addObject:relative];
+        }
+        NSUInteger total = removed.count + added.count + changed.count;
+        NSMutableArray<NSString *> *examples = [NSMutableArray new];
+        NSArray *groups = @[@[WQML(@"BACKUP_DIAG_REMOVED", @"删除"), removed],
+                            @[WQML(@"BACKUP_DIAG_ADDED", @"新增"), added],
+                            @[WQML(@"BACKUP_DIAG_MODIFIED", @"修改"), changed]];
+        for (NSArray *group in groups) {
+            NSArray<NSString *> *paths = group[1];
+            for (NSUInteger i = 0; i < paths.count && i < 2; i++) {
+                [examples addObject:[NSString stringWithFormat:@"%@ %@/%@", group[0], part, paths[i]]];
+            }
+        }
+        [notes addObject:total
             ? [NSString stringWithFormat:WQML(@"BACKUP_DIAG_SOURCE_CHANGED", @"拷贝期间有 %lu 项被改动，如 %@"),
-               (unsigned long)count, [touched componentsJoinedByString:@"、"]]
+               (unsigned long)total, [examples componentsJoinedByString:@"、"]]
             : WQML(@"BACKUP_DIAG_SOURCE_CHANGED_UNKNOWN", @"拷贝前后源目录不一致，但找不到拷贝期间改动的项（可能有项被删除）")];
+        // The full picture, for a console attached to the device.
+        for (NSArray *group in groups) {
+            NSArray<NSString *> *paths = group[1];
+            for (NSUInteger i = 0; i < paths.count && i < 20; i++) wq_log(@"backup check %@: %@ %@", part, group[0], paths[i]);
+        }
     }
     if (copyDiffers) {
         NSSet *inCopy = [NSSet setWithArray:destinationPaths];
@@ -272,6 +306,9 @@ static BOOL WQMSyncDirectory(NSString *path)
                 BOOL sourceExists = NO;
                 NSString *sourceState = nil;
                 NSString *sourceShape = nil;
+                // Before the first walk: a change made while the source is still
+                // being read already makes the check fail, so it must count too.
+                NSTimeInterval checkStarted = NSDate.date.timeIntervalSince1970 - 1;
                 if (!WQAppsSupportTreeDigests(source, &sourceExists, &sourceState, &sourceShape, NULL, &failure) ||
                     !sourceExists) {
                     failure = failure ?: [NSString stringWithFormat:
@@ -281,8 +318,6 @@ static BOOL WQMSyncDirectory(NSString *path)
                 sourceStates[part] = sourceState;
 
                 NSString *destination = [staging stringByAppendingPathComponent:part];
-                // A little before the copy, so an entry changed as it starts still counts.
-                NSTimeInterval copyStarted = NSDate.date.timeIntervalSince1970 - 1;
                 if (!wq_copy_contents_paced(source, destination, ^{ [load consumeEntry]; }, &failure)) {
                     failure = failure ?: [NSString stringWithFormat:
                                           WQML(@"BACKUP_ERROR_COPY_PART", @"复制 %@ 失败"), part];
@@ -309,7 +344,7 @@ static BOOL WQMSyncDirectory(NSString *path)
                         // Say which of the two checks failed and where, not only that one did.
                         BOOL sourceChanged = !sourceAfter || !sourceAfterExists || ![sourceState isEqualToString:sourceAfter];
                         BOOL copyDiffers = !destinationShape || !destinationExists || ![sourceShape isEqualToString:destinationShape];
-                        NSString *detail = WQMBackupDescribeMismatch(part, source, destination, copyStarted,
+                        NSString *detail = WQMBackupDescribeMismatch(part, source, destination, checkStarted,
                                                                       sourceChanged, copyDiffers);
                         failure = [NSString stringWithFormat:
                                    WQML(@"BACKUP_ERROR_PART_CHANGED", @"%@ 在复制过程中发生变化或复制不完整"), part];
