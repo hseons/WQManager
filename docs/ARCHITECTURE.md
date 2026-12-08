@@ -212,6 +212,16 @@ bundle identifier via the container label and the display name via
 tree. Results are cached in the App Group so the list opens instantly; a refresh
 runs on demand.
 
+Short ASCII names (five letters or fewer) are not in the Launch Services string
+table: the name and display-name fields of the bundle record hold them inline.
+The low two bits are `01`, and the 30 bits above are five 6-bit characters, high
+first and zero-padded in front (2–27 `a`–`z`, 28–53 `A`–`Z`).
+`WQLSInlineString` decodes them; any code it has not seen (a 0 or 1 inside the
+name, 54–63) returns nil and the name falls back as before, so nothing is
+guessed. When two store layouts match the same number of containers, only names
+read from the string table count towards choosing one, so the inline names do
+not change which layout wins.
+
 ## Backups
 
 On-disk layout:
@@ -581,6 +591,21 @@ Every profile keeps the same SHA-256 content digests, safety backup, recovery
 journal, rollback and post-copy target verification. The narrower guarantee of
 low-load is documented in [BACKUP_RESTORE_PLAN.md](BACKUP_RESTORE_PLAN.md) §5.4.
 
+### Scan timing
+
+`WQMPerf` (`WQMPerf.h/.m`) times the scans so that speed work starts from
+measurements. `WQM_PERF_BEGIN` / `WQM_PERF_END` time one stretch;
+`WQM_PERF_ITEM` / `WQM_PERF_FLUSH` collect one timing per app and write the
+total, the summed time and the five slowest apps once. It covers the Apps scan
+(container list, names, the quick pass and the deferred pass), every source of
+the container list, each Launch Services read and parse, the cleaner scan, Large
+Files, Find Files, the action panel, the container overview and every Space Lens
+level. Lines go to stderr as `[WQ] perf …` and to `Documents/perf-latest.log`,
+which each launch starts afresh.
+
+It is compiled into Debug builds and into builds made with `WQM_PERF=1`; in a
+normal Release build every macro is empty and its arguments are not evaluated.
+
 ## Cache cleaner
 
 `WQMCacheService` scans two targets per app:
@@ -592,6 +617,9 @@ low-load is documented in [BACKUP_RESTORE_PLAN.md](BACKUP_RESTORE_PLAN.md) §5.4
 
 Each target can be selected individually. `WQMCleanItem.selectedBytes` is the sum
 of selected targets; the cleaner button and the confirmation dialogs use it.
+Leaving the Cleaner tab does not stop a scan or a clean; only the banner's Stop
+ends a clean early. A Cleaner page opened for one app stops its scan when it is
+closed, and a clean it started still runs to the end.
 Before deletion the service re-checks container identity, then walks the tree
 without following symlinks and deletes regular files and directories bottom-up.
 
@@ -620,7 +648,24 @@ known-nonexistent bundle IDs).
 On stock iOS, steps 1–4 are refused for third-party apps (`-54`, `-609`), so the
 service detects the shared grey placeholder, discards it, and for App Store apps
 fetches public artwork from `https://itunes.apple.com/lookup?bundleId=...`.
-Results are cached in memory and on disk (`Caches/WQManager/AppIcons-v6`).
+Results are cached in memory and on disk (`Caches/WQManager/AppIcons-v7`; the v6
+cache, which held half-drawn layered icons, is deleted).
+
+On iOS 26, Apple's own apps have layered (Liquid Glass) icons. Their
+`iconDataForVariant:` data is a 48-byte header, the bitmap the system has already
+rendered, then the layer stack as a BOMStore. `WQMRenderedIconData` decodes that
+bitmap (half-float RGBA or 8-bit BGRA, premultiplied) and step 1 takes it first,
+preferring the 1024 size and accepting only squares of at least 256 points, so
+the 247×320 document-shaped placeholder of sideloaded apps does not replace the
+letter tile. Drawing the layers again by hand is no longer used: on iOS 26 it lost
+the glyph.
+
+`iconStateForBundleIdentifier:` reports loading, ready or unavailable, and
+`WQMAppIconDidResolveNotification` is also posted when the App Store lookup finds
+nothing, so the Apps list shows a shimmer while an icon loads, pops the icon in
+when it arrives, and shows the letter tile only for apps that have no icon. The
+Batch Backup grid requests its icons the same way and refreshes only the tile
+whose icon arrived.
 
 ## File catalog, search and export (0.5.0)
 
@@ -723,7 +768,15 @@ Strings live in `zh-Hans.lproj/Localizable.strings` and
 `en.lproj/Localizable.strings`; the default is Simplified Chinese. The language
 can be switched in Settings without restarting. `WQMTheme` centralizes colors,
 Radii and typography; the UI uses Dynamic Type everywhere and avoids fixed
-heights that clip large text.
+heights that clip large text. Shared pieces live there too: `WQMMakeSymbolDisc`
+for the round symbol discs and `WQMPillConfiguration` / `WQMPillApplyOutline`
+for capsule buttons.
+
+Dates go through `WQMFormatDate` and the `WQMLanguageManager` formatters, sizes
+through `WQMFormatBytes`, so both follow the language chosen in the app rather
+than the system's. The formatters are cached per language and rebuilt when it
+changes. Colors handed to Core Animation (`layer.borderColor`) are fixed when
+read, so the views that set one register for appearance changes and set it again.
 
 ## Security and privacy
 
@@ -736,6 +789,12 @@ heights that clip large text.
   which it holds a sandbox extension.
 - The share extension validates package structure and hashes before handing a
   package to the main app.
+- Every destructive operation goes through two confirmations in order:
+  `WQMTwoStepConfirmation` (deleting a backup, clearing the history, repairing an
+  interrupted restore, Space Lens deletion, moving shared-container items to the
+  recycle bin, restore). It holds a `WQMConfirmationGate`, so the operation runs
+  only after the scope alert and the final alert were both passed; a final alert
+  that asks for a typed word runs nothing when the word does not match.
 - Shared-container writes need a readable container and a verified write, not
   ownership: the confirmation states which other apps may lose access, and the
   move goes to the recycle bin so it stays restorable.

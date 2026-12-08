@@ -318,6 +318,56 @@ UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines)
     return label;
 }
 
+UIView *WQMMakeSymbolDisc(CGFloat diameter, UIColor *fill, NSString *symbol,
+                          CGFloat pointSize, UIImageSymbolWeight weight, UIImageView *__strong *imageOut)
+{
+    UIView *disc = [UIView new];
+    disc.backgroundColor = fill;
+    disc.layer.cornerRadius = diameter / 2;
+    disc.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *image = [UIImageView new];
+    image.tintColor = UIColor.labelColor;
+    image.contentMode = UIViewContentModeCenter;
+    if (pointSize > 0) {
+        image.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:weight];
+    }
+    if (symbol) image.image = [UIImage systemImageNamed:symbol];
+    image.translatesAutoresizingMaskIntoConstraints = NO;
+    [disc addSubview:image];
+    [NSLayoutConstraint activateConstraints:@[
+        [disc.widthAnchor constraintEqualToConstant:diameter],
+        [disc.heightAnchor constraintEqualToConstant:diameter],
+        [image.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
+        [image.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
+    ]];
+    if (imageOut) *imageOut = image;
+    return disc;
+}
+
+UIButtonConfiguration *WQMPillConfiguration(BOOL primary, NSString *title, CGFloat titleSize,
+                                            UIFontTextStyle style, CGFloat maximum)
+{
+    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
+                                          : [UIButtonConfiguration plainButtonConfiguration];
+    pill.title = title;
+    pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    pill.baseForegroundColor = UIColor.labelColor;
+    // Taken again on every update, so the title follows a Dynamic Type change.
+    pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMScaledFont(titleSize, UIFontWeightSemibold, style, maximum);
+        return attributes;
+    };
+    return pill;
+}
+
+void WQMPillApplyOutline(UIButtonConfiguration *pill)
+{
+    pill.background.backgroundColor = UIColor.systemBackgroundColor;
+    pill.background.strokeColor = WQMHairlineColor();
+    pill.background.strokeWidth = 1;
+}
+
 #pragma mark - Motion
 
 /// The curve of the app's moves: quick off the mark, a long soft landing.

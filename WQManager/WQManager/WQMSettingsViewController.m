@@ -67,6 +67,11 @@ static NSString *WQMLoadProfileName(WQMLoadProfile profile)
     textView.layer.cornerCurve = kCACornerCurveContinuous;
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
+    // A CGColor is fixed when it is read: take it again when the appearance changes.
+    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+    }];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -151,10 +156,8 @@ static NSArray<NSArray<NSNumber *> *> *WQMSettingsSections(void)
 
 static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
-    NSByteCountFormatter *formatter = [NSByteCountFormatter new];
-    formatter.countStyle = NSByteCountFormatterCountStyleFile;
-    formatter.allowedUnits = NSByteCountFormatterUseAll;
-    return [formatter stringFromByteCount:(long long)bytes];
+    // The same sizes as everywhere else, in the app's language.
+    return WQMFormatBytes(bytes);
 }
 
 #pragma mark - Row
@@ -803,6 +806,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
                    (unsigned long)count, WQMTrashBytesText(WQMTrashStore.totalBytes)]
                 : WQML(@"SETTINGS_TRASH_SUB_EMPTY", @"还没有删除过文件");
             symbol = @"trash";
+            cell.accessibilityIdentifier = @"settings.trash";
             break;
         }
         case WQMSettingsRowDisclaimer:

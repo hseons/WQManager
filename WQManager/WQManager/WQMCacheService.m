@@ -1,4 +1,5 @@
 #import "WQMCacheService.h"
+#import "WQMPerf.h"
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
 #import "WQMLanguageManager.h"
@@ -207,6 +208,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             return;
         }
 #endif
+        WQM_PERF_BEGIN(perfScan);
         WQMAppCacheSnapshot *snapshot = [WQMAppCache load];
         if (!snapshot.apps.count) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -226,11 +228,14 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
 
             BOOL limited = NO;
             if (!app.accessAvailable || !app.identityKnown) continue;
+            WQM_PERF_BEGIN(perfItem);
             if (!wq_grant(app.containerPath)) continue;
             if (![wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier]) continue;
 
             WQMCleanTarget *cache = WQMScanTarget(app.containerPath, @"Library/Caches", cancellation, &limited);
             WQMCleanTarget *temp = WQMScanTarget(app.containerPath, @"tmp", cancellation, &limited);
+            WQM_PERF_ITEM(perfItem, @"clean.scan", app.bundleIdentifier, @"Caches %llu + tmp %llu bytes",
+                          cache.bytes, temp.bytes);
             if (cancellation.isCancelled) break;
             if (cache.bytes + temp.bytes == 0 && !limited) continue;
 
@@ -252,6 +257,9 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             [items addObject:item];
         }
 
+        WQM_PERF_FLUSH(perfScan, @"clean.scan", @"%lu of %lu apps have something to clean%@",
+                       (unsigned long)items.count, (unsigned long)snapshot.apps.count,
+                       cancellation.isCancelled ? @", cancelled" : @"");
         [items sortUsingComparator:^NSComparisonResult(WQMCleanItem *a, WQMCleanItem *b) {
             return a.bytes > b.bytes ? NSOrderedAscending : (a.bytes < b.bytes ? NSOrderedDescending : NSOrderedSame);
         }];

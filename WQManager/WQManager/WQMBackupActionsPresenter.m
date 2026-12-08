@@ -18,12 +18,12 @@
 #import "WQMRestoreWorkbenchViewController.h"
 #import "WQMSafetyPolicy.h"
 #import "WQMTheme.h"
+#import "WQMTwoStepConfirmation.h"
 #import "WQMWiFiShareViewController.h"
 
 @implementation WQMBackupActionsPresenter {
     __weak UIViewController *_host;
     WQMBackupArchiveService *_archiveService;
-    WQMConfirmationGate *_deleteGate;
     NSProgress *_packingMigration;
     WQMRestoreConfirmationPresenter *_restorePresenter;
     WQScanCancellation *_locateCancellation;
@@ -468,8 +468,7 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
         message:WQML(@"BACKUP_COMPARE_PICK_HINT", @"列出最近 30 份相同范围的备份。") preferredStyle:UIAlertControllerStyleActionSheet];
     __weak UIViewController *weakHost = host;
     for (WQMBackupRecord *other in [candidates subarrayWithRange:NSMakeRange(0, MIN(candidates.count, 30))]) {
-        NSString *date = [NSDateFormatter localizedStringFromDate:other.createdAt dateStyle:NSDateFormatterMediumStyle
-                                                        timeStyle:NSDateFormatterShortStyle];
+        NSString *date = WQMFormatDate(other.createdAt, NSDateFormatterMediumStyle, NSDateFormatterShortStyle);
         NSString *name = other.note.length ? [NSString stringWithFormat:@"%@ · %@", other.note, date] : date;
         [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
             BOOL selectedOlder = [backup.createdAt compare:other.createdAt] != NSOrderedDescending;
@@ -572,74 +571,48 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                                          message:WQML(@"BACKUP_PROTECTED_DELETE", @"请先取消重要备份保护，再删除这份备份。")];
         return;
     }
-    _deleteGate = [WQMConfirmationGate new];
     NSString *operation = [@"delete-backup:" stringByAppendingString:backup.path];
-    if (![_deleteGate beginForOperation:operation]) return;
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:WQML(@"DELETE_BACKUP", @"删除备份")
-                         message:[NSString stringWithFormat:
-                                  WQML(@"DELETE_BACKUP_MESSAGE",
-                                       @"将永久删除 %@ 的 %@ 备份。\n\n删除后无法恢复。"),
-                                  backup.displayName, backup.scopeName]
-                  preferredStyle:UIAlertControllerStyleAlert];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = _host;
+    confirmation.scopeTitle = WQML(@"DELETE_BACKUP", @"删除备份");
+    confirmation.scopeMessage = [NSString stringWithFormat:
+                                 WQML(@"DELETE_BACKUP_MESSAGE",
+                                      @"将永久删除 %@ 的 %@ 备份。\n\n删除后无法恢复。"),
+                                 backup.displayName, backup.scopeName];
+    confirmation.continueTitle = WQML(@"CONTINUE", @"继续");
+    confirmation.continueStyle = UIAlertActionStyleDestructive;
+    confirmation.finalTitle = WQML(@"DELETE_BACKUP_FINAL_TITLE", @"最终确认：删除备份");
+    confirmation.finalMessage = WQML(@"DELETE_BACKUP_FINAL_MESSAGE", @"这是第二次确认。备份内容删除后无法恢复。");
+    confirmation.finalActionTitle = WQML(@"DELETE_PERMANENTLY", @"永久删除");
     __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        [self->_deleteGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CONTINUE", @"继续") style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_deleteGate acknowledgeScopeForOperation:operation]) return;
-        [self showFinalDeleteConfirmation:backup operation:operation];
-    }]];
-    [_host presentViewController:scope animated:YES completion:nil];
+    [confirmation beginForOperation:operation execute:^{ [weakSelf deleteBackupNow:backup]; }];
 }
 
-- (void)showFinalDeleteConfirmation:(WQMBackupRecord *)backup operation:(NSString *)operation
+- (void)deleteBackupNow:(WQMBackupRecord *)backup
 {
-    UIAlertController *final = [UIAlertController
-        alertControllerWithTitle:WQML(@"DELETE_BACKUP_FINAL_TITLE", @"最终确认：删除备份")
-                         message:WQML(@"DELETE_BACKUP_FINAL_MESSAGE", @"这是第二次确认。备份内容删除后无法恢复。")
-                  preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    [final addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        [self->_deleteGate cancel];
-    }]];
-    [final addAction:[UIAlertAction actionWithTitle:WQML(@"DELETE_PERMANENTLY", @"永久删除") style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-        NSString *standardized = backup.path.stringByStandardizingPath;
-        for (NSString *pending in [WQMRestoreService pendingRecoveryBackupPaths]) {
-            if ([pending.stringByStandardizingPath isEqualToString:standardized]) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"DELETE_BACKUP_REFERENCED_TITLE", @"无法删除")
-                                                 message:WQML(@"DELETE_BACKUP_REFERENCED_MESSAGE",
-                                                              @"该备份正被一次未完成的恢复引用，请先完成修复后再删除。")];
-                return;
-            }
+    NSString *standardized = backup.path.stringByStandardizingPath;
+    for (NSString *pending in [WQMRestoreService pendingRecoveryBackupPaths]) {
+        if ([pending.stringByStandardizingPath isEqualToString:standardized]) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"DELETE_BACKUP_REFERENCED_TITLE", @"无法删除")
+                                             message:WQML(@"DELETE_BACKUP_REFERENCED_MESSAGE",
+                                                          @"该备份正被一次未完成的恢复引用，请先完成修复后再删除。")];
+            return;
         }
-        if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"DELETE_PROGRESS_TITLE", @"正在删除")
-                                                      status:nil
-                                               cancelHandler:nil]) return;
-        [self->_archiveService deleteBackup:backup completion:^(BOOL success, NSError *error) {
-            [WQMLongOperationBanner.shared hideWithCompletion:^{
-                [self notifyChange];
-                UIAlertController *result = [UIAlertController
-                    alertControllerWithTitle:success ? WQML(@"DELETED_TITLE", @"已删除") : WQML(@"DELETE_FAILED_TITLE", @"删除失败")
-                                     message:error.localizedDescription
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleDefault handler:nil]];
-                [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
-            }];
+    }
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"DELETE_PROGRESS_TITLE", @"正在删除")
+                                                  status:nil
+                                           cancelHandler:nil]) return;
+    [_archiveService deleteBackup:backup completion:^(BOOL success, NSError *error) {
+        [WQMLongOperationBanner.shared hideWithCompletion:^{
+            [self notifyChange];
+            UIAlertController *result = [UIAlertController
+                alertControllerWithTitle:success ? WQML(@"DELETED_TITLE", @"已删除") : WQML(@"DELETE_FAILED_TITLE", @"删除失败")
+                                 message:error.localizedDescription
+                          preferredStyle:UIAlertControllerStyleAlert];
+            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleDefault handler:nil]];
+            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
         }];
-    }]];
-    [_host presentViewController:final animated:YES completion:nil];
+    }];
 }
 
 @end

@@ -305,3 +305,12 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMDataRefresh.m" \
   "$ROOT/tests/WQMDataRefreshTests.m" -o "$OUTPUT_DIR/WQMDataRefreshTests"
 "$OUTPUT_DIR/WQMDataRefreshTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQLSInlineString.m" \
+  "$ROOT/tests/WQLSInlineStringTests.m" -o "$OUTPUT_DIR/WQLSInlineStringTests"
+"$OUTPUT_DIR/WQLSInlineStringTests"
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreGraphics \
+  "$SOURCE_DIR/WQMRenderedIconData.m" \
+  "$ROOT/tests/WQMRenderedIconDataTests.m" -o "$OUTPUT_DIR/WQMRenderedIconDataTests"
+"$OUTPUT_DIR/WQMRenderedIconDataTests"

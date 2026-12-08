@@ -4,6 +4,7 @@
 //
 
 #import "WQMSpaceLensViewController.h"
+#import "WQMPerf.h"
 #import "WQMSpaceLensView.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
@@ -23,6 +24,7 @@
 #import "WQMBackupStore.h"
 #import "WQMAlertPresenter.h"
 #import "WQMAppClosedPrompt.h"
+#import "WQMTwoStepConfirmation.h"
 #import "WQMRestoreConfirmationPresenter.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMSharedInbox.h"
@@ -185,7 +187,6 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     NSMutableIndexSet *_picked;
     BOOL _picking;
     WQMLensSortOrder _sortOrder;
-    WQMConfirmationGate *_deleteGate;
     BOOL _needsDataRefresh;
     BOOL _browsingCache;
 }
@@ -245,6 +246,15 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     // edge-swipe gesture off; re-enable it so the map still swipes back.
     [self updateEdgeNavigation];
     [self refreshChangedDataIfNeeded];
+}
+
+- (void)viewWillDisappear:(BOOL)animated
+{
+    [super viewWillDisappear:animated];
+    // Swiped or tapped back: stop measuring now. The measuring block holds this
+    // controller, so waiting for dealloc would let it run on for up to its budget.
+    if (self.isMovingFromParentViewController || self.isBeingDismissed ||
+        self.navigationController.isBeingDismissed) [_cancellation cancel];
 }
 
 - (void)dealloc
@@ -332,7 +342,6 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
                                                 target:self
                                                 action:@selector(togglePicking:)];
     _picked = [NSMutableIndexSet new];
-    _deleteGate = [WQMConfirmationGate new];
 
     _crumbLabel = [UILabel new];
     _crumbLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
@@ -622,8 +631,12 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     dispatch_async(_scanQueue, ^{
         WQMeasureBudget budget = {0, 20.0};
         WQMeasureResult result = WQMeasureResultMissing;
+        WQM_PERF_BEGIN(perfLevel);
         NSArray<NSDictionary<NSString *, id> *> *children =
             wq_measure_children(path, token, budget, &result);
+        WQM_PERF_END(perfLevel, @"lens.level", @"depth %lu, %lu children, result %ld%@",
+                     (unsigned long)path.pathComponents.count, (unsigned long)children.count, (long)result,
+                     token.isCancelled ? @", cancelled" : @"");
         dispatch_async(dispatch_get_main_queue(), ^{
             if (token.isCancelled) return;
             self->_loading = NO;
@@ -1042,84 +1055,37 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     // paths makes that item fail instead of moving something else.
     NSArray<WQMSafeTrashItem *> *items = [self captureChildrenForTrash:picked];
     NSString *operation = NSUUID.UUID.UUIDString;
-    [_deleteGate beginForOperation:operation];
-
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"LENS_DELETE_TITLE", @"删除 %lu 项？"),
-                                  (unsigned long)picked.count]
-                         message:[NSString stringWithFormat:WQML(@"LENS_DELETE_MESSAGE",
-                                                                 @"将从该 App 容器移除约 %@。%@"),
-                                  WQMFormatBytes(bytes),
-                                  WQML(@"LENS_TRASH_NOTE",
-                                       @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")]
-                  preferredStyle:UIAlertControllerStyleAlert];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = self;
+    confirmation.scopeTitle = [NSString stringWithFormat:WQML(@"LENS_DELETE_TITLE", @"删除 %lu 项？"),
+                               (unsigned long)picked.count];
+    confirmation.scopeMessage = [NSString stringWithFormat:WQML(@"LENS_DELETE_MESSAGE",
+                                                                @"将从该 App 容器移除约 %@。%@"),
+                                 WQMFormatBytes(bytes),
+                                 WQML(@"LENS_TRASH_NOTE",
+                                      @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")];
+    // A single file is one alert away from the bin; the typed word is reserved for
+    // batches and folders, where an accidental tap would cost more.
+    BOOL folder = NO;
+    for (NSDictionary *child in picked) {
+        if ([child[WQChildIsDirectoryKey] boolValue]) { folder = YES; break; }
+    }
+    if (WQMCleanDoubleConfirmEnabled() && (picked.count > 1 || folder)) {
+        NSString *word = WQML(@"LENS_DELETE_WORD", @"删除");
+        confirmation.finalTitle = WQML(@"LENS_DELETE_FINAL_TITLE", @"最终确认");
+        confirmation.finalMessage = [NSString stringWithFormat:WQML(@"LENS_DELETE_FINAL_MESSAGE",
+                                                                    @"这是第二次确认。请输入「%@」以删除 %lu 项。"),
+                                     word, (unsigned long)picked.count];
+        confirmation.finalActionTitle = WQML(@"LENS_DELETE_START", @"立即删除");
+        confirmation.requiredText = word;
+        __weak typeof(self) weakSelf = self;
+        confirmation.mismatchHandler = ^(__unused dispatch_block_t retry) {
+            [weakSelf presentMessage:WQML(@"LENS_DELETE_MISMATCH_TITLE", @"确认文字不匹配")
+                                body:WQML(@"LENS_DELETE_MISMATCH_MESSAGE", @"没有执行任何删除。")];
+        };
+    }
     __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_deleteGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_deleteGate acknowledgeScopeForOperation:operation]) return;
-        // A single file is one alert away from the bin; the typed word is reserved for
-        // batches and folders, where an accidental tap would cost more.
-        BOOL folder = NO;
-        for (NSDictionary *child in picked) {
-            if ([child[WQChildIsDirectoryKey] boolValue]) { folder = YES; break; }
-        }
-        BOOL needsTypedConfirmation = WQMCleanDoubleConfirmEnabled() && (picked.count > 1 || folder);
-        if (!needsTypedConfirmation) {
-            if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-            [self performDelete:items operation:operation];
-            return;
-        }
-        [self showFinalDeleteConfirmation:picked items:items operation:operation];
-    }]];
-    [self presentViewController:scope animated:YES completion:nil];
-}
-
-- (void)showFinalDeleteConfirmation:(NSArray<NSDictionary<NSString *, id> *> *)picked
-                              items:(NSArray<WQMSafeTrashItem *> *)items
-                          operation:(NSString *)operation
-{
-    NSString *word = WQML(@"LENS_DELETE_WORD", @"删除");
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"LENS_DELETE_FINAL_TITLE", @"最终确认")
-                         message:[NSString stringWithFormat:WQML(@"LENS_DELETE_FINAL_MESSAGE",
-                                                                 @"这是第二次确认。请输入「%@」以删除 %lu 项。"),
-                                  word, (unsigned long)picked.count]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = word;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_deleteGate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_DELETE_START", @"立即删除")
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [alert.textFields.firstObject.text
-                           stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:word]) {
-            [self presentMessage:WQML(@"LENS_DELETE_MISMATCH_TITLE", @"确认文字不匹配")
-                            body:WQML(@"LENS_DELETE_MISMATCH_MESSAGE", @"没有执行任何删除。")];
-            return;
-        }
-        if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-        [self performDelete:items operation:operation];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [confirmation beginForOperation:operation execute:^{ [weakSelf performDelete:items operation:operation]; }];
 }
 
 /// The container exactly as the scan recorded it. Nil when its identity was

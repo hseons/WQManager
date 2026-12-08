@@ -1,4 +1,5 @@
 #import "WQMAppScanner.h"
+#import "WQMPerf.h"
 #import "WQMScanHistory.h"
 #import "WQMAppModel.h"
 #import "WQMLanguageManager.h"
@@ -240,6 +241,8 @@ static dispatch_queue_t WQMScanQueue(void)
         WQMAppScanResult *result = [WQMAppScanResult new];
         report(WQML(@"SCAN_FINDING_CONTAINERS", @"正在查找 App 容器…"));
         WQMScanDiagStart(0);
+        WQM_PERF_BEGIN(perfScan);
+        WQM_PERF_BEGIN(perfStage);
 
 #if DEBUG
         if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
@@ -345,6 +348,7 @@ static dispatch_queue_t WQMScanQueue(void)
                        (unsigned long)found];
                 report(status);
             });
+        WQM_PERF_END(perfStage, @"apps.enumerate", @"%lu containers", (unsigned long)containers.count);
 
         if (cancellation.isCancelled) {
             result.cancelled = YES;
@@ -366,7 +370,12 @@ static dispatch_queue_t WQMScanQueue(void)
         }
 
         report(WQML(@"SCAN_READING_NAMES", @"正在读取 App 名称…"));
-        if (!wq_display_names_loaded()) wq_load_display_names();
+        WQM_PERF_RESTART(perfStage);
+        BOOL namesWereLoaded = wq_display_names_loaded();
+        if (!namesWereLoaded) wq_load_display_names();
+        WQM_PERF_END(perfStage, @"apps.names", @"%@", namesWereLoaded ? @"already loaded" : @"loaded now");
+        (void)namesWereLoaded;
+        WQM_PERF_RESTART(perfStage);
 
         NSString *home = [NSHomeDirectory() stringByResolvingSymlinksInPath];
         WQMScanDiagSetStage(0, @"loop");
@@ -388,6 +397,7 @@ static dispatch_queue_t WQMScanQueue(void)
             report([NSString stringWithFormat:WQML(@"SCAN_READING_PROGRESS", @"正在读取 %lu/%lu…"),
                     (unsigned long)index, (unsigned long)containers.count]);
 
+            WQM_PERF_BEGIN(perfItem);
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagAppend([NSString stringWithFormat:@"enter %lu/%lu %@\n",
                                (unsigned long)index, (unsigned long)containers.count,
@@ -446,11 +456,18 @@ static dispatch_queue_t WQMScanQueue(void)
                 (unsigned long)index, (unsigned long)containers.count,
                 (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0,
                 granted, container.lastPathComponent]);
+            WQM_PERF_ITEM(perfItem, @"apps.quick", bundleID ?: container.lastPathComponent,
+                          @"grant %.0f label %.0f measure %.0f ms, %llu bytes%@",
+                          (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, bytes,
+                          [deferred containsObject:app] ? @", over budget" : @"");
             [apps addObject:app];
             if (apps.count % 12 == 0) publish(apps);
         }
+        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget",
+                       (unsigned long)apps.count, (unsigned long)deferred.count);
         publish(apps);
 
+        WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
             NSUInteger done = 0;
             for (WQMAppModel *app in deferred) {
@@ -463,6 +480,7 @@ static dispatch_queue_t WQMScanQueue(void)
                         WQML(@"SCAN_DEFERRED_PROGRESS", @"正在统计大型 App %lu/%lu…"),
                         (unsigned long)done, (unsigned long)deferred.count]);
                 @autoreleasepool {
+                    WQM_PERF_BEGIN(perfItem);
                     NSString *path = app.containerPath;
                     if (path.length && wq_grant(path)) {
                         unsigned long long bytes = 0;
@@ -476,9 +494,11 @@ static dispatch_queue_t WQMScanQueue(void)
                         app.sizeKnown = measured != WQMeasureResultLimited;
                     }
                     if (path.length) wq_drop_grant(path);
+                    WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
                 }
                 publish(apps);
             }
+            WQM_PERF_FLUSH(perfStage, @"apps.deferred", @"%lu apps", (unsigned long)done);
         }
 
         for (WQMAppModel *app in apps) {
@@ -510,6 +530,8 @@ static dispatch_queue_t WQMScanQueue(void)
             }
         }
 
+        WQM_PERF_END(perfScan, @"apps.scan", @"%lu apps, %lu limited%@", (unsigned long)apps.count,
+                     (unsigned long)limited, result.cancelled ? @", cancelled" : @"");
         WQMScanDiagStop(result.cancelled ? @"cancelled" : @"done");
         dispatch_async(dispatch_get_main_queue(), ^{
             // Cancellation may arrive after the worker finishes but before delivery.

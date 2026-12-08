@@ -1,4 +1,5 @@
 #import "WQMGlobalFileSearchViewController.h"
+#import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
 #import "WQMBackupListCells.h"
@@ -863,6 +864,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     NSArray<WQMAppModel *> *apps = [_apps copy];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        WQM_PERF_BEGIN(perfScan);
         for (NSUInteger index = 0; index < apps.count; index++) {
             if (cancellation.cancelled) break;
             WQMAppModel *app = apps[index];
@@ -872,9 +874,12 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
             if (app.bundleIdentifier.length && app.accessAvailable && app.identityKnown) {
+                WQM_PERF_BEGIN(perfItem);
                 int access = WQMOpenAppContainer(app);
                 WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
                 if (access >= 0) close(access);
+                WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@",
+                              (unsigned long)catalog.files.count, catalog && !catalog.complete ? @", incomplete" : @"");
                 NSArray<WQMAuditFile *> *files = nil;
                 if (catalog) {
                     files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
@@ -899,6 +904,8 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                 [self updateScanProgressAnimated:YES];
             });
         }
+        WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@", (unsigned long)apps.count,
+                       cancellation.cancelled ? @", cancelled" : @"");
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || generation != self->_generation) return;

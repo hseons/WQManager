@@ -10,10 +10,8 @@
 
 static NSString *WQMStorageBytes(unsigned long long bytes)
 {
-    NSByteCountFormatter *formatter = [NSByteCountFormatter new];
-    formatter.countStyle = NSByteCountFormatterCountStyleFile;
-    formatter.allowedUnits = NSByteCountFormatterUseAll;
-    return [formatter stringFromByteCount:(long long)bytes];
+    // The same sizes as everywhere else, in the app's language.
+    return WQMFormatBytes(bytes);
 }
 
 @interface WQMStorageViewController ()

@@ -129,6 +129,11 @@
     textView.layer.cornerCurve = kCACornerCurveContinuous;
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
+    // A CGColor is fixed when it is read: take it again when the appearance changes.
+    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+    }];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;

@@ -24,27 +24,6 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
 }
 
 /// A symbol on a white disc, as the home screen draws app icons.
-static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
-{
-    UIView *disc = [UIView new];
-    disc.backgroundColor = UIColor.systemBackgroundColor;
-    disc.layer.cornerRadius = side / 2;
-    disc.userInteractionEnabled = NO;
-    disc.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:side * 0.38 weight:UIImageSymbolWeightMedium]]];
-    image.tintColor = UIColor.labelColor;
-    image.translatesAutoresizingMaskIntoConstraints = NO;
-    [disc addSubview:image];
-    [NSLayoutConstraint activateConstraints:@[
-        [disc.widthAnchor constraintEqualToConstant:side],
-        [disc.heightAnchor constraintEqualToConstant:side],
-        [image.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
-        [image.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
-    ]];
-    return disc;
-}
-
 /// A tappable grey card holding one action: a row (title and explanation
 /// beside the disc) or a tile (title under the disc).
 @interface WQMActionCard : UIControl
@@ -66,7 +45,10 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
         self.accessibilityLabel = title;
         self.accessibilityHint = subtitle;
 
-        UIView *disc = WQMActionsDisc(symbol, tile ? 42 : 44);
+        CGFloat side = tile ? 42 : 44;
+        UIView *disc = WQMMakeSymbolDisc(side, UIColor.systemBackgroundColor, symbol,
+                                         side * 0.38, UIImageSymbolWeightMedium, NULL);
+        disc.userInteractionEnabled = NO;
         UILabel *titleLabel = [UILabel new];
         titleLabel.text = title;
         titleLabel.textColor = UIColor.labelColor;
@@ -446,29 +428,15 @@ static UIView *WQMActionsDisc(NSString *symbol, CGFloat side)
 - (UIButton *)pillWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol
                     primary:(BOOL)primary action:(WQMAppAction)action
 {
-    // The primary pill is Liquid Glass; the other is plain with our own colours
-    // (the filled style recolours its text inside a sheet).
-    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
-                                          : [UIButtonConfiguration plainButtonConfiguration];
-    pill.title = title;
+    // Plain, not filled, for the other pill: the filled style recolours its text inside a sheet.
+    UIButtonConfiguration *pill = WQMPillConfiguration(primary, title, 16, UIFontTextStyleHeadline, 30);
     pill.subtitle = subtitle;
     pill.image = [UIImage systemImageNamed:symbol];
     pill.imagePadding = 8;
     pill.titlePadding = 1;
     pill.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
-    pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     pill.contentInsets = NSDirectionalEdgeInsetsMake(14, 14, 14, 14);
-    pill.baseForegroundColor = UIColor.labelColor;
-    if (!primary) {
-        pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMHairlineColor();
-        pill.background.strokeWidth = 1;
-    }
-    pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
-        NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
-        return attributes;
-    };
+    if (!primary) WQMPillApplyOutline(pill);
     pill.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
         NSMutableDictionary *attributes = [incoming mutableCopy];
         attributes[NSFontAttributeName] = WQMScaledFont(11, UIFontWeightRegular, UIFontTextStyleCaption2, 22);

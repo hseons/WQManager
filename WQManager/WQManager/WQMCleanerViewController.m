@@ -290,8 +290,13 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
-    [_scanCancellation cancel];
-    [_cleanCancellation cancel];
+    // Leaving the tab is not a reason to drop work. A clean runs to the end; the
+    // banner's Stop is the way to end it early, wherever the user is. A scan goes
+    // on in the background, so coming back shows the whole list rather than part
+    // of it. Only a page closed for good (the one-app cleaner popped off a stack)
+    // stops scanning, since nobody would see the result; a clean it started still
+    // finishes, and the banner and the history report it.
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) [_scanCancellation cancel];
 }
 
 /// The card and its figures, then the rows one after another, then the bar from below.
@@ -510,6 +515,12 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
                 if (mine && item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
             }
         }
+#if DEBUG
+        // UI tests tell a finished rescan from the previous one by this counter.
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
+            self.tableView.accessibilityValue = [NSString stringWithFormat:@"scan:%lu", (unsigned long)generation];
+        }
+#endif
         self->_status = status;
         [self.refreshControl endRefreshing];
         [self updateSummary];

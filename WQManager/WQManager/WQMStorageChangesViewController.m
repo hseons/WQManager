@@ -630,8 +630,7 @@ static NSString *WQMChangesSignedBytes(long long bytes)
 - (void)configureWithDate:(NSDate *)date bytes:(unsigned long long)bytes change:(NSNumber *)change
                     first:(BOOL)first last:(BOOL)last
 {
-    _dateLabel.text = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle
-                                                     timeStyle:NSDateFormatterShortStyle];
+    _dateLabel.text = WQMFormatDate(date, NSDateFormatterMediumStyle, NSDateFormatterShortStyle);
     _sizeLabel.text = WQMFormatBytes(bytes);
     long long delta = change.longLongValue;
     _changeLabel.text = change != nil ? WQMChangesSignedBytes(delta) : @"—";

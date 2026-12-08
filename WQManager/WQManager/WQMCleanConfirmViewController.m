@@ -210,6 +210,11 @@
         icon.layer.cornerCurve = kCACornerCurveContinuous;
         icon.layer.borderWidth = 2;
         icon.layer.borderColor = UIColor.systemBackgroundColor.CGColor;
+        // The ring between icons follows the sheet's background when the appearance changes.
+        [icon registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(UIImageView *view, __unused UITraitCollection *previous) {
+            view.layer.borderColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+        }];
         icon.clipsToBounds = YES;
         [icon.widthAnchor constraintEqualToConstant:32].active = YES;
         [icon.heightAnchor constraintEqualToConstant:32].active = YES;

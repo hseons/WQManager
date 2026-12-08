@@ -5,6 +5,7 @@
 
 #import "WQMContainerBrowserViewController.h"
 #import "WQMAppClosedPrompt.h"
+#import "WQMTwoStepConfirmation.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
@@ -25,7 +26,6 @@
 @end
 
 @interface WQMContainerBrowserViewController ()
-@property (nonatomic, strong) WQMConfirmationGate *gate;
 @end
 
 @implementation WQMContainerBrowserViewController
@@ -58,7 +58,6 @@
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 52;
     self.tableView.allowsMultipleSelectionDuringEditing = YES;
-    _gate = [WQMConfirmationGate new];
     [self updateNavigationItems];
     [self load];
 }
@@ -430,7 +429,6 @@
     // paths makes that item fail instead of moving something else.
     NSArray<WQMSafeTrashItem *> *items = [self captureRowsForTrash:rows];
     NSString *operation = NSUUID.UUID.UUIDString;
-    [self.gate beginForOperation:operation];
 
     NSString *title = [NSString stringWithFormat:WQML(@"BROWSER_TRASH_TITLE", @"将 %lu 项移到回收站？"),
                        (unsigned long)rows.count];
@@ -449,72 +447,29 @@
     // check cannot cover all of them: say so before anything moves.
     body = [NSString stringWithFormat:@"%@\n\n%@", body,
             WQML(@"BROWSER_TRASH_CLOSE_APPS", @"移动前请先完全关闭所有使用这个容器的 App。WQManager 只能检查已知的使用者是否在运行。")];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
-                                                                  message:body
-                                                           preferredStyle:UIAlertControllerStyleAlert];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = self;
+    confirmation.scopeTitle = title;
+    confirmation.scopeMessage = body;
+    // A single file is one alert away from the bin; batches and folders get the
+    // typed word because they can take a whole shared directory with them.
+    if (rows.count != 1 || folder) {
+        NSString *word = WQML(@"BROWSER_TRASH_WORD", @"移动");
+        confirmation.finalTitle = WQML(@"BROWSER_TRASH_FINAL_TITLE", @"最终确认");
+        confirmation.finalMessage = [NSString stringWithFormat:
+                                     WQML(@"BROWSER_TRASH_FINAL_MESSAGE",
+                                          @"这是第二次确认。请输入「%@」以移动 %lu 项。"),
+                                     word, (unsigned long)rows.count];
+        confirmation.finalActionTitle = WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站");
+        confirmation.requiredText = word;
+        __weak typeof(self) weakSelf = self;
+        confirmation.mismatchHandler = ^(__unused dispatch_block_t retry) {
+            [weakSelf presentMessage:WQML(@"BROWSER_TRASH_MISMATCH_TITLE", @"确认文字不匹配")
+                                body:WQML(@"BROWSER_TRASH_MISMATCH_MESSAGE", @"没有移动任何项目。")];
+        };
+    }
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                             style:UIAlertActionStyleCancel
-                                           handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self.gate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
-                                             style:UIAlertActionStyleDefault
-                                           handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self.gate acknowledgeScopeForOperation:operation]) return;
-        // A single file is one alert away from the bin; batches and folders get the
-        // typed word because they can take a whole shared directory with them.
-        if (rows.count == 1 && !folder) {
-            if (![self.gate authorizeExecutionForOperation:operation]) return;
-            [self performMoveToTrash:items operation:operation];
-            return;
-        }
-        [self showFinalTrashConfirmationForRows:rows items:items operation:operation];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)showFinalTrashConfirmationForRows:(NSArray<NSDictionary<NSString *, id> *> *)rows
-                                    items:(NSArray<WQMSafeTrashItem *> *)items
-                                operation:(NSString *)operation
-{
-    NSString *word = WQML(@"BROWSER_TRASH_WORD", @"移动");
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"BROWSER_TRASH_FINAL_TITLE", @"最终确认")
-                         message:[NSString stringWithFormat:
-                                  WQML(@"BROWSER_TRASH_FINAL_MESSAGE",
-                                       @"这是第二次确认。请输入「%@」以移动 %lu 项。"),
-                                  word, (unsigned long)rows.count]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = word;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                             style:UIAlertActionStyleCancel
-                                           handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self.gate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站")
-                                             style:UIAlertActionStyleDestructive
-                                           handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [alert.textFields.firstObject.text
-                           stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:word]) {
-            [self presentMessage:WQML(@"BROWSER_TRASH_MISMATCH_TITLE", @"确认文字不匹配")
-                            body:WQML(@"BROWSER_TRASH_MISMATCH_MESSAGE", @"没有移动任何项目。")];
-            return;
-        }
-        if (![self.gate authorizeExecutionForOperation:operation]) return;
-        [self performMoveToTrash:items operation:operation];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [confirmation beginForOperation:operation execute:^{ [weakSelf performMoveToTrash:items operation:operation]; }];
 }
 
 - (NSArray<WQMSafeTrashItem *> *)captureRowsForTrash:(NSArray<NSDictionary<NSString *, id> *> *)rows

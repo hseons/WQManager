@@ -3,6 +3,7 @@
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
+#import "WQMTwoStepConfirmation.h"
 #import "WQMAppClosedPrompt.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMBackupArchiveService.h"
@@ -182,25 +183,13 @@ static NSArray<UIColor *> *WQMBackupsSegmentColors(void)
 
 - (UIButton *)pillWithTitle:(NSString *)title symbol:(NSString *)symbol primary:(BOOL)primary
 {
-    // The primary pill is Liquid Glass; the other is plain with explicit colours.
-    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
-                                          : [UIButtonConfiguration plainButtonConfiguration];
-    pill.title = title;
+    UIButtonConfiguration *pill = WQMPillConfiguration(primary, title, 14, UIFontTextStyleSubheadline, 28);
     pill.image = [UIImage systemImageNamed:symbol
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
     pill.imagePadding = 6;
-    pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     pill.contentInsets = NSDirectionalEdgeInsetsMake(10, 15, 10, 15);
-    pill.baseForegroundColor = UIColor.labelColor;
-    if (!primary) {
-        // Soft grey on the white card.
-        pill.background.backgroundColor = WQMSoftFillColor();
-    }
-    pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
-        NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28);
-        return attributes;
-    };
+    // Soft grey on the white card.
+    if (!primary) pill.background.backgroundColor = WQMSoftFillColor();
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
     [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:40].active = YES;
@@ -494,7 +483,6 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     NSArray<WQMBackupsItem *> *_items;
     NSString *_query;
     WQMBackupsMode _mode;
-    WQMConfirmationGate *_recoveryGate;
     BOOL _recoveryPrompted;
     WQMBackupsOverviewView *_overview;
     UISegmentedControl *_dockedModeControl;
@@ -745,6 +733,16 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
             if (self->_entrancePending && self.view.window) [self playEntrance];
             // From here on the usage counts to a new value.
             self->_overview.animatesChanges = YES;
+#if DEBUG
+            // UI tests start some flows from a list that is already scrolled.
+            NSString *fixtureOffset = NSProcessInfo.processInfo.environment[@"WQM_UI_BACKUPS_SCROLL_OFFSET"];
+            if (fixtureOffset.length) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    CGFloat topInset = self.tableView.adjustedContentInset.top;
+                    [self.tableView setContentOffset:CGPointMake(0, -topInset + fixtureOffset.doubleValue) animated:YES];
+                });
+            }
+#endif
         });
     });
 }
@@ -1358,56 +1356,23 @@ static void WQMRemoveSharedImportSource(NSURL *url)
 {
     NSString *summary = [WQMRestoreService activeRecoverySummary];
     if (!summary) return;
-    _recoveryGate = [WQMConfirmationGate new];
-    NSString *operation = [@"recover:" stringByAppendingString:NSUUID.UUID.UUIDString];
-    if (![_recoveryGate beginForOperation:operation]) return;
-
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:WQML(@"RECOVERY_FOUND_TITLE", @"发现中断的恢复")
-                         message:[NSString stringWithFormat:
-                                  WQML(@"RECOVERY_FOUND_MESSAGE",
-                                       @"%@ 上次恢复没有正常完成。\n\n"
-                                        "可尝试用自动安全备份回滚目标数据。请先关闭目标 App。"),
-                                  summary]
-                  preferredStyle:UIAlertControllerStyleAlert];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = self;
+    confirmation.scopeTitle = WQML(@"RECOVERY_FOUND_TITLE", @"发现中断的恢复");
+    confirmation.scopeMessage = [NSString stringWithFormat:
+                                 WQML(@"RECOVERY_FOUND_MESSAGE",
+                                      @"%@ 上次恢复没有正常完成。\n\n"
+                                       "可尝试用自动安全备份回滚目标数据。请先关闭目标 App。"),
+                                 summary];
+    confirmation.scopeCancelTitle = WQML(@"RECOVERY_LATER", @"稍后处理");
+    confirmation.continueTitle = WQML(@"RECOVERY_CONTINUE", @"继续修复");
+    confirmation.finalTitle = WQML(@"RECOVERY_FINAL_TITLE", @"最终确认：回滚中断恢复");
+    confirmation.finalMessage = WQML(@"RECOVERY_FINAL_MESSAGE",
+                                     @"第二次确认。执行后会再次清空目标目录，并从恢复前自动安全备份复制数据。");
+    confirmation.finalActionTitle = WQML(@"RECOVERY_EXECUTE", @"执行回滚");
     __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"RECOVERY_LATER", @"稍后处理") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        [self->_recoveryGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"RECOVERY_CONTINUE", @"继续修复") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_recoveryGate acknowledgeScopeForOperation:operation]) return;
-        [self showFinalRecoveryConfirmation:operation];
-    }]];
-    [self presentViewController:scope animated:YES completion:nil];
-}
-
-- (void)showFinalRecoveryConfirmation:(NSString *)operation
-{
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"RECOVERY_FINAL_TITLE", @"最终确认：回滚中断恢复")
-                         message:WQML(@"RECOVERY_FINAL_MESSAGE",
-                                      @"第二次确认。执行后会再次清空目标目录，并从恢复前自动安全备份复制数据。")
-                  preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        [self->_recoveryGate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"RECOVERY_EXECUTE", @"执行回滚")
-                                             style:UIAlertActionStyleDestructive
-                                           handler:^(__unused UIAlertAction *a) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_recoveryGate authorizeExecutionForOperation:operation]) return;
-        [self runRecovery];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [confirmation beginForOperation:[@"recover:" stringByAppendingString:NSUUID.UUID.UUIDString]
+                            execute:^{ [weakSelf runRecovery]; }];
 }
 
 - (void)runRecovery

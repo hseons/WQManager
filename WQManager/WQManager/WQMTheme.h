@@ -50,6 +50,20 @@ FOUNDATION_EXPORT UIColor *WQMSoftFillColor(void);
 FOUNDATION_EXPORT UIColor *WQMHairlineColor(void);
 /// A label that follows Dynamic Type. `lines` is numberOfLines (0 for no limit).
 FOUNDATION_EXPORT UILabel *WQMMakeLabel(UIFont *font, UIColor *color, NSInteger lines);
+/// A circle of `diameter` filled with `fill`, with an SF Symbol centred in it.
+/// `pointSize` above 0 sets the symbol's size and `weight`; `symbol` may be nil
+/// when the image is set later through `imageOut`.
+FOUNDATION_EXPORT UIView *WQMMakeSymbolDisc(CGFloat diameter, UIColor *_Nullable fill, NSString *_Nullable symbol,
+                                            CGFloat pointSize, UIImageSymbolWeight weight,
+                                            UIImageView *_Nullable __strong *_Nullable imageOut);
+/// The capsule button of cards and sheets: Liquid Glass when `primary`, plain
+/// otherwise (the caller gives a plain pill its background). Label-coloured,
+/// with a semibold title of `titleSize` that follows Dynamic Type as `style`
+/// up to `maximum`. Image, padding and insets are the caller's.
+FOUNDATION_EXPORT UIButtonConfiguration *WQMPillConfiguration(BOOL primary, NSString *title, CGFloat titleSize,
+                                                              UIFontTextStyle style, CGFloat maximum);
+/// A plain pill on a grey page: the page's background with a hairline around it.
+FOUNDATION_EXPORT void WQMPillApplyOutline(UIButtonConfiguration *pill);
 
 #pragma mark - Motion
 

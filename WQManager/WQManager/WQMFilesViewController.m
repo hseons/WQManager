@@ -178,8 +178,8 @@
 {
     if (!_older) return _app ? _app.displayName : _backup.displayName;
     return [NSString stringWithFormat:@"%@ · %@ → %@", _backup.displayName,
-        [NSDateFormatter localizedStringFromDate:_older.createdAt dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle],
-        [NSDateFormatter localizedStringFromDate:_backup.createdAt dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
+        WQMFormatDate(_older.createdAt, NSDateFormatterShortStyle, NSDateFormatterShortStyle),
+        WQMFormatDate(_backup.createdAt, NSDateFormatterShortStyle, NSDateFormatterShortStyle)];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {

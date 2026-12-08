@@ -635,9 +635,7 @@ static NSString *const kWQMLibraryFolderName = @"Library";
         // no empty state is needed here.
         {
             WQMDirectorySnapshot *snapshot = self.snapshots[indexPath.row];
-            content.text = [NSDateFormatter localizedStringFromDate:snapshot.capturedAt
-                                                        dateStyle:NSDateFormatterMediumStyle
-                                                        timeStyle:NSDateFormatterMediumStyle];
+            content.text = WQMFormatDate(snapshot.capturedAt, NSDateFormatterMediumStyle, NSDateFormatterMediumStyle);
             content.secondaryText = [NSString stringWithFormat:
                 WQML(@"DIR_SNAPSHOT_ROW", @"%@ · %lu 个目录 · %lu 个文件"),
                 WQMFormatBytes(snapshot.totalBytes),

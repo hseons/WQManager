@@ -4,6 +4,7 @@
 //
 
 #import "WQMContainerOverviewService.h"
+#import "WQMPerf.h"
 #import "WQAccessSafety.h"
 #import "WQLaunchServices.h"
 
@@ -103,8 +104,10 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
                    completion:(void (^)(WQMContainerOverviewResult *result))completion
 {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        WQM_PERF_BEGIN(perfBuild);
         WQMContainerOverviewResult *result = [self buildSynchronouslyWithCancellation:cancellation
                                                                              progress:progress];
+        WQM_PERF_END(perfBuild, @"containers.overview", @"%@", cancellation.isCancelled ? @"cancelled" : @"done");
         if (completion) completion(result);
     });
 }
