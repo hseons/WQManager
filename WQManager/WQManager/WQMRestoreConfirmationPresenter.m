@@ -1,6 +1,7 @@
 #import "WQMRestoreConfirmationPresenter.h"
 
 #import "WQMAppClosedPrompt.h"
+#import "WQMTwoStepConfirmation.h"
 #import <UIKit/UIKit.h>
 
 #import "WQMAccessViewController.h"
@@ -30,7 +31,6 @@ NSString *WQMLoadProfileConfirmationLine(void)
 
 @implementation WQMRestoreConfirmationPresenter
 {
-    WQMConfirmationGate *_gate;
     __weak UINavigationController *_navigationController;
     void (^_completion)(BOOL restored);
     WQMAppModel *_pendingApp;
@@ -53,10 +53,7 @@ NSString *WQMLoadProfileConfirmationLine(void)
     _completion = [completion copy];
     _pendingApp = app;
 
-    _gate = [WQMConfirmationGate new];
     NSString *operation = [@"restore:" stringByAppendingString:NSUUID.UUID.UUIDString];
-    if (![_gate beginForOperation:operation]) return;
-
     NSString *separator = WQML(@"LIST_SEPARATOR", @"、");
     NSString *message = [NSString stringWithFormat:
         WQML(@"WORKBENCH_CONFIRM_SCOPE", @"目标 App：%@（%@）\n\n写回范围：%@\n\n执行前会先备份当前数据。请保持目标 App 关闭。"),
@@ -70,72 +67,30 @@ NSString *WQMLoadProfileConfirmationLine(void)
     }
     message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
 
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:WQML(@"RESTORE_SCOPE_TITLE", @"恢复范围确认")
-                         message:message preferredStyle:UIAlertControllerStyleAlert];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.scopeTitle = WQML(@"RESTORE_SCOPE_TITLE", @"恢复范围确认");
+    confirmation.scopeMessage = message;
+    confirmation.finalTitle = WQML(@"RESTORE_FINAL_TITLE", @"最终确认：替换 App 数据");
+    confirmation.finalMessage = [NSString stringWithFormat:
+                                 WQML(@"WORKBENCH_CONFIRM_FINAL",
+                                      @"选定范围内的当前数据将被替换或清空。\n\n"
+                                       "请输入 App 名称“%@”以确认执行。"), app.displayName];
+    confirmation.finalActionTitle = WQML(@"RESTORE_REPLACE_ACTION", @"替换数据");
+    confirmation.requiredText = app.displayName;
+    confirmation.fieldDisablesAutocapitalization = YES;
+    confirmation.mismatchHandler = ^(dispatch_block_t retry) {
+        UIAlertController *error = [UIAlertController
+            alertControllerWithTitle:WQML(@"RESTORE_NAME_MISMATCH_TITLE", @"名称不匹配")
+                             message:WQML(@"RESTORE_NAME_MISMATCH_MESSAGE", @"没有执行任何操作，请重新确认。")
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [error addAction:[UIAlertAction actionWithTitle:WQML(@"REENTER", @"重新输入")
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *a) { retry(); }]];
+        [WQMAlertPresenter presentViewController:error animated:YES completion:nil];
+    };
+    // Shown wherever the user is: a restore can be confirmed after its page changed.
     __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self->_gate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_gate acknowledgeScopeForOperation:operation]) return;
-        [self showFinalForBackup:backup app:app operation:operation];
-    }]];
-    [WQMAlertPresenter presentViewController:scope animated:YES completion:nil];
-}
-
-- (void)showFinalForBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app operation:(NSString *)operation
-{
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"WORKBENCH_CONFIRM_FINAL",
-                              @"选定范围内的当前数据将被替换或清空。\n\n"
-                               "请输入 App 名称“%@”以确认执行。"), app.displayName];
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"RESTORE_FINAL_TITLE", @"最终确认：替换 App 数据")
-                         message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = app.displayName;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self->_gate cancel];
-    }]];
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"RESTORE_REPLACE_ACTION", @"替换数据")
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:
-                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:app.displayName]) {
-            UIAlertController *error = [UIAlertController
-                alertControllerWithTitle:WQML(@"RESTORE_NAME_MISMATCH_TITLE", @"名称不匹配")
-                                 message:WQML(@"RESTORE_NAME_MISMATCH_MESSAGE", @"没有执行任何操作，请重新确认。")
-                          preferredStyle:UIAlertControllerStyleAlert];
-            [error addAction:[UIAlertAction actionWithTitle:WQML(@"REENTER", @"重新输入")
-                                                      style:UIAlertActionStyleDefault
-                                                    handler:^(__unused UIAlertAction *a) {
-                [self showFinalForBackup:backup app:app operation:operation];
-            }]];
-            [WQMAlertPresenter presentViewController:error animated:YES completion:nil];
-            return;
-        }
-        if (![self->_gate authorizeExecutionForOperation:operation]) return;
-        [self confirmTargetClosedThenRestore:backup app:app];
-    }]];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+    [confirmation beginForOperation:operation execute:^{ [weakSelf confirmTargetClosedThenRestore:backup app:app]; }];
 }
 
 /// When the system will not say whether the target runs, the user has to vouch
@@ -211,6 +166,9 @@ NSString *WQMLoadProfileConfirmationLine(void)
                     finish();
                     UINavigationController *navigation = self ? self->_navigationController : nil;
                     if (!navigation) return;
+                    // The result shows wherever the user is now; bring the tab the restore
+                    // started from forward, so the page does not open out of sight.
+                    if (navigation.tabBarController) navigation.tabBarController.selectedViewController = navigation;
                     [navigation pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
                 }]];
             }

@@ -131,25 +131,6 @@ static BOOL WQMBackupLargeText(UITraitCollection *traits)
 }
 
 /// The kind of a backup as a symbol on a disc; the safety backup is orange.
-static UIView *WQMBackupKindDisc(CGFloat side, UIImageView *__strong *imageOut)
-{
-    UIView *disc = [UIView new];
-    disc.layer.cornerRadius = side / 2;
-    disc.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageView *image = [UIImageView new];
-    image.contentMode = UIViewContentModeCenter;
-    image.translatesAutoresizingMaskIntoConstraints = NO;
-    [disc addSubview:image];
-    [NSLayoutConstraint activateConstraints:@[
-        [disc.widthAnchor constraintEqualToConstant:side],
-        [disc.heightAnchor constraintEqualToConstant:side],
-        [image.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
-        [image.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
-    ]];
-    *imageOut = image;
-    return disc;
-}
-
 static void WQMBackupSetKind(UIImageView *image, WQMBackupRecord *backup, CGFloat pointSize)
 {
     image.image = [UIImage systemImageNamed:WQMBackupKindSymbol(backup)
@@ -197,7 +178,20 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 
 #pragma mark - Icon disc
 
-@implementation WQMBackupIconDisc
+/// The skeleton's two tones, a step apart in light and in dark.
+static UIColor *WQMBackupSkeletonColor(BOOL highlight)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        CGFloat white = dark ? (highlight ? 0.22 : 0.16) : (highlight ? 0.965 : 0.91);
+        return [UIColor colorWithWhite:white alpha:1];
+    }];
+}
+
+@implementation WQMBackupIconDisc {
+    UIView *_skeleton;
+    CAGradientLayer *_shimmer;
+}
 
 - (instancetype)initWithDiameter:(CGFloat)diameter iconSide:(CGFloat)side
 {
@@ -229,6 +223,117 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 - (void)setBundleIdentifier:(NSString *)bundleIdentifier displayName:(NSString *)displayName
 {
     _iconView.image = [WQMAppIconService iconForBundleIdentifier:bundleIdentifier displayName:displayName];
+}
+
+- (void)showIconForBundleIdentifier:(NSString *)bundleIdentifier
+                        displayName:(NSString *)displayName
+                           animated:(BOOL)animated
+{
+    if ([WQMAppIconService iconStateForBundleIdentifier:bundleIdentifier] == WQMAppIconStateLoading) {
+        [_iconView.layer removeAnimationForKey:@"wqm.arrive"];
+        _iconView.image = nil;
+        [self showSkeleton];
+        return;
+    }
+    BOOL replacing = _skeleton && !_skeleton.hidden;
+    _iconView.image = [WQMAppIconService iconForBundleIdentifier:bundleIdentifier displayName:displayName];
+    BOOL play = animated && replacing && self.window != nil;
+    [self hideSkeletonAnimated:play];
+    if (play) [self playArrival];
+}
+
+- (void)showSkeleton
+{
+    if (!_skeleton) {
+        _skeleton = [UIView new];
+        _skeleton.layer.cornerRadius = _iconView.layer.cornerRadius;
+        _skeleton.layer.cornerCurve = kCACornerCurveContinuous;
+        _skeleton.clipsToBounds = YES;
+        _skeleton.userInteractionEnabled = NO;
+        _skeleton.translatesAutoresizingMaskIntoConstraints = NO;
+        _shimmer = [CAGradientLayer layer];
+        _shimmer.startPoint = CGPointMake(0, 0.5);
+        _shimmer.endPoint = CGPointMake(1, 0.5);
+        _shimmer.locations = @[@0.3, @0.5, @0.7];
+        [_skeleton.layer addSublayer:_shimmer];
+        [self addSubview:_skeleton];
+        [NSLayoutConstraint activateConstraints:@[
+            [_skeleton.leadingAnchor constraintEqualToAnchor:_iconView.leadingAnchor],
+            [_skeleton.trailingAnchor constraintEqualToAnchor:_iconView.trailingAnchor],
+            [_skeleton.topAnchor constraintEqualToAnchor:_iconView.topAnchor],
+            [_skeleton.bottomAnchor constraintEqualToAnchor:_iconView.bottomAnchor],
+        ]];
+        // CGColors in the shimmer do not follow light / dark on their own.
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                           withAction:@selector(updateSkeletonColors)];
+    }
+    [_skeleton.layer removeAllAnimations];
+    _skeleton.hidden = NO;
+    _skeleton.alpha = 1;
+    [self updateSkeletonColors];
+    [_shimmer removeAnimationForKey:@"wqm.shimmer"];
+    if (WQMTheme.shouldReduceMotion) return;   // A still skeleton: no sweep.
+    CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"locations"];
+    sweep.fromValue = @[@-0.6, @-0.4, @-0.2];
+    sweep.toValue = @[@1.2, @1.4, @1.6];
+    sweep.duration = 1.3;
+    sweep.repeatCount = HUGE_VALF;
+    [_shimmer addAnimation:sweep forKey:@"wqm.shimmer"];
+}
+
+- (void)hideSkeletonAnimated:(BOOL)animated
+{
+    if (!_skeleton || _skeleton.hidden) return;
+    if (!animated) {
+        [_shimmer removeAnimationForKey:@"wqm.shimmer"];
+        _skeleton.hidden = YES;
+        return;
+    }
+    [UIView animateWithDuration:0.2 animations:^{
+        self->_skeleton.alpha = 0;
+    } completion:^(BOOL finished) {
+        if (!finished || self->_skeleton.alpha > 0) return;
+        [self->_shimmer removeAnimationForKey:@"wqm.shimmer"];
+        self->_skeleton.hidden = YES;
+        self->_skeleton.alpha = 1;
+    }];
+}
+
+/// 92% → 102% → 100% with a fade, about a third of a second. Reduce Motion: the fade alone.
+- (void)playArrival
+{
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @0;
+    fade.toValue = @1;
+    if (WQMTheme.shouldReduceMotion) {
+        fade.duration = 0.2;
+        [_iconView.layer addAnimation:fade forKey:@"wqm.arrive"];
+        return;
+    }
+    CAKeyframeAnimation *scale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+    scale.values = @[@0.92, @1.02, @1.0];
+    scale.keyTimes = @[@0, @0.7, @1];
+    CAAnimationGroup *arrive = [CAAnimationGroup animation];
+    arrive.animations = @[fade, scale];
+    arrive.duration = 0.35;
+    arrive.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
+    [_iconView.layer addAnimation:arrive forKey:@"wqm.arrive"];
+}
+
+- (void)updateSkeletonColors
+{
+    if (!_skeleton) return;
+    UITraitCollection *traits = self.traitCollection;
+    UIColor *base = [WQMBackupSkeletonColor(NO) resolvedColorWithTraitCollection:traits];
+    UIColor *light = [WQMBackupSkeletonColor(YES) resolvedColorWithTraitCollection:traits];
+    _shimmer.colors = @[(id)base.CGColor, (id)light.CGColor, (id)base.CGColor];
+    _skeleton.backgroundColor = base;
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    if (_skeleton) _shimmer.frame = _skeleton.bounds;
 }
 
 @end
@@ -468,7 +573,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
         [self.body addSubview:_row];
 
         UIImageView *kindImage = nil;
-        _kindDisc = WQMBackupKindDisc(34, &kindImage);
+        _kindDisc = WQMMakeSymbolDisc(34, nil, nil, 0, UIImageSymbolWeightUnspecified, &kindImage);
         _kindImage = kindImage;
         _titleLabel = [UILabel new];
         _titleLabel.numberOfLines = 0;
@@ -717,7 +822,7 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
     if (self) {
         _disc = [[WQMBackupIconDisc alloc] initWithDiameter:42 iconSide:28];
         UIImageView *badgeImage = nil;
-        _badge = WQMBackupKindDisc(22, &badgeImage);
+        _badge = WQMMakeSymbolDisc(22, nil, nil, 0, UIImageSymbolWeightUnspecified, &badgeImage);
         _badgeImage = badgeImage;
         _badge.backgroundColor = UIColor.systemBackgroundColor;
         _badge.layer.borderWidth = 2;

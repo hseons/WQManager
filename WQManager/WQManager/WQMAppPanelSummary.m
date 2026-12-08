@@ -1,4 +1,5 @@
 #import "WQMAppPanelSummary.h"
+#import "WQMPerf.h"
 
 #import "WQAccess.h"
 #import "WQMAppModel.h"
@@ -151,6 +152,7 @@ static NSString *WQMAppPanelRelativeDay(NSDate *date)
     // 便宜的部分（读 plist）先出来，面板不必等缓存遍历。
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         if (cancellation.isCancelled) return;
+        WQM_PERF_BEGIN(perfStep);
         WQMAppPanelSummary *summary = [WQMAppPanelSummary new];
         summary.dataBytes = dataBytes;
         summary.sizeKnown = sizeKnown;
@@ -178,12 +180,15 @@ static NSString *WQMAppPanelRelativeDay(NSDate *date)
             }
         }
 
+        WQM_PERF_END(perfStep, @"panel.records", @"%@: history, %lu backups, trash",
+                     bundleIdentifier, (unsigned long)backupCount);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (cancellation.isCancelled) return;
             if (progress) progress(summary);
         });
 
         // 缓存体积按需量一次；量到哪算哪，不阻塞上面的数字。
+        WQM_PERF_RESTART(perfStep);
         if (containerPath.length) {
             unsigned long long cacheBytes = 0;
             BOOL limited = NO;
@@ -204,6 +209,8 @@ static NSString *WQMAppPanelRelativeDay(NSDate *date)
             }
             summary.cacheBytes = @(cacheBytes);
             summary.cacheLimited = limited;
+            WQM_PERF_END(perfStep, @"panel.cache", @"%@: %llu bytes%@", bundleIdentifier, cacheBytes,
+                         limited ? @", limited" : @"");
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{

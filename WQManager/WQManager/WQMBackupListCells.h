@@ -93,6 +93,12 @@ typedef NS_OPTIONS(NSUInteger, WQMBackupCardEdges) {
 - (instancetype)initWithDiameter:(CGFloat)diameter iconSide:(CGFloat)side;
 @property (nonatomic, strong, readonly) UIImageView *iconView;
 - (void)setBundleIdentifier:(nullable NSString *)bundleIdentifier displayName:(nullable NSString *)displayName;
+/// Like setBundleIdentifier:displayName:, but a loading icon shows a shimmering
+/// skeleton instead of a letter tile, and with `animated` the icon pops in when
+/// it replaces the skeleton on screen. A cached icon just shows.
+- (void)showIconForBundleIdentifier:(nullable NSString *)bundleIdentifier
+                        displayName:(nullable NSString *)displayName
+                           animated:(BOOL)animated;
 @end
 
 NS_ASSUME_NONNULL_END

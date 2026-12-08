@@ -5,22 +5,6 @@
 #import "WQMTheme.h"
 
 /// A round disc with a monochrome symbol, as at the head of the Apps rows.
-static UIView *WQMToolsDisc(NSString *symbol, UIColor *fill, CGFloat diameter)
-{
-    UIImageView *disc = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]]];
-    disc.tintColor = UIColor.labelColor;
-    disc.contentMode = UIViewContentModeCenter;
-    disc.backgroundColor = fill;
-    disc.layer.cornerRadius = diameter / 2;
-    disc.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[[disc.widthAnchor constraintEqualToConstant:diameter],
-                                              [disc.heightAnchor constraintEqualToConstant:diameter]]];
-    [disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [disc setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    return disc;
-}
-
 static UIImageView *WQMToolsChevron(UIFontTextStyle style)
 {
     UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
@@ -87,7 +71,7 @@ static NSString *WQMToolsSignedBytes(long long change)
         // The words take the spare width; the figure's capsule stays as tight as its text.
         [text setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
 
-        NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(symbol, UIColor.systemBackgroundColor, 48), text] mutableCopy];
+        NSMutableArray<UIView *> *parts = [@[WQMMakeSymbolDisc(48, UIColor.systemBackgroundColor, symbol, 17, UIImageSymbolWeightMedium, NULL), text] mutableCopy];
         if (value.length) {
             UILabel *figure = WQMMakeLabel(WQMScaledFont(13.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 24),
                                             UIColor.labelColor, 1);
@@ -250,7 +234,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     [text setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
     [name setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
 
-    NSMutableArray<UIView *> *parts = [@[WQMToolsDisc(@"chart.line.uptrend.xyaxis", WQMSoftFillColor(), 48), text] mutableCopy];
+    NSMutableArray<UIView *> *parts = [@[WQMMakeSymbolDisc(48, WQMSoftFillColor(), @"chart.line.uptrend.xyaxis", 17, UIImageSymbolWeightMedium, NULL), text] mutableCopy];
     if (_change && _samples.count >= 2) {
         WQMSparklineView *line = [WQMSparklineView new];
         [line setValues:_samples color:change == 0 ? UIColor.secondaryLabelColor : tone];

@@ -34,10 +34,8 @@ static NSString *WQMTrashAppName(NSString *bundleIdentifier)
 
 static NSString *WQMTrashBytes(unsigned long long bytes)
 {
-    NSByteCountFormatter *formatter = [NSByteCountFormatter new];
-    formatter.countStyle = NSByteCountFormatterCountStyleFile;
-    formatter.allowedUnits = NSByteCountFormatterUseAll;
-    return [formatter stringFromByteCount:(long long)bytes];
+    // The same sizes as everywhere else, in the app's language.
+    return WQMFormatBytes(bytes);
 }
 
 @interface WQMTrashViewController ()
@@ -162,10 +160,10 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
     WQMTrashSession *session = self.sessions[(NSUInteger)section];
-    NSDateFormatter *formatter = [NSDateFormatter new];
-    formatter.locale = NSLocale.currentLocale;
-    formatter.dateFormat = WQML(@"LENS_TRASH_DATE_FORMAT", @"M月d日 HH:mm");
-    NSString *when = [formatter stringFromDate:session.createdAt];
+    NSString *when = session.createdAt
+        ? [[WQMLanguageManager sharedManager] formattedDate:session.createdAt template:nil
+                                                    format:WQML(@"LENS_TRASH_DATE_FORMAT", @"M月d日 HH:mm")]
+        : @"";
     if (!session.sourcePath.length) {
         return [NSString stringWithFormat:@"%@ · %@", when, WQML(@"LENS_TRASH_UNKNOWN_SOURCE", @"原位置未知")];
     }

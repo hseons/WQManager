@@ -5,7 +5,9 @@
 //
 
 #import "WQLaunchServices.h"
+#import "WQMPerf.h"
 #import "WQAccess.h"
+#import "WQLSInlineString.h"
 #import <stdlib.h>
 #import <string.h>
 #import <sys/stat.h>
@@ -473,7 +475,27 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     };
     NSDictionary *display = nil, *bundleName = nil, *containers = nil, *bundlePaths = nil;
     size_t chosen = 0;
+    NSUInteger chosenInline = 0, chosenTableDisplay = 0;
+    NSArray<NSString *> *chosenUndecoded = @[];
     for (size_t l = 0; l < kWQLSLayoutCount; l++) {
+        // Short ASCII names (five letters or fewer) are kept inside the reference
+        // itself, tagged 01, instead of in the string table: see WQLSInlineString.
+        // Apps that got a name this way, counted once however many of their fields used it.
+        NSMutableSet<NSString *> *layoutInlineApps = [NSMutableSet new];
+        NSMutableArray<NSString *> *layoutUndecoded = [NSMutableArray new];
+        // Display names read from the string table. A wrong layout reads arbitrary
+        // words, and about one in eleven of those decodes as a "valid" short name,
+        // so only these count when two layouts map the same number of containers.
+        NSUInteger layoutTableDisplay = 0;
+        NSString *(^nameFor)(uint32_t, BOOL *) = ^NSString *(uint32_t ref, BOOL *isInline) {
+            *isInline = NO;
+            if (!(ref & 3)) return strings[@(ref >> 2)];
+            if (!WQLSIsInlineString(ref)) return nil;
+            NSString *inlineName = WQLSInlineString(ref);
+            if (inlineName) *isInline = YES;
+            else if (layoutUndecoded.count < 8) [layoutUndecoded addObject:[NSString stringWithFormat:@"0x%08x", ref]];
+            return inlineName;
+        };
         NSMutableDictionary *layoutDisplay = [NSMutableDictionary new], *layoutBundleName = [NSMutableDictionary new];
         NSMutableDictionary *layoutBundlePaths = [NSMutableDictionary new];
         NSMutableDictionary<NSString *, id> *layoutContainers = [NSMutableDictionary new];
@@ -500,12 +522,17 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
             NSString *bid = strings[@(r[i] >> 2)];
             if (!wq_looks_like_bundle_id(bid)) continue;
             if (r[i + 3] && !(r[i + 3] & 3)) claim(pathFor(r[i + 3]), bid, @"/Data/Application/");
-            NSString *nm = (r[i + 1] & 3) ? nil : strings[@(r[i + 1] >> 2)];
-            NSString *dn = (r[i + 2] & 3) ? nil : strings[@(r[i + 2] >> 2)];
+            BOOL nameInline = NO, displayInline = NO;
+            NSString *nm = nameFor(r[i + 1], &nameInline);
+            NSString *dn = nameFor(r[i + 2], &displayInline);
             NSString *safeDisplay = wq_safe_name(dn);
             NSString *safeBundleName = wq_safe_name(nm);
-            if (safeDisplay && !layoutDisplay[bid]) layoutDisplay[bid] = safeDisplay;
+            if (safeDisplay && !layoutDisplay[bid]) {
+                layoutDisplay[bid] = safeDisplay;
+                if (!displayInline) layoutTableDisplay++;
+            }
             if (safeBundleName && !layoutBundleName[bid]) layoutBundleName[bid] = safeBundleName;
+            if ((nameInline && safeBundleName) || (displayInline && safeDisplay)) [layoutInlineApps addObject:bid];
             id appPath = (r[i + 4] && !(r[i + 4] & 3)) ? appPathStrings[@(r[i + 4] >> 2)] : nil;
             if ([appPath isKindOfClass:NSString.class] && !layoutBundlePaths[bid]) {
                 NSString *clean = [appPath hasSuffix:@"/"] ? [appPath substringToIndex:[appPath length] - 1] : appPath;
@@ -516,12 +543,15 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
         for (NSString *path in layoutContainers.allKeys)
             if (layoutContainers[path] == NSNull.null) [layoutContainers removeObjectForKey:path];
         if (!containers || layoutContainers.count > containers.count ||
-            (layoutContainers.count == containers.count && layoutDisplay.count > display.count)) {
+            (layoutContainers.count == containers.count && layoutTableDisplay > chosenTableDisplay)) {
             display = layoutDisplay;
             bundleName = layoutBundleName;
             bundlePaths = layoutBundlePaths;
             containers = layoutContainers;
             chosen = l;
+            chosenInline = layoutInlineApps.count;
+            chosenTableDisplay = layoutTableDisplay;
+            chosenUndecoded = [layoutUndecoded copy];
         }
     }
     // A few Apple apps' names, to check the name fields of a new layout.
@@ -533,6 +563,14 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     if (samples.count) wq_log(@"names: sample: %@", [samples componentsJoinedByString:@", "]);
     wq_ls_log_summary(b, n, @(kWQLSLayouts[chosen].label), layoutRecs[chosen].length / (5 * sizeof(uint32_t)),
                       layoutPlugins[chosen].length / (2 * sizeof(uint32_t)), display.count, containers.count);
+    // A count, and at most eight raw values that could not be decoded, to find the
+    // codes still unknown. Those values still give away the letters of a short
+    // name that the rules do cover; nothing else about the app is logged.
+    if (chosenInline || chosenUndecoded.count) {
+        wq_log(@"names: %lu apps with inline short names decoded%@", (unsigned long)chosenInline,
+               chosenUndecoded.count ? [NSString stringWithFormat:@"; not decoded: %@",
+                                        [chosenUndecoded componentsJoinedByString:@", "]] : @"");
+    }
     if (bundlePathsOut) *bundlePathsOut = [bundlePaths copy];
     if (displayOut) *displayOut = [display copy];
     if (bundleNameOut) *bundleNameOut = [bundleName copy];
@@ -630,6 +668,7 @@ static void wq_load_ls_names_locked(void)
     }
 
     NSString *error = nil;
+    WQM_PERF_BEGIN(perfParse);
     NSData *data = wq_read(path, kWQLSMaxStoreBytes + 1, &error);
     if (!data || data.length > kWQLSMaxStoreBytes) {
         wq_ls_clear_snapshot_if_changed(snapshotChanged);
@@ -638,7 +677,9 @@ static void wq_load_ls_names_locked(void)
     }
 
     NSDictionary *display = nil, *bundleName = nil, *containers = nil, *bundlePaths = nil;
-    if (!wq_parse_ls_store(data, &display, &bundleName, &containers, &bundlePaths)) {
+    BOOL parsed = wq_parse_ls_store(data, &display, &bundleName, &containers, &bundlePaths);
+    WQM_PERF_END(perfParse, @"ls.read+parse", @"names, %lu bytes", (unsigned long)data.length);
+    if (!parsed) {
         wq_ls_clear_snapshot_if_changed(snapshotChanged);
         wq_ls_note_failure(now, wq_ls_error(path, @"store rejected by bounded parser"));
         return;
@@ -793,13 +834,16 @@ NSArray<NSString *> *wq_ls_container_paths(NSString *storeHint)
     NSString *path = storeHint.length ? storeHint : [defaults stringForKey:kWQLSStoreKey];
     if (!path.length) return nil;
     NSString *error = nil;
+    WQM_PERF_BEGIN(perfParse);
     NSData *data = wq_read(path, kWQLSMaxStoreBytes + 1, &error);
     if (!data || data.length > kWQLSMaxStoreBytes) {
         wq_log(@"names: cannot read %@ (%@)", path, error ?: @"too large");
         return nil;
     }
     NSDictionary *containers = nil;
-    if (!wq_parse_ls_store(data, NULL, NULL, &containers, NULL) || containers.count < 2) return nil;
+    BOOL parsed = wq_parse_ls_store(data, NULL, NULL, &containers, NULL);
+    WQM_PERF_END(perfParse, @"ls.read+parse", @"container list, %lu bytes", (unsigned long)data.length);
+    if (!parsed || containers.count < 2) return nil;
     if (storeHint.length) {
         [defaults setObject:storeHint forKey:kWQLSStoreKey];
         [defaults removeObjectForKey:kWQLSMissKey];

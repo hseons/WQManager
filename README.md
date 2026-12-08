@@ -219,6 +219,8 @@ your GitHub theme: light or dark.
 - An overview card at the top shows how much space all apps' data takes and how much of the iPhone is in use, with Storage Changes and Backups cards and a way into the tools below it.
 - Tap an app and its actions slide up from the bottom. **At a glance** in that panel shows the 7-day change, backups, cache and recycle bin; tap any tile to go straight to it.
 - The list has more sort orders, and the cards at the top tuck away while you search so the keyboard no longer covers the results.
+- Apps with short names now show their real names instead of their Bundle ID.
+- On iOS 26, Apple's own apps use the icon the system has already rendered, so their glyphs no longer go missing; icons that are still loading show a placeholder shimmer.
 
 **Tools**
 
@@ -241,6 +243,7 @@ your GitHub theme: light or dark.
 - The space you have selected is shown live in the ring and the bottom bar.
 - Cleaning is confirmed with a long press to avoid accidental taps, and progress is shown app by app.
 - When cleaning finishes, you can jump straight to the operation history.
+- Switching to another tab no longer stops a clean or a scan; it carries on in the background.
 
 **History and Settings**
 
@@ -260,6 +263,7 @@ your GitHub theme: light or dark.
 - Fixes apps not being listed, and names appearing garbled, on iOS 26.5.
 - Fixes a crash on iOS 26 when the Apps and Backups screens placed the search button.
 - The share inbox and the recycle bin now use the App Group the build is actually signed with.
+- Dates and sizes follow the language chosen in the app, and borders update when you switch between light and dark appearance.
 
 ## New in 0.6.2
 

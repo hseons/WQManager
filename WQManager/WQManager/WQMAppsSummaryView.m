@@ -690,11 +690,8 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
     NSString *headline, *detail;
     if (backup) {
         headline = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_COUNT", @"%lu 份备份"), (unsigned long)count];
-        NSDateFormatter *formatter = [NSDateFormatter new];
-        formatter.locale = NSLocale.currentLocale;
-        [formatter setLocalizedDateFormatFromTemplate:@"MMMd"];
         detail = [NSString stringWithFormat:WQML(@"BACKUP_CHIP_LATEST", @"最近 %@"),
-                  [formatter stringFromDate:backup.createdAt]];
+                  [[WQMLanguageManager sharedManager] formattedDate:backup.createdAt template:@"MMMd" format:nil]];
     } else {
         headline = WQML(@"TAB_BACKUPS", @"备份");
         detail = WQML(@"BACKUP_TILE_EMPTY", @"还没有备份");

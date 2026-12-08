@@ -210,26 +210,12 @@
 
 - (UIButton *)pillWithTitle:(NSString *)title symbol:(NSString *)symbol primary:(BOOL)primary
 {
-    // The primary pill is Liquid Glass; the other is plain with explicit colours.
-    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
-                                          : [UIButtonConfiguration plainButtonConfiguration];
-    pill.title = title;
+    UIButtonConfiguration *pill = WQMPillConfiguration(primary, title, 15, UIFontTextStyleHeadline, 30);
     pill.image = [UIImage systemImageNamed:symbol
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]];
     pill.imagePadding = 6;
-    pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     pill.contentInsets = NSDirectionalEdgeInsetsMake(14, 14, 14, 14);
-    pill.baseForegroundColor = UIColor.labelColor;
-    if (!primary) {
-        pill.background.backgroundColor = UIColor.systemBackgroundColor;
-        pill.background.strokeColor = WQMHairlineColor();
-        pill.background.strokeWidth = 1;
-    }
-    pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
-        NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleHeadline, 30);
-        return attributes;
-    };
+    if (!primary) WQMPillApplyOutline(pill);
     UIButton *button = [UIButton buttonWithConfiguration:pill primaryAction:nil];
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
     return button;

@@ -1819,8 +1819,11 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                 [failure addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力")
                                                           style:UIAlertActionStyleDefault
                                                         handler:^(__unused UIAlertAction *action) {
-                    [self.navigationController pushViewController:
-                        [[WQMAccessViewController alloc] initWithApp:app] animated:YES];
+                    // The alert shows wherever the user is now; bring this tab forward
+                    // so the page does not open on a tab that is out of sight.
+                    UINavigationController *navigation = self.navigationController;
+                    if (navigation.tabBarController) navigation.tabBarController.selectedViewController = navigation;
+                    [navigation pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
                 }]];
                 [WQMAlertPresenter presentViewController:failure animated:YES completion:nil];
                 return;

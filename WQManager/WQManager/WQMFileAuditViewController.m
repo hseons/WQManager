@@ -1,4 +1,5 @@
 #import "WQMFileAuditViewController.h"
+#import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
 #import "WQMDuplicateGroupViewController.h"
@@ -850,6 +851,7 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<WQMAuditFile *> *allFiles = [NSMutableArray new];
+        WQM_PERF_BEGIN(perfScan);
         for (NSUInteger index = 0; index < apps.count; index++) {
             if (cancellation.cancelled) break;
             WQMAppModel *app = apps[index];
@@ -859,9 +861,12 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
                     (unsigned long)(index + 1), (unsigned long)apps.count, app.displayName]];
             });
             if (!app.bundleIdentifier.length || !app.accessAvailable || !app.identityKnown) continue;
+            WQM_PERF_BEGIN(perfItem);
             int access = WQMOpenAppContainer(app);
             WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
             if (access >= 0) close(access);
+            WQM_PERF_ITEM(perfItem, @"files.audit", app.bundleIdentifier, @"%lu files%@",
+                          (unsigned long)catalog.files.count, catalog && !catalog.complete ? @", incomplete" : @"");
             if (catalog) {
                 [allFiles addObjectsFromArray:[WQMFileAudit filesFromCatalog:catalog appName:app.displayName
                                                             bundleIdentifier:app.bundleIdentifier
@@ -869,6 +874,8 @@ static NSAttributedString *WQMAuditSizeText(NSString *formatted, UIFont *numberF
             }
             wq_drop_grant(app.containerPath);
         }
+        WQM_PERF_FLUSH(perfScan, @"files.audit", @"%lu apps, %lu files%@", (unsigned long)apps.count,
+                       (unsigned long)allFiles.count, cancellation.cancelled ? @", cancelled" : @"");
         NSArray *large = [WQMFileAudit largeFiles:allFiles minimumBytes:WQMLargeFileMinimum limit:200];
         // Largest first, for the treemap and the list alike.
         large = [large sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(WQMAuditFile *a, WQMAuditFile *b) {

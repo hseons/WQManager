@@ -1,4 +1,5 @@
 #import "WQMHistoryViewController.h"
+#import "WQMTwoStepConfirmation.h"
 #import "WQMHistoryDetailViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMOperationStore.h"
@@ -159,31 +160,6 @@ static NSString *WQMHistoryRecordDetail(WQMOperationRecord *operation)
 }
 
 /// A round disc with a symbol in it.
-static UIView *WQMHistoryDisc(CGFloat diameter, CGFloat pointSize, UIColor *fill, UIImageView *__strong *imageOut)
-{
-    UIView *disc = [UIView new];
-    disc.backgroundColor = fill;
-    disc.layer.cornerRadius = diameter / 2;
-    disc.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageView *image = [UIImageView new];
-    image.tintColor = UIColor.labelColor;
-    image.contentMode = UIViewContentModeCenter;
-    image.preferredSymbolConfiguration =
-        [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightMedium];
-    image.translatesAutoresizingMaskIntoConstraints = NO;
-    [disc addSubview:image];
-    [NSLayoutConstraint activateConstraints:@[
-        [disc.widthAnchor constraintEqualToConstant:diameter],
-        [disc.heightAnchor constraintEqualToConstant:diameter],
-        [image.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
-        [image.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
-    ]];
-    [disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [disc setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    if (imageOut) *imageOut = image;
-    return disc;
-}
-
 #pragma mark - Rows
 
 typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
@@ -241,7 +217,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
         UIImageView *symbol = nil;
-        UIView *disc = WQMHistoryDisc(48, 17, UIColor.systemBackgroundColor, &symbol);
+        UIView *disc = WQMMakeSymbolDisc(48, UIColor.systemBackgroundColor, nil, 17, UIImageSymbolWeightMedium, &symbol);
         _symbol = symbol;
         _titleLabel = WQMMakeLabel(WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 30), UIColor.labelColor, 2);
         _detailLabel = WQMMakeLabel(WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24), UIColor.secondaryLabelColor, 2);
@@ -401,7 +377,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [self.body addSubview:_row];
 
         UIImageView *symbol = nil;
-        UIView *disc = WQMHistoryDisc(34, 13, WQMSoftFillColor(), &symbol);
+        UIView *disc = WQMMakeSymbolDisc(34, WQMSoftFillColor(), nil, 13, UIImageSymbolWeightMedium, &symbol);
         _symbol = symbol;
         _titleLabel = WQMMakeLabel(WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28), UIColor.labelColor, 2);
         _detailLabel = WQMMakeLabel(WQMScaledFont(12, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 2);
@@ -684,7 +660,6 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     NSString *_query;
     WQMHistoryFilter _filter;
     NSUInteger _loadGeneration;
-    WQMConfirmationGate *_clearGate;
     NSMutableSet<NSString *> *_expandedKeys;
     UIBarButtonItem *_moreItem;
     UIButton *_filterButton;
@@ -980,40 +955,17 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
 - (void)confirmClearHistory
 {
     if (!_operations.count) return;
-    _clearGate = [WQMConfirmationGate new];
-    NSString *operation = [@"clear-history:" stringByAppendingString:NSUUID.UUID.UUIDString];
-    if (![_clearGate beginForOperation:operation]) return;
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:WQML(@"CLEAR_HISTORY_TITLE", @"清空操作记录")
-                         message:WQML(@"CLEAR_HISTORY_MESSAGE",
-                                      @"将删除全部操作历史，不会删除备份、安全备份或恢复日志。")
-                  preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_clearGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CONTINUE", @"继续") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_clearGate acknowledgeScopeForOperation:operation]) return;
-        UIAlertController *final = [UIAlertController
-            alertControllerWithTitle:WQML(@"FINAL_CONFIRM_TITLE", @"最终确认")
-                             message:WQML(@"CLEAR_HISTORY_FINAL_MESSAGE", @"操作记录清除后无法恢复。")
-                      preferredStyle:UIAlertControllerStyleAlert];
-        [final addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                                handler:^(__unused UIAlertAction *a) {
-            [self->_clearGate cancel];
-        }]];
-        [final addAction:[UIAlertAction actionWithTitle:WQML(@"CLEAR_HISTORY", @"清空记录") style:UIAlertActionStyleDestructive
-                                                handler:^(__unused UIAlertAction *a) {
-            if (![self->_clearGate authorizeExecutionForOperation:operation]) return;
-            [WQMOperationStore clear];
-        }]];
-        [self presentViewController:final animated:YES completion:nil];
-    }]];
-    [self presentViewController:scope animated:YES completion:nil];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = self;
+    confirmation.scopeTitle = WQML(@"CLEAR_HISTORY_TITLE", @"清空操作记录");
+    confirmation.scopeMessage = WQML(@"CLEAR_HISTORY_MESSAGE",
+                                     @"将删除全部操作历史，不会删除备份、安全备份或恢复日志。");
+    confirmation.continueTitle = WQML(@"CONTINUE", @"继续");
+    confirmation.finalTitle = WQML(@"FINAL_CONFIRM_TITLE", @"最终确认");
+    confirmation.finalMessage = WQML(@"CLEAR_HISTORY_FINAL_MESSAGE", @"操作记录清除后无法恢复。");
+    confirmation.finalActionTitle = WQML(@"CLEAR_HISTORY", @"清空记录");
+    [confirmation beginForOperation:[@"clear-history:" stringByAppendingString:NSUUID.UUID.UUIDString]
+                            execute:^{ [WQMOperationStore clear]; }];
 }
 
 - (void)confirmDeleteRecord:(WQMOperationRecord *)record

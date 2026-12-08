@@ -13,6 +13,7 @@
 //
 
 #import "WQAccess.h"
+#import "WQMPerf.h"
 #import "WQCore.h"
 #import "WQAccessSafety.h"
 #import <dlfcn.h>
@@ -1244,13 +1245,17 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_run_shared_scan(fsid_
     if (inodeOnly) goto inodeScan;
     {
     NSString *mcmSummary = nil;
+    WQM_PERF_BEGIN(perfStep);
     NSDictionary<NSString *, NSArray<NSString *> *> *listed = wq_mcm_list_containers(roots, &mcmSummary);
+    WQM_PERF_END(perfStep, @"containers.mcm", @"%lu apps", (unsigned long)[listed[roots[0]] count]);
     wq_log(@"scan: %@", mcmSummary);
     // Other apps' containers listed: no scan needed. A list with only this
     // app's own container is not enough.
     if ([listed[roots[0]] count] > 1) return listed;
     NSString *lsSummary = nil;
+    WQM_PERF_RESTART(perfStep);
     NSDictionary<NSString *, NSArray<NSString *> *> *lsListed = wq_lsapi_list_containers(roots, &lsSummary);
+    WQM_PERF_END(perfStep, @"containers.lsapi", @"%lu apps", (unsigned long)[lsListed[roots[0]] count]);
     wq_log(@"scan: %@", lsSummary);
     if (!wq_system_areas_reachable() && [lsListed[roots[0]] count] > 1) {
         // The API doesn't list daemon containers; those still need the scan
@@ -1267,13 +1272,17 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_run_shared_scan(fsid_
             @synchronized (gSharedScanGuard) { progress = gScanProgress; }
             if (progress) progress(done, total, 0);
         };
+        WQM_PERF_RESTART(perfStep);
         NSDictionary *fromStore = wq_containers_from_ls_store(roots, fsid, qos, report);
+        WQM_PERF_END(perfStep, @"containers.lsstore", @"%lu apps", (unsigned long)[fromStore[roots[0]] count]);
         if (fromStore) return fromStore;
     }
     }
 inodeScan:;
+    WQM_PERF_BEGIN(perfProbe);
     int64_t probeInode = 0;
     int64_t maxInode = wq_volume_max_inode(fsid, &probeInode);
+    WQM_PERF_END(perfProbe, @"containers.inode-probe", @"max id %lld%@", maxInode, inodeOnly ? @" (ids only)" : @"");
     if (maxInode <= 0) {
         wq_log(@"enumerate containers: dynamic inode limit unavailable; refusing to present a fixed-range partial scan as complete");
         return nil;
@@ -1383,6 +1392,9 @@ static NSArray<NSString *> *wq_shared_children(NSString *base, fsid_t fsid, WQSc
     @synchronized (gSharedScanGuard) {
         if (slot.scan && NSDate.date.timeIntervalSinceReferenceDate - slot.at < kWQSharedScanTTL) {
             NSArray *cached = slot.scan[base];
+            WQM_PERF_BEGIN(perfCached);
+            WQM_PERF_END(perfCached, @"containers.list", @"%@: %lu from the cached list",
+                         base.lastPathComponent, (unsigned long)cached.count);
             if (progress) progress(1, 1, cached.count);
             return cached;
         }
@@ -1402,11 +1414,14 @@ static NSArray<NSString *> *wq_shared_children(NSString *base, fsid_t fsid, WQSc
             dispatch_group_enter(started);
             dispatch_async(dispatch_get_global_queue(qos, 0), ^{
                 NSDictionary *scan = nil;
+                WQM_PERF_BEGIN(perfShared);
                 @try {
                     scan = wq_run_shared_scan(fsid, qos, inodeOnly);
                 } @catch (NSException *exception) {
                     wq_log(@"scan: exception %@", exception.reason);
                 }
+                WQM_PERF_END(perfShared, @"containers.list", @"%@ run: %@", inodeOnly ? @"ids only" : @"full",
+                             scan ? @"listed" : @"failed");
                 @synchronized (gSharedScanGuard) {
                     if (scan) {
                         startedBox[@"scan"] = scan;

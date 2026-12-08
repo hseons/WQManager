@@ -194,7 +194,33 @@ only in `DEBUG` builds.
 | `WQM_UI_TRASH=1` | open Settings and push the Space Lens bin straight away |
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |
+| `WQM_UI_FORCE_SCAN=1` | scan on launch even when a recent scan is cached |
 | `WQM_UI_WIFI_LOOPBACK=1` | let the Wi-Fi share session and the migration receiver bind `127.0.0.1`, so simulator UI tests can exercise both without a real network |
+
+### Scan timing
+
+Debug builds also write scan timings (`WQMPerf`, see
+[ARCHITECTURE.md](ARCHITECTURE.md#scan-timing)). To time a release-speed build
+on a device, build Release with the timing compiled in:
+
+```sh
+xcodebuild -project WQManager/WQManager.xcodeproj -scheme WQManager \
+  -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+  CODE_SIGNING_ALLOWED=NO 'GCC_PREPROCESSOR_DEFINITIONS=$(inherited) WQM_PERF=1'
+```
+
+Each line is printed as `[WQ] perf …` (visible with `devicectl --console`) and
+appended to `Documents/perf-latest.log`, which every launch starts afresh. To
+copy it off a device:
+
+```sh
+xcrun devicectl device copy from --device <UDID> \
+  --domain-type appDataContainer --domain-identifier mumu.pduola.WQManager \
+  --source Documents/perf-latest.log --destination perf-latest.log
+```
+
+A normal Release build contains none of it. The Apps screen reuses a scan younger
+than 30 minutes, so tap Rescan to time the Apps scan.
 
 Icon diagnostics are written to `Documents/icon-diag-<timestamp>.log` inside the
 app container and are visible through the Files app
