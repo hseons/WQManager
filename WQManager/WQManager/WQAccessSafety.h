@@ -327,42 +327,4 @@ static inline int WQCreateDirectoriesNoLinks(NSString *path)
     return WQCreateDirectoriesNoLinksMode(path, 0700);
 }
 
-static inline BOOL WQBackupStampValid(NSString *stamp)
-{
-    if (stamp.length < 15) return NO;
-    static NSCache<NSString *, NSNumber *> *cache;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        cache = [NSCache new];
-        cache.countLimit = 1024;
-    });
-    NSNumber *known = [cache objectForKey:stamp];
-    if (known != nil) return known.boolValue;
-
-    // Recognize the historical second/millisecond stamps and the current
-    // millisecond-counter format. No arbitrary directory can become a restore.
-    NSString *pattern = @"^[0-9]{8}-[0-9]{6}(-[0-9]{3}(-[1-9][0-9]*)?)?$";
-    NSRange match = [stamp rangeOfString:pattern options:NSRegularExpressionSearch];
-    if (match.location != 0 || match.length != stamp.length) return NO;
-    NSArray *parts = [stamp componentsSeparatedByString:@"-"];
-    if (parts.count == 4) {
-        uint64_t number = 0;
-        for (NSUInteger i = 0; i < [parts[3] length]; i++) {
-            unsigned digit = [parts[3] characterAtIndex:i] - '0';
-            if (number > (UINT64_MAX - digit) / 10) return NO;
-            number = number * 10 + digit;
-        }
-    }
-    NSDateFormatter *fmt = [NSDateFormatter new];
-    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    fmt.calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
-    fmt.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    fmt.lenient = NO;
-    fmt.dateFormat = @"yyyyMMdd-HHmmss";
-    NSString *datePart = [stamp substringToIndex:15];
-    NSDate *date = [fmt dateFromString:datePart];
-    BOOL valid = date && [[fmt stringFromDate:date] isEqualToString:datePart];
-    [cache setObject:@(valid) forKey:stamp];
-    return valid;
-}
 #endif
