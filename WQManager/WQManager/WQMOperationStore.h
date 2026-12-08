@@ -26,7 +26,9 @@ typedef NS_ENUM(NSInteger, WQMOperationStatus) {
     WQMOperationStatusCancelled,
 };
 
-@interface WQMOperationRecord : NSObject
+/// A plain value. The store keeps its own copies and hands out copies, so a
+/// record a worker is still filling in is never read by another thread.
+@interface WQMOperationRecord : NSObject <NSCopying>
 
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic) WQMOperationKind kind;
