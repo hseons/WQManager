@@ -103,6 +103,38 @@ static inline void WQAppsSupportHashBlob(CC_SHA256_CTX *ctx, const void * _Nulla
     if (length) CC_SHA256_Update(ctx, bytes, (CC_LONG)length);
 }
 
+// Unlike enumeratorAtPath:, reports directories that could not be enumerated.
+static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePaths(
+    NSString *path, NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
+{
+    NSURL *root = [NSURL fileURLWithPath:path isDirectory:YES];
+    __block NSError *scanError = nil;
+    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
+        enumeratorAtURL:root includingPropertiesForKeys:@[] options:0
+        errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull error) {
+            scanError = error;
+            return NO;
+        }];
+    NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    for (NSURL *item in enumerator) {
+        if (progress.cancelled) return nil;
+        NSArray<NSString *> *components = item.pathComponents;
+        NSUInteger depth = enumerator.level;
+        if (!depth || depth >= components.count) {
+            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+            return nil;
+        }
+        NSRange relative = NSMakeRange(components.count - depth, depth);
+        [paths addObject:[[components subarrayWithRange:relative] componentsJoinedByString:@"/"]];
+    }
+    if (!enumerator || scanError) {
+        if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+        return nil;
+    }
+    [paths sortUsingSelector:@selector(compare:)];
+    return paths;
+}
+
 // Deterministic SHA-256 over length-prefixed tree metadata. `includeIdentity`
 // adds inode/mtime/ctime for source-stability checks; the shape variant omits
 // them and is suitable for comparing a source with its copy. A digest keeps
@@ -131,10 +163,10 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
     }
     if (exists) *exists = YES;
 
-    NSMutableArray<NSString *> *relativePaths = [NSMutableArray new];
-    for (NSString *relative in [NSFileManager.defaultManager enumeratorAtPath:path])
-        [relativePaths addObject:relative];
-    [relativePaths sortUsingSelector:@selector(compare:)];
+    // The same walk as WQAppsSupportTreeDigests, so the two stay comparable: a
+    // folder that cannot be listed is an error here too, not silently skipped.
+    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePaths(path, nil, errorOut);
+    if (!relativePaths) return nil;
 
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
@@ -181,38 +213,6 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
     NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
     for (NSUInteger i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
     return hex;
-}
-
-// Unlike enumeratorAtPath:, reports directories that could not be enumerated.
-static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePaths(
-    NSString *path, NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
-{
-    NSURL *root = [NSURL fileURLWithPath:path isDirectory:YES];
-    __block NSError *scanError = nil;
-    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
-        enumeratorAtURL:root includingPropertiesForKeys:@[] options:0
-        errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull error) {
-            scanError = error;
-            return NO;
-        }];
-    NSMutableArray<NSString *> *paths = [NSMutableArray new];
-    for (NSURL *item in enumerator) {
-        if (progress.cancelled) return nil;
-        NSArray<NSString *> *components = item.pathComponents;
-        NSUInteger depth = enumerator.level;
-        if (!depth || depth >= components.count) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
-            return nil;
-        }
-        NSRange relative = NSMakeRange(components.count - depth, depth);
-        [paths addObject:[[components subarrayWithRange:relative] componentsJoinedByString:@"/"]];
-    }
-    if (!enumerator || scanError) {
-        if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
-        return nil;
-    }
-    [paths sortUsingSelector:@selector(compare:)];
-    return paths;
 }
 
 // One traversal that produces the identity signature, the shape signature and
