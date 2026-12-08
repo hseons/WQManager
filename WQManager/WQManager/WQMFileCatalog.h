@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSArray<WQMFileEntry *> *files;
 @property (nonatomic) BOOL complete;
 @property (nonatomic) NSUInteger skippedEntries;
+/// Why `complete` is NO: the first place the scan gave up (in English, for
+/// logs). Nil for a complete catalog.
+@property (nonatomic, copy, nullable) NSString *incompleteReason;
 /// Metadata only, bounded to 50,000 files / 100,000 entries / 64 levels.
 + (instancetype)scanRoot:(NSString *)root cancellation:(WQMFileCatalogCancellation *)cancellation;
 - (NSArray<WQMFileEntry *> *)filesMatching:(NSString *)query extension:(NSString *)extension

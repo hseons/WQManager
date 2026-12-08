@@ -881,7 +881,7 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                 WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
                 if (access >= 0) close(access);
                 WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@",
-                              (unsigned long)catalog.files.count, catalog && !catalog.complete ? @", incomplete" : @"");
+                              (unsigned long)catalog.files.count, catalog && !catalog.complete ? [@", incomplete: " stringByAppendingString:catalog.incompleteReason ?: @"?"] : @"");
                 NSArray<WQMAuditFile *> *files = nil;
                 if (catalog) {
                     files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName

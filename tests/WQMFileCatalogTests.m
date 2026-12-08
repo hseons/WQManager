@@ -86,6 +86,18 @@ static void CheckAgreesWithReference(NSString *base)
     [cancelled cancel];
     WQMFileCatalog *stopped = [WQMFileCatalog scanRoot:root cancellation:cancelled];
     Check(!stopped.complete && stopped.files.count == 0, @"bulk listing: a cancelled scan is incomplete and empty");
+    Check(catalog.incompleteReason == nil, @"a complete catalog has no incomplete reason");
+    Check([stopped.incompleteReason isEqualToString:@"cancelled"], @"a cancelled catalog says it was cancelled");
+    NSString *locked = [root stringByAppendingPathComponent:@"Library/locked"];
+    Write(root, @"Library/locked/secret.bin", @"secret");
+    chmod(locked.fileSystemRepresentation, 0);
+    WQMFileCatalog *partial = [WQMFileCatalog scanRoot:root cancellation:[WQMFileCatalogCancellation new]];
+    chmod(locked.fileSystemRepresentation, 0700);
+    Check(!partial.complete && [partial.incompleteReason hasPrefix:@"a folder could not be opened"],
+          [NSString stringWithFormat:@"an unreadable folder is named as the reason (%@)", partial.incompleteReason]);
+    WQMFileCatalog *linked = [WQMFileCatalog scanRoot:[root stringByAppendingPathComponent:@"dirlink"] cancellation:[WQMFileCatalogCancellation new]];
+    Check(!linked.complete && [linked.incompleteReason hasPrefix:@"the folder could not be opened"],
+          [NSString stringWithFormat:@"a linked root is named as the reason (%@)", linked.incompleteReason]);
 }
 
 int main(void) { @autoreleasepool {
