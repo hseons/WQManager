@@ -138,12 +138,28 @@ clang \
   -I"$SOURCE_DIR" \
   -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" \
+  "$SOURCE_DIR/WQMOperationStore.m" \
+  "$ROOT/tests/WQMHistoryDetailTests.m" \
+  -o "$OUTPUT_DIR/WQMHistoryDetailTests"
+
+"$OUTPUT_DIR/WQMHistoryDetailTests"
+
+clang \
+  -fobjc-arc \
+  -fblocks \
+  -I"$SOURCE_DIR" \
+  -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" \
   "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" \
   "$ROOT/tests/WQMAppSortTests.m" \
   -o "$OUTPUT_DIR/WQMAppSortTests"
 
 "$OUTPUT_DIR/WQMAppSortTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$ROOT/tests/WQMDeviceStorageTests.m" -o "$OUTPUT_DIR/WQMDeviceStorageTests"
+"$OUTPUT_DIR/WQMDeviceStorageTests"
 
 clang \
   -fobjc-arc \
@@ -182,6 +198,12 @@ clang \
   -o "$OUTPUT_DIR/WQMTrashStoreTests"
 
 "$OUTPUT_DIR/WQMTrashStoreTests"
+
+# Moving into the bin: identity, link, change and running checks before a rename.
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMSafeTrashMover.m" \
+  "$ROOT/tests/WQMSafeTrashMoverTests.m" -o "$OUTPUT_DIR/WQMSafeTrashMoverTests"
+"$OUTPUT_DIR/WQMSafeTrashMoverTests"
 
 clang \
   -fobjc-arc \
@@ -277,3 +299,18 @@ clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -frame
   "$SOURCE_DIR/WQMBackupArchiveService.m" \
   "$ROOT/tests/WQMMigrationCardReaderTests.m" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
 "$OUTPUT_DIR/WQMMigrationCardReaderTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMOperationStore.m" \
+  "$SOURCE_DIR/WQMDataRefresh.m" \
+  "$ROOT/tests/WQMDataRefreshTests.m" -o "$OUTPUT_DIR/WQMDataRefreshTests"
+"$OUTPUT_DIR/WQMDataRefreshTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQLSInlineString.m" \
+  "$ROOT/tests/WQLSInlineStringTests.m" -o "$OUTPUT_DIR/WQLSInlineStringTests"
+"$OUTPUT_DIR/WQLSInlineStringTests"
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreGraphics \
+  "$SOURCE_DIR/WQMRenderedIconData.m" \
+  "$ROOT/tests/WQMRenderedIconDataTests.m" -o "$OUTPUT_DIR/WQMRenderedIconDataTests"
+"$OUTPUT_DIR/WQMRenderedIconDataTests"

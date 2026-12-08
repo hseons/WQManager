@@ -39,9 +39,14 @@ NS_ASSUME_NONNULL_BEGIN
                   completion:(void (^)(NSArray<WQMCleanItem *> *items,
                                        NSString *status))completion;
 
+/// `step` runs on the main queue twice for each app, in order: as its clean
+/// begins (finished NO), and as it ends (finished YES) with what it freed and
+/// whether every picked place was cleared.
 - (void)cleanItems:(NSArray<WQMCleanItem *> *)items
         cancellation:(WQScanCancellation *)cancellation
             progress:(nullable void (^)(NSString *status))progress
+                step:(nullable void (^)(NSUInteger index, WQMCleanItem *item, BOOL finished,
+                                        BOOL succeeded, unsigned long long freed))step
           completion:(void (^)(unsigned long long freed,
                                NSUInteger cleanedCount,
                                NSUInteger failedCount,

@@ -1,9 +1,10 @@
 #import "WQMDirectorySnapshot.h"
 #import "WQMFileCatalog.h"
+#import "WQAppsSupport.h"
 
 static NSUInteger gWQMFileEntryLimit = 8000;
 static NSUInteger gWQMDirectoryEntryLimit = 3000;
-static NSUInteger gWQMSnapshotsPerApp = 2;
+static NSUInteger gWQMSnapshotsPerApp = 6;
 static NSUInteger gWQMStoredApps = 10;
 static NSString *gWQMStoreDirectoryOverride = nil;
 
@@ -33,6 +34,7 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     NSMutableDictionary<NSString *, NSMutableArray<NSNumber *> *> *aggregates = [NSMutableDictionary dictionary];
     unsigned long long total = 0;
     for (WQMFileEntry *entry in catalog.files) {
+        if (cancellation.isCancelled) return nil;
         total += entry.bytes;
         NSString *parent = entry.relativePath.stringByDeletingLastPathComponent;
         while (YES) {
@@ -154,9 +156,6 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     if (![older.bundleIdentifier isEqual:newer.bundleIdentifier]) {
         return nil;
     }
-    if (older.truncatedDirectories || newer.truncatedDirectories) {
-        return nil;
-    }
     NSDictionary<NSString *, NSArray *> *beforeDirectories = [self mapForDirectories:older.directories];
     NSDictionary<NSString *, NSArray *> *afterDirectories = [self mapForDirectories:newer.directories];
     NSMutableSet<NSString *> *allPaths = [NSMutableSet setWithArray:beforeDirectories.allKeys];
@@ -164,10 +163,15 @@ static const NSInteger WQMSnapshotVersionValue = 1;
 
     NSMutableArray<NSDictionary *> *changes = [NSMutableArray array];
     for (NSString *path in allPaths) {
-        unsigned long long before = [beforeDirectories[path][0] unsignedLongLongValue];
-        unsigned long long after = [afterDirectories[path][0] unsignedLongLongValue];
+        NSArray *beforeRow = beforeDirectories[path];
+        NSArray *afterRow = afterDirectories[path];
+        if ((!beforeRow && older.truncatedDirectories) || (!afterRow && newer.truncatedDirectories)) continue;
+        unsigned long long before = [beforeRow[0] unsignedLongLongValue];
+        unsigned long long after = [afterRow[0] unsignedLongLongValue];
+        NSUInteger filesBefore = [beforeRow[1] unsignedIntegerValue];
+        NSUInteger filesAfter = [afterRow[1] unsignedIntegerValue];
         long long delta = [self signedDeltaFrom:before to:after];
-        if (delta == 0) {
+        if (delta == 0 && filesBefore == filesAfter) {
             continue;
         }
         [changes addObject:@{
@@ -175,8 +179,9 @@ static const NSInteger WQMSnapshotVersionValue = 1;
             @"Before": @(before),
             @"After": @(after),
             @"Delta": @(delta),
-            @"FilesBefore": beforeDirectories[path][1] ?: @0,
-            @"FilesAfter": afterDirectories[path][1] ?: @0,
+            @"FilesBefore": @(filesBefore),
+            @"FilesAfter": @(filesAfter),
+            @"ExistsAfter": @(afterRow != nil),
         }];
     }
     [changes sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
@@ -200,6 +205,7 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     result[@"TotalDelta"] = @([self signedDeltaFrom:older.totalBytes to:newer.totalBytes]);
     result[@"DirectoryChangeCount"] = @(directoryChangeCount);
     result[@"Directories"] = changes;
+    result[@"DirectoriesComplete"] = @(!older.truncatedDirectories && !newer.truncatedDirectories);
     result[@"FilesComplete"] = @(!older.truncatedFiles && !newer.truncatedFiles);
     result[@"FileChangeNote"] = older.truncatedFiles || newer.truncatedFiles
         ? @"truncated" : @"complete";
@@ -255,6 +261,16 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     if (gWQMStoreDirectoryOverride.length > 0) {
         return gWQMStoreDirectoryOverride;
     }
+#if DEBUG
+    NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
+    if ([environment[@"WQM_UI_FIXTURES"] boolValue]) {
+        NSUUID *runID = [[NSUUID alloc] initWithUUIDString:environment[@"WQM_UI_DIRECTORY_RUN"] ?: @""];
+        if (runID) {
+            return [NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [@"WQMDirectorySnapshotUITests" stringByAppendingPathComponent:runID.UUIDString]];
+        }
+    }
+#endif
     NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
                                                                     NSUserDomainMask, YES);
     NSString *base = paths.firstObject ?: NSTemporaryDirectory();
@@ -307,7 +323,7 @@ static const NSInteger WQMSnapshotVersionValue = 1;
         return nil;
     }
     NSDictionary *dictionary = object;
-    if (![dictionary[WQMSnapshotVersion] isKindOfClass:[NSNumber class]]
+    if (!WQAppsSupportIsInteger(dictionary[WQMSnapshotVersion])
         || [dictionary[WQMSnapshotVersion] integerValue] != WQMSnapshotVersionValue) {
         return nil;
     }
@@ -321,6 +337,14 @@ static const NSInteger WQMSnapshotVersionValue = 1;
         || ![files isKindOfClass:[NSArray class]]) {
         return nil;
     }
+    for (NSString *key in @[@"ContainerDevice", @"ContainerInode", @"TotalBytes", @"FileCount", @"DirectoryCount"]) {
+        if (!WQAppsSupportIsInteger(dictionary[key]) || [dictionary[key] compare:@0] == NSOrderedAscending) return nil;
+    }
+    for (NSString *key in @[@"Complete", @"TruncatedFiles", @"TruncatedDirectories"]) {
+        if (!WQAppsSupportIsBool(dictionary[key])) return nil;
+    }
+    if (![dictionary[@"Complete"] boolValue] || ![dictionary[@"ContainerDevice"] unsignedLongLongValue] ||
+        ![dictionary[@"ContainerInode"] unsignedLongLongValue]) return nil;
     WQMDirectorySnapshot *snapshot = [WQMDirectorySnapshot new];
     snapshot.bundleIdentifier = bundleIdentifier;
     snapshot.capturedAt = capturedAt;
@@ -339,44 +363,47 @@ static const NSInteger WQMSnapshotVersionValue = 1;
 
 + (BOOL)saveSnapshot:(WQMDirectorySnapshot *)snapshot
 {
-    if (snapshot.bundleIdentifier.length == 0 || !snapshot.isComplete || snapshot.truncatedDirectories) {
+    if (snapshot.bundleIdentifier.length == 0 || !snapshot.isComplete || !snapshot.containerDevice || !snapshot.containerInode) {
         return NO;
     }
-    NSString *directory = [self storeDirectory];
-    NSError *error = nil;
-    if (![[NSFileManager defaultManager] createDirectoryAtPath:directory
-                                   withIntermediateDirectories:YES
-                                                    attributes:nil
-                                                         error:&error]) {
-        return NO;
+    // Serialize the whole read-modify-write and pruning sequence across captures.
+    @synchronized (self) {
+        NSString *directory = [self storeDirectory];
+        NSError *error = nil;
+        if (![[NSFileManager defaultManager] createDirectoryAtPath:directory
+                                       withIntermediateDirectories:YES
+                                                        attributes:nil
+                                                             error:&error]) {
+            return NO;
+        }
+        NSMutableArray<WQMDirectorySnapshot *> *existing =
+            [[self snapshotsForBundleIdentifier:snapshot.bundleIdentifier] mutableCopy];
+        [existing addObject:snapshot];
+        [existing sortUsingComparator:^NSComparisonResult(WQMDirectorySnapshot *a, WQMDirectorySnapshot *b) {
+            return [a.capturedAt compare:b.capturedAt];
+        }];
+        NSUInteger limit = MAX((NSUInteger)1, gWQMSnapshotsPerApp);
+        while (existing.count > limit) {
+            [existing removeObjectAtIndex:0];
+        }
+        NSMutableArray<NSDictionary *> *encoded = [NSMutableArray arrayWithCapacity:existing.count];
+        for (WQMDirectorySnapshot *item in existing) {
+            [encoded addObject:[self dictionaryForSnapshot:item]];
+        }
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:encoded
+                                                                  format:NSPropertyListBinaryFormat_v1_0
+                                                                 options:0
+                                                                   error:&error];
+        if (data == nil) {
+            return NO;
+        }
+        NSString *path = [self filePathForBundleIdentifier:snapshot.bundleIdentifier];
+        if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) {
+            return NO;
+        }
+        [self pruneStoredAppsKeeping:gWQMStoredApps excluding:path];
+        return YES;
     }
-    NSMutableArray<WQMDirectorySnapshot *> *existing =
-        [[self snapshotsForBundleIdentifier:snapshot.bundleIdentifier] mutableCopy];
-    [existing addObject:snapshot];
-    [existing sortUsingComparator:^NSComparisonResult(WQMDirectorySnapshot *a, WQMDirectorySnapshot *b) {
-        return [a.capturedAt compare:b.capturedAt];
-    }];
-    NSUInteger limit = MAX((NSUInteger)1, gWQMSnapshotsPerApp);
-    while (existing.count > limit) {
-        [existing removeObjectAtIndex:0];
-    }
-    NSMutableArray<NSDictionary *> *encoded = [NSMutableArray arrayWithCapacity:existing.count];
-    for (WQMDirectorySnapshot *item in existing) {
-        [encoded addObject:[self dictionaryForSnapshot:item]];
-    }
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:encoded
-                                                              format:NSPropertyListBinaryFormat_v1_0
-                                                             options:0
-                                                               error:&error];
-    if (data == nil) {
-        return NO;
-    }
-    NSString *path = [self filePathForBundleIdentifier:snapshot.bundleIdentifier];
-    if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) {
-        return NO;
-    }
-    [self pruneStoredAppsKeeping:gWQMStoredApps excluding:path];
-    return YES;
 }
 
 + (void)pruneStoredAppsKeeping:(NSUInteger)maximum excluding:(NSString *)currentPath
@@ -434,7 +461,7 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     NSMutableArray<WQMDirectorySnapshot *> *snapshots = [NSMutableArray array];
     for (id object in (NSArray *)propertyList) {
         WQMDirectorySnapshot *snapshot = [self snapshotFromDictionary:object];
-        if (snapshot != nil) {
+        if ([snapshot.bundleIdentifier isEqualToString:bundleIdentifier]) {
             [snapshots addObject:snapshot];
         }
     }
@@ -454,8 +481,10 @@ static const NSInteger WQMSnapshotVersionValue = 1;
     if (bundleIdentifier.length == 0) {
         return;
     }
-    [[NSFileManager defaultManager] removeItemAtPath:[self filePathForBundleIdentifier:bundleIdentifier]
-                                              error:NULL];
+    @synchronized (self) {
+        [[NSFileManager defaultManager] removeItemAtPath:[self filePathForBundleIdentifier:bundleIdentifier]
+                                                  error:NULL];
+    }
 }
 
 + (void)setStorageDirectoryForTesting:(NSString *)directory
@@ -471,7 +500,7 @@ static const NSInteger WQMSnapshotVersionValue = 1;
 
 + (void)resetLimits
 {
-    gWQMSnapshotsPerApp = 2;
+    gWQMSnapshotsPerApp = 6;
     gWQMStoredApps = 10;
     gWQMStoreDirectoryOverride = nil;
 }

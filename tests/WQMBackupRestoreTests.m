@@ -16,27 +16,70 @@
 // stubs replace only the privileged access bridge, including one copy failure.
 static NSString *containerRoot;
 static NSUInteger failTargetCopies;
+// Set: the next backup copy loosens the mode of one copied file, so the copy no longer matches.
+static BOOL loosenNextCopy;
+// Set: once the next backup copy is done, this source file is removed, as another process might.
+static NSString *removeAfterCopy;
+// Set: this source file changes again every time it is copied, as a file another process keeps writing.
+static NSString *keepChanging;
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
 BOOL wq_grant(NSString *path) { return YES; }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return @"com.fixture.restore"; }
-int wq_process_id_for_bundle(NSString *bundleID) { return 0; }
+static WQAppRunState gRunState = WQAppRunStateNotRunning;
+int wq_process_id_for_bundle(NSString *bundleID) { return gRunState == WQAppRunStateRunning ? 4242 : 0; }
+WQAppRunState wq_app_run_state(NSString *bundleID) { return gRunState; }
 void wq_log(NSString *format, ...) { }
-BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) {
+// Appends a byte to the keep-changing file, so the copy just made is already out of date.
+static void TouchKeepChanging(NSString *copiedFrom) {
+    if (!keepChanging || ![copiedFrom isEqualToString:keepChanging] && ![keepChanging hasPrefix:[copiedFrom stringByAppendingString:@"/"]]) return;
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:keepChanging];
+    [handle seekToEndOfFile]; [handle writeData:[@"+" dataUsingEncoding:NSUTF8StringEncoding]]; [handle closeFile];
+}
+BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), NSString **reason) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error;
     if (![fm createDirectoryAtPath:destination withIntermediateDirectories:YES attributes:nil error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
     NSArray *children = [fm contentsOfDirectoryAtPath:source error:&error];
     if (!children) { if (reason) *reason = error.localizedDescription; return NO; }
     for (NSString *child in children) {
+        if ([excluded containsObject:child]) continue;
         if (![fm copyItemAtPath:[source stringByAppendingPathComponent:child] toPath:[destination stringByAppendingPathComponent:child] error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
         if (consume) consume();
+        if (loosenNextCopy) {
+            NSString *copied = [destination stringByAppendingPathComponent:child];
+            BOOL directory = NO;
+            if ([fm fileExistsAtPath:copied isDirectory:&directory] && directory) {
+                for (NSString *leaf in [fm subpathsOfDirectoryAtPath:copied error:nil]) {
+                    NSString *file = [copied stringByAppendingPathComponent:leaf];
+                    if ([fm fileExistsAtPath:file isDirectory:&directory] && !directory) {
+                        chmod(file.fileSystemRepresentation, 0666); loosenNextCopy = NO; break;
+                    }
+                }
+            }
+        }
+        TouchKeepChanging([source stringByAppendingPathComponent:child]);
+        if (removeAfterCopy && child == children.lastObject) {
+            [fm removeItemAtPath:removeAfterCopy error:nil];
+            removeAfterCopy = nil;
+        }
         if (failTargetCopies && [destination hasPrefix:[containerRoot stringByAppendingString:@"/"]]) {
             failTargetCopies -= 1; if (reason) *reason = @"injected apply failure"; return NO;
         }
     }
+    return YES;
+}
+BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) {
+    return wq_copy_contents_paced_excluding(source, destination, nil, consume, reason);
+}
+BOOL wq_copy_entry(NSString *source, NSString *destination, NSString **reason) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSError *error;
+    [fm removeItemAtPath:destination error:nil];
+    if (![fm copyItemAtPath:source toPath:destination error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
+    TouchKeepChanging(source);
     return YES;
 }
 BOOL wq_purge_contents(NSString *path, unsigned long long *freed) {
@@ -149,6 +192,65 @@ int main(void) { @autoreleasepool {
     __block BOOL finished = NO;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; if (error) fprintf(stderr, "backup error: %s\n", error.localizedDescription.UTF8String); }];
     Check(Wait(^BOOL{ return finished; }) && backup != nil, @"custom backup service publishes a valid format 3 package");
+    // An app seen running is not backed up: its files could be copied mid-write.
+    gRunState = WQAppRunStateRunning; finished = NO; __block WQMBackupRecord *whileRunning = backup;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { whileRunning = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && whileRunning == nil, @"a running app is not backed up");
+    // A copied entry that no longer matches its source is read again, so the backup still succeeds and matches.
+    gRunState = WQAppRunStateNotRunning; loosenNextCopy = YES; finished = NO;
+    __block WQMBackupRecord *loosened = nil;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { loosened = record; finished = YES; if (error) fprintf(stderr, "loosened backup error: %s\n", error.localizedDescription.UTF8String); }];
+    Check(Wait(^BOOL{ return finished; }) && loosened != nil, @"a copied entry that differs is read again and the backup succeeds");
+    loosenNextCopy = NO;
+    NSDictionary *loosenedManifest = [NSDictionary dictionaryWithContentsOfFile:[loosened.path stringByAppendingPathComponent:@"manifest.plist"]];
+    Check(loosened && !loosenedManifest[@"ChangedDuringBackup"], @"an entry that settles after one re-read is not listed as changing");
+    for (NSString *leaf in [NSFileManager.defaultManager subpathsOfDirectoryAtPath:[loosened.path stringByAppendingPathComponent:@"Library/Preferences"] error:nil]) {
+        struct stat copied; lstat([[loosened.path stringByAppendingPathComponent:@"Library/Preferences"] stringByAppendingPathComponent:leaf].fileSystemRepresentation, &copied);
+        Check((copied.st_mode & 0777) != 0666, @"the re-read entry has the source's mode, not the loosened one");
+    }
+    if (loosened) [NSFileManager.defaultManager removeItemAtPath:loosened.path error:nil];
+
+    // A source entry removed by someone else while the part is copied is left out of the backup.
+    NSString *vanishing = [containerRoot stringByAppendingPathComponent:@"Library/Preferences/vanishing.plist"];
+    Write(vanishing, @"gone soon");
+    removeAfterCopy = vanishing; finished = NO;
+    __block WQMBackupRecord *vanished = nil;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { vanished = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && vanished != nil, @"a source entry removed during the copy does not fail the backup");
+    Check(vanished && ![NSFileManager.defaultManager fileExistsAtPath:[vanished.path stringByAppendingPathComponent:@"Library/Preferences/vanishing.plist"]],
+          @"the removed entry is not in the backup");
+    removeAfterCopy = nil;
+    if (vanished) [NSFileManager.defaultManager removeItemAtPath:vanished.path error:nil];
+
+    // A file that changes every time it is read is noted in the manifest; the backup keeps the last version read.
+    NSString *busy = [containerRoot stringByAppendingPathComponent:@"Library/Preferences/busy.log"];
+    Write(busy, @"log");
+    keepChanging = busy; finished = NO;
+    __block WQMBackupRecord *busyBackup = nil;
+    [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { busyBackup = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && busyBackup != nil, @"a file that keeps changing does not fail the backup");
+    keepChanging = nil;
+    NSDictionary *busyManifest = [NSDictionary dictionaryWithContentsOfFile:[busyBackup.path stringByAppendingPathComponent:@"manifest.plist"]];
+    Check([busyManifest[@"ChangedDuringBackup"] isEqual:@[@"Library/Preferences/busy.log"]] &&
+          [busyManifest[@"ChangedDuringBackupCount"] isEqual:@1], @"the file that kept changing is listed in the manifest");
+    Check(busyBackup && [NSFileManager.defaultManager fileExistsAtPath:[busyBackup.path stringByAppendingPathComponent:@"Library/Preferences/busy.log"]],
+          @"the backup keeps the last version of the changing file");
+    if (busyBackup) [NSFileManager.defaultManager removeItemAtPath:busyBackup.path error:nil];
+    [NSFileManager.defaultManager removeItemAtPath:busy error:nil];
+
+    // A quick backup leaves out Library/Caches and says so in its manifest.
+    finished = NO;
+    __block WQMBackupRecord *quickBackup = nil;
+    [[WQMBackupService new] backupApp:app selection:[WQMBackupScopeDescriptor descriptorForScope:WQMBackupScopeQuick] reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { quickBackup = record; finished = YES; if (error) fprintf(stderr, "quick backup error: %s\n", error.localizedDescription.UTF8String); }];
+    Check(Wait(^BOOL{ return finished; }) && quickBackup != nil, @"a quick backup succeeds");
+    NSDictionary *quickManifest = [NSDictionary dictionaryWithContentsOfFile:[quickBackup.path stringByAppendingPathComponent:@"manifest.plist"]];
+    Check([quickManifest[@"ExcludedPaths"] isEqual:@[@"Library/Caches"]], @"the quick backup records that Library/Caches is left out");
+    Check(quickBackup && ![NSFileManager.defaultManager fileExistsAtPath:[quickBackup.path stringByAppendingPathComponent:@"Library/Caches"]] &&
+          [NSFileManager.defaultManager fileExistsAtPath:[quickBackup.path stringByAppendingPathComponent:@"Library/Preferences/value.txt"]] &&
+          [NSFileManager.defaultManager fileExistsAtPath:[quickBackup.path stringByAppendingPathComponent:@"Documents/untouched.txt"]],
+          @"the quick backup has Documents and Library but not Library/Caches");
+    if (quickBackup) [NSFileManager.defaultManager removeItemAtPath:quickBackup.path error:nil];
+    gRunState = WQAppRunStateNotRunning;
     Check(backup.formatVersion == 3 && [backup.requestedParts isEqual:@[@"Library/Preferences"]], @"partial restore scope round-trips");
     __block NSURL *exportURL;
     finished = NO;
@@ -161,10 +263,23 @@ int main(void) { @autoreleasepool {
     if (exportURL) [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
     Write(selected, @"new selected");
     finished = NO; __block BOOL restored = NO;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; if (!success) fprintf(stderr, "restore error: %s\n", message.UTF8String); }];
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; if (!success) fprintf(stderr, "restore error: %s\n", message.UTF8String); }];
     Check(Wait(^BOOL{ return finished; }) && restored, @"real restore service restores selected nested directory");
     Check([Read(selected) isEqual:@"old selected"], @"selected payload restored");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"sibling and unselected roots untouched");
+    // An app seen running stops the restore whatever the user says; one that
+    // cannot be checked stops it too, until the user vouches that it is closed.
+    Write(selected, @"new while running");
+    gRunState = WQAppRunStateRunning; finished = NO; restored = YES;
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && !restored && [Read(selected) isEqual:@"new while running"], @"running target is refused even when confirmed closed");
+    gRunState = WQAppRunStateUnknown; finished = NO; restored = YES;
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && !restored && [Read(selected) isEqual:@"new while running"], @"unknown target state is refused without the user's word");
+    finished = NO; restored = NO;
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && restored && [Read(selected) isEqual:@"old selected"], @"unknown target state restores once the user confirms");
+    gRunState = WQAppRunStateNotRunning;
     WQMBackupRecord *migrated = TestMigration(backup);
     NSString *newRoot = [base stringByAppendingPathComponent:@"ReinstalledContainer"];
     NSString *newSelected = [newRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
@@ -179,7 +294,7 @@ int main(void) { @autoreleasepool {
     reinstalled.containerInode = newStat.st_ino;
     finished = NO; restored = NO;
     Write([newRoot stringByAppendingPathComponent:@"Documents/preserved.txt"], @"keep fresh documents");
-    [[WQMRestoreService new] restoreBackup:migrated ?: backup toApp:reinstalled progress:nil
+    [[WQMRestoreService new] restoreBackup:migrated ?: backup toApp:reinstalled targetConfirmedClosed:NO progress:nil
         completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && restored && [Read(newSelected) isEqual:@"old selected"],
           @"same bundle ID restores to a newly indexed container with a different identity");
@@ -188,22 +303,22 @@ int main(void) { @autoreleasepool {
     WQMLoadProfileSetCurrent(WQMLoadProfileLowLoad);
     Write(selected, @"new low-load data");
     finished = NO; restored = NO;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && restored && [Read(selected) isEqual:@"old selected"], @"partial restore works with reduced metadata verification");
     WQMLoadProfileSetCurrent(WQMLoadProfileStandard);
     Write(selected, @"before failing restore");
     failTargetCopies = 1; finished = NO; restored = YES;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && !restored, @"injected partial apply is reported as failure");
     Check([Read(selected) isEqual:@"before failing restore"], @"automatic safety backup rolls selected subtree back");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"rollback does not widen the directory scope");
     Check([WQMRestoreService activeRecoverySummary] == nil, @"successful rollback clears recovery journal");
     Write(selected, @"before manual recovery");
     failTargetCopies = 2; finished = NO;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];
+    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && [WQMRestoreService activeRecoverySummary] != nil, @"failed apply and rollback retain a recoverable journal");
     finished = NO; __block BOOL recovered = NO;
-    [WQMRestoreService recoverActiveRecoveryWithProgress:nil completion:^(BOOL success, NSString *message, NSError *error) { recovered = success; finished = YES; }];
+    [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { recovered = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && recovered, @"manual journal recovery supports nested custom selections");
     Check([Read(selected) isEqual:@"before manual recovery"] && [Read(sibling) isEqual:@"keep cache"], @"manual recovery preserves the exact recorded scope");
     Check([WQMRestoreService activeRecoverySummary] == nil, @"manual recovery clears its journal");
@@ -247,7 +362,7 @@ int main(void) { @autoreleasepool {
         Check(impacts[@"Documents/untouched.txt"] == nil && [Read(document) isEqual:@"keep documents"], @"preview leaves unrelated content alone");
         [NSFileManager.defaultManager removeItemAtPath:unknown error:nil];
         finished = NO; restored = NO;
-        [[WQMRestoreService new] restoreBackup:wideBackup toApp:app progress:nil
+        [[WQMRestoreService new] restoreBackup:wideBackup toApp:app targetConfirmedClosed:NO progress:nil
             completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
         Check(Wait(^BOOL{ return finished; }) && restored, @"restore succeeds after the unavailable path is addressed");
         Check(![NSFileManager.defaultManager fileExistsAtPath:[absent stringByAppendingPathComponent:@"created-later.txt"]],

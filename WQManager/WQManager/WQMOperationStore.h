@@ -4,6 +4,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern NSNotificationName const WQMOperationStoreDidChangeNotification;
 
+/// `userInfo` key carrying the record that changed, when the change belongs to
+/// one record. `clear` posts without it; readers then reload everything.
+extern NSString *const WQMOperationStoreRecordKey;
+
 typedef NS_ENUM(NSInteger, WQMOperationKind) {
     WQMOperationKindBackup = 0,
     WQMOperationKindSafetyBackup,
@@ -15,6 +19,7 @@ typedef NS_ENUM(NSInteger, WQMOperationKind) {
     WQMOperationKindDeleteBackup,
     WQMOperationKindCleanCache,
     WQMOperationKindDeleteFiles,
+    WQMOperationKindRestoreFiles,
 };
 
 typedef NS_ENUM(NSInteger, WQMOperationStatus) {
@@ -26,7 +31,14 @@ typedef NS_ENUM(NSInteger, WQMOperationStatus) {
     WQMOperationStatusCancelled,
 };
 
-@interface WQMOperationRecord : NSObject
+/// 这个操作是否会改写 App 容器里的内容。
+/// 首页的体积缓存靠它判断「哪些记录让缓存的体积失效」，
+/// 所以新增写入型操作时必须一起更新这里，否则体积会停在旧值。
+FOUNDATION_EXPORT BOOL WQMOperationWritesContainer(WQMOperationKind kind);
+
+/// A plain value. The store keeps its own copies and hands out copies, so a
+/// record a worker is still filling in is never read by another thread.
+@interface WQMOperationRecord : NSObject <NSCopying>
 
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic) WQMOperationKind kind;
@@ -56,6 +68,8 @@ typedef NS_ENUM(NSInteger, WQMOperationStatus) {
                       bundleIdentifier:(NSString *)bundleIdentifier;
 + (void)updateRecord:(WQMOperationRecord *)record;
 + (NSArray<WQMOperationRecord *> *)allOperations;
+/// 仅删除已结束的历史记录，保留备份、回收站文件和恢复日志；写入失败时保留原记录。
++ (BOOL)removeRecordWithIdentifier:(NSString *)identifier error:(NSError * _Nullable * _Nullable)error;
 + (void)clear;
 
 /// Comma separated export of the given records, UTF-8 with a byte order mark so

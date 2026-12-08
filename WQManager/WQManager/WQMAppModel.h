@@ -8,10 +8,17 @@ typedef NS_ENUM(NSInteger, WQMBackupScope) {
     WQMBackupScopeCustom,
 };
 
+/// Raw values are stored in user defaults: only ever append.
 typedef NS_ENUM(NSInteger, WQMAppSortOrder) {
     WQMAppSortOrderDefault = 0,
+    /// A → Z.
     WQMAppSortOrderName,
+    /// Largest first.
     WQMAppSortOrderSizeDescending,
+    /// Z → A.
+    WQMAppSortOrderNameDescending,
+    /// Smallest first.
+    WQMAppSortOrderSizeAscending,
 };
 
 @interface WQMAppModel : NSObject

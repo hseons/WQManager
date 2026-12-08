@@ -4,6 +4,7 @@
 //
 
 #import "WQMContainerOverviewService.h"
+#import "WQMPerf.h"
 #import "WQAccessSafety.h"
 #import "WQLaunchServices.h"
 
@@ -15,13 +16,11 @@ typedef struct __SecTask *SecTaskRef;
 extern SecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
 extern CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
 
-/// Per container, not per device: a shared group can be several gigabytes, and
-/// the overview is an inventory, not an audit. Anything larger is reported as a
-/// lower bound instead of a wrong number.
-static const unsigned long WQMContainerMeasureMaxEntries = 200000;
-static const double WQMContainerMeasureMaxSeconds = 12.0;
-// Extensions are normally small. Giving each of them the full shared-container
-// budget would freeze the screen on a device with a dozen of them.
+/// Budgets are per container, not per device: the overview is an inventory,
+/// not an audit. Anything larger is reported as a lower bound instead of a
+/// wrong number.
+// Extensions are normally small. A large budget for each of them would freeze
+// the screen on a device with a dozen of them.
 static const unsigned long WQMContainerExtensionMeasureMaxEntries = 60000;
 static const double WQMContainerExtensionMeasureMaxSeconds = 4.0;
 
@@ -105,8 +104,10 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
                    completion:(void (^)(WQMContainerOverviewResult *result))completion
 {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        WQM_PERF_BEGIN(perfBuild);
         WQMContainerOverviewResult *result = [self buildSynchronouslyWithCancellation:cancellation
                                                                              progress:progress];
+        WQM_PERF_END(perfBuild, @"containers.overview", @"%@", cancellation.isCancelled ? @"cancelled" : @"done");
         if (completion) completion(result);
     });
 }

@@ -22,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *containerPath;
 @property (nonatomic) dev_t containerDevice;
 @property (nonatomic) ino_t containerInode;
+/// Apps that must be closed before the item goes back. Nil for records written
+/// before this was stored; empty when no app is known to use the container.
+@property (nonatomic, copy, nullable) NSArray<NSString *> *owners;
 
 @end
 
@@ -37,9 +40,26 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/// Error codes of +restoreItem:error: (domain WQMTrashStoreErrorDomain).
+extern NSString *const WQMTrashStoreErrorDomain;
+typedef NS_ENUM(NSInteger, WQMTrashRestoreError) {
+    WQMTrashRestoreErrorUnknownDestination = 1,
+    WQMTrashRestoreErrorDestinationExists = 2,
+    /// The recorded container is gone or is no longer the same directory.
+    WQMTrashRestoreErrorContainerChanged = 3,
+    /// The original folder is missing, outside the container, or reached through a link.
+    WQMTrashRestoreErrorDestinationFolderUnavailable = 4,
+    WQMTrashRestoreErrorItemMissing = 5,
+    WQMTrashRestoreErrorCrossDevice = 6,
+    WQMTrashRestoreErrorFailed = 7,
+};
+
 @interface WQMTrashStore : NSObject
 
 + (NSString *)rootPath;
+/// Moves the sessions of a bin kept elsewhere into `root`. Used once by
+/// rootPath; here so tests can drive it with scratch folders.
++ (void)adoptSessionsFromLegacyRoot:(NSString *)legacyRoot intoRoot:(NSString *)root;
 + (NSArray<WQMTrashSession *> *)sessions;
 + (NSUInteger)itemCount;
 + (unsigned long long)totalBytes;
@@ -58,9 +78,17 @@ NS_ASSUME_NONNULL_BEGIN
                                        source:(nullable NSString *)sourcePath
                                         items:(NSArray<NSDictionary<NSString *, id> *> *)items;
 + (void)discardEmptySessionAtPath:(NSString *)sessionPath;
+/// Moves an item back. With a recorded container, the container must still be
+/// the same directory (device and inode) and the destination folder is opened
+/// below it without following links. Missing folders are never recreated, and an
+/// existing item at the destination is never replaced. Checking the container's
+/// identifier and that its apps are closed is the caller's job.
 + (BOOL)restoreItem:(WQMTrashItem *)item error:(NSError *_Nullable *_Nullable)error;
-+ (void)removeItem:(WQMTrashItem *)item;
-+ (void)emptyAll;
+/// NO when the item is still in the bin afterwards (for example a folder whose
+/// permissions do not let it be removed).
++ (BOOL)removeItem:(WQMTrashItem *)item;
+/// NO when anything is left in the bin afterwards.
++ (BOOL)emptyAll;
 
 @end
 

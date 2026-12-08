@@ -1,4 +1,5 @@
 #import "WQMCacheService.h"
+#import "WQMPerf.h"
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
 #import "WQMLanguageManager.h"
@@ -190,6 +191,14 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                 item.selected = YES;
                 [items addObject:item];
             }
+            // One app that cannot be cleaned, as a real scan finds them.
+            WQMCleanItem *limited = [WQMCleanItem new];
+            limited.name = @"设置";
+            limited.bundleIdentifier = @"com.apple.Preferences";
+            limited.targets = @[];
+            limited.eligible = NO;
+            limited.limitedReason = WQML(@"CLEAN_LIMITED_REASON", @"访问、路径或缓存大小不完整");
+            [items addObject:limited];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 completion(items, [NSString stringWithFormat:
@@ -199,6 +208,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             return;
         }
 #endif
+        WQM_PERF_BEGIN(perfScan);
         WQMAppCacheSnapshot *snapshot = [WQMAppCache load];
         if (!snapshot.apps.count) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -218,11 +228,14 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
 
             BOOL limited = NO;
             if (!app.accessAvailable || !app.identityKnown) continue;
+            WQM_PERF_BEGIN(perfItem);
             if (!wq_grant(app.containerPath)) continue;
             if (![wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier]) continue;
 
             WQMCleanTarget *cache = WQMScanTarget(app.containerPath, @"Library/Caches", cancellation, &limited);
             WQMCleanTarget *temp = WQMScanTarget(app.containerPath, @"tmp", cancellation, &limited);
+            WQM_PERF_ITEM(perfItem, @"clean.scan", app.bundleIdentifier, @"Caches %llu + tmp %llu bytes",
+                          cache.bytes, temp.bytes);
             if (cancellation.isCancelled) break;
             if (cache.bytes + temp.bytes == 0 && !limited) continue;
 
@@ -244,6 +257,9 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             [items addObject:item];
         }
 
+        WQM_PERF_FLUSH(perfScan, @"clean.scan", @"%lu of %lu apps have something to clean%@",
+                       (unsigned long)items.count, (unsigned long)snapshot.apps.count,
+                       cancellation.isCancelled ? @", cancelled" : @"");
         [items sortUsingComparator:^NSComparisonResult(WQMCleanItem *a, WQMCleanItem *b) {
             return a.bytes > b.bytes ? NSOrderedAscending : (a.bytes < b.bytes ? NSOrderedDescending : NSOrderedSame);
         }];
@@ -258,15 +274,49 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
 - (void)cleanItems:(NSArray<WQMCleanItem *> *)items
         cancellation:(WQScanCancellation *)cancellation
             progress:(void (^_Nullable)(NSString *status))progress
+                step:(void (^_Nullable)(NSUInteger index, WQMCleanItem *item, BOOL finished,
+                                        BOOL succeeded, unsigned long long freed))step
           completion:(void (^)(unsigned long long freed,
                                NSUInteger cleanedCount,
                                NSUInteger failedCount,
                                BOOL cancelled))completion
 {
+    void (^report)(NSUInteger, WQMCleanItem *, BOOL, BOOL, unsigned long long) =
+        ^(NSUInteger index, WQMCleanItem *item, BOOL finished, BOOL succeeded, unsigned long long itemFreed) {
+            if (step) dispatch_async(dispatch_get_main_queue(), ^{ step(index, item, finished, succeeded, itemFreed); });
+        };
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         unsigned long long freed = 0;
         NSUInteger cleaned = 0, failed = 0;
         BOOL cancelled = NO;
+#if DEBUG
+        // The UI fixtures have no containers to clean: walk through them at a
+        // pace that lets the progress be seen, and report every one as cleaned.
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
+            for (NSUInteger i = 0; i < items.count && !cancelled; i++) {
+                WQMCleanItem *item = items[i];
+                if (cancellation.isCancelled) { cancelled = YES; break; }
+                if (progress) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        progress([NSString stringWithFormat:WQML(@"CLEAN_PROGRESS", @"正在清理 %lu/%lu：%@"),
+                                  (unsigned long)(i + 1), (unsigned long)items.count, item.name]);
+                    });
+                }
+                report(i, item, NO, NO, 0);
+                for (NSUInteger tick = 0; tick < 18 && !cancellation.isCancelled; tick++) usleep(50 * 1000);
+                if (cancellation.isCancelled) {
+                    cancelled = YES;
+                    report(i, item, YES, NO, 0);
+                    break;
+                }
+                freed += item.selectedBytes;
+                cleaned++;
+                report(i, item, YES, YES, item.selectedBytes);
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(freed, cleaned, failed, cancelled); });
+            return;
+        }
+#endif
         for (NSUInteger i = 0; i < items.count; i++) {
             if (cancellation.isCancelled) { cancelled = YES; break; }
             WQMCleanItem *item = items[i];
@@ -276,6 +326,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                               (unsigned long)(i + 1), (unsigned long)items.count, item.name]);
                 });
             }
+            report(i, item, NO, NO, 0);
             WQMOperationRecord *operation = [WQMOperationStore beginOperation:WQMOperationKindCleanCache
                                                                       appName:item.name
                                                              bundleIdentifier:item.bundleIdentifier];
@@ -287,12 +338,18 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             [WQMOperationStore updateRecord:operation];
             NSString *reason = nil;
             BOOL ok = WQMValidateCleanItem(item, &reason);
+            // A running app is using these directories; emptying them under it can break it.
+            if (ok && wq_app_run_state(item.bundleIdentifier) == WQAppRunStateRunning) {
+                ok = NO;
+                reason = WQML(@"CLEAN_ERROR_APP_RUNNING", @"App 正在运行，没有清理。请在多任务界面关闭它后重试。");
+            }
             if (!ok) {
                 failed++;
                 operation.status = WQMOperationStatusFailure;
                 operation.errorMessage = reason ?: WQML(@"CLEAN_SAFETY_CHECK_FAILED", @"安全检查失败");
                 operation.finishedAt = NSDate.date;
                 [WQMOperationStore updateRecord:operation];
+                report(i, item, YES, NO, 0);
                 continue;
             }
             unsigned long long itemFreed = 0;
@@ -318,6 +375,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             operation.finishedAt = NSDate.date;
             [WQMOperationStore updateRecord:operation];
             if (allTargets) cleaned++; else failed++;
+            report(i, item, YES, allTargets && !cancelled, itemFreed);
             if (cancelled) break;
         }
         dispatch_async(dispatch_get_main_queue(), ^{

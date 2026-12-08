@@ -46,6 +46,14 @@ complete GPL v3 text is included in `LICENSE`. No warranty is provided.
   presentation patterns.
 - Status: no GestaltX source files or assets are included in WQManager.
 
+## Interface and maintenance
+
+### JoiHouse
+
+- Author: JoiHouse
+- Profile: https://github.com/JoiHouse
+- Role: interface redesign and day-to-day maintenance of WQManager.
+
 Each upstream project retains its own copyright and license. A reference to an
 upstream project does not imply endorsement or affiliation.
 

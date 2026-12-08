@@ -4,6 +4,7 @@
 //
 
 #import "WQMSpaceLensViewController.h"
+#import "WQMPerf.h"
 #import "WQMSpaceLensView.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
@@ -11,13 +12,27 @@
 #import "WQMTheme.h"
 #import "WQMSafetyPolicy.h"
 #import "WQMOperationStore.h"
+#import "WQMDataRefresh.h"
 #import "WQMTrashStore.h"
+#import "WQMSafeTrashMover.h"
+#import "WQMContainerAccess.h"
+#import "WQMLongOperationBanner.h"
+#import "WQMTrashViewController.h"
+#import "WQMNextSteps.h"
+#import "WQMRestoreWorkbenchViewController.h"
+#import "WQMBackupService.h"
+#import "WQMBackupStore.h"
+#import "WQMAlertPresenter.h"
+#import "WQMAppClosedPrompt.h"
+#import "WQMTwoStepConfirmation.h"
+#import "WQMRestoreConfirmationPresenter.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMSharedInbox.h"
 #import "WQMPreferences.h"
 
 @interface WQMSpaceLensViewController () <UITableViewDataSource, UITableViewDelegate,
                                               UIGestureRecognizerDelegate>
+@property (nonatomic, strong) UIBarButtonItem *backupLevelItem;
 @end
 
 @interface WQMLensCell : UITableViewCell
@@ -172,7 +187,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     NSMutableIndexSet *_picked;
     BOOL _picking;
     WQMLensSortOrder _sortOrder;
-    WQMConfirmationGate *_deleteGate;
+    BOOL _needsDataRefresh;
+    BOOL _browsingCache;
 }
 
 - (instancetype)initWithApp:(WQMAppModel *)app
@@ -206,12 +222,69 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     return self;
 }
 
+- (instancetype)initWithCacheForApp:(WQMAppModel *)app
+{
+    self = [self initWithApp:app];
+    if (self) {
+        _browsingCache = YES;
+        _listMode = YES;
+        // 缓存是这个入口的起点，返回一次就离开页面，不必先退两层目录。
+        [_paths removeAllObjects];
+        [_titles removeAllObjects];
+        if (app.containerPath.length) {
+            [_paths addObject:[app.containerPath stringByAppendingPathComponent:@"Library/Caches"]];
+            [_titles addObject:@"Library/Caches"];
+        }
+    }
+    return self;
+}
+
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
     // A custom left bar item hides the system back button, which also switches the
     // edge-swipe gesture off; re-enable it so the map still swipes back.
     [self updateEdgeNavigation];
+    [self refreshChangedDataIfNeeded];
+}
+
+- (void)viewWillDisappear:(BOOL)animated
+{
+    [super viewWillDisappear:animated];
+    // Swiped or tapped back: stop measuring now. The measuring block holds this
+    // controller, so waiting for dealloc would let it run on for up to its budget.
+    if (self.isMovingFromParentViewController || self.isBeingDismissed ||
+        self.navigationController.isBeingDismissed) [_cancellation cancel];
+}
+
+- (void)dealloc
+{
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [_cancellation cancel];
+}
+
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record] : [WQMDataRefreshPlan planForRecord:nil];
+    if (![plan affectsAppWithBundleIdentifier:_app.bundleIdentifier]) return;
+    _needsDataRefresh = YES;
+    // 正在读的旧结果也要丢弃；页面隐藏时保留标记，回来后再读。
+    [_cancellation cancel];
+    [_cache removeAllObjects];
+    if (self.navigationController.topViewController == self && !self.presentedViewController) {
+        [self refreshChangedDataIfNeeded];
+    }
+}
+
+- (void)refreshChangedDataIfNeeded
+{
+    if (!_needsDataRefresh || !self.viewIfLoaded.window) return;
+    _needsDataRefresh = NO;
+    [_cache removeAllObjects];
+    if (_picking) [self setPicking:NO];
+    [self reloadCurrentLevel];
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
@@ -228,6 +301,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(operationStoreDidChange:)
+        name:WQMOperationStoreDidChangeNotification object:nil];
     self.view.backgroundColor = WQMTheme.canvasColor;
     self.view.accessibilityIdentifier = @"space.lens.screen";
     self.navigationItem.title = _app.displayName;
@@ -238,14 +313,23 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
                                                target:self
                                                action:@selector(toggleMode:)];
     _modeItem.accessibilityLabel = WQML(@"LENS_LIST_MODE", @"列表");
-    self.navigationItem.rightBarButtonItem = _modeItem;
+
+    // 「备份这个目录」：从增长榜/目录页一路走下来时，用户已经在正确的目录里了，
+    // 不应该再退回应用面板重新选范围。
+    _backupLevelItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"archivebox"]
+                                                        style:UIBarButtonItemStylePlain
+                                                       target:self
+                                                       action:@selector(backupCurrentLevel:)];
+    _backupLevelItem.accessibilityLabel = WQML(@"LENS_BACKUP_DIRECTORY", @"备份这个目录");
+    _backupLevelItem.accessibilityIdentifier = @"space.lens.backupLevel";
+    self.navigationItem.rightBarButtonItems = @[_modeItem];
 
     _refreshItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
                                                     style:UIBarButtonItemStylePlain
                                                    target:self
                                                    action:@selector(refreshCurrentLevel:)];
     _refreshItem.accessibilityLabel = WQML(@"LENS_REFRESH", @"重新测量");
-    self.navigationItem.leftBarButtonItem = _refreshItem;
+    self.navigationItem.leftBarButtonItem = _browsingCache ? nil : _refreshItem;
 
     _sortItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.arrow.down"]
                                                  style:UIBarButtonItemStylePlain
@@ -258,7 +342,6 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
                                                 target:self
                                                 action:@selector(togglePicking:)];
     _picked = [NSMutableIndexSet new];
-    _deleteGate = [WQMConfirmationGate new];
 
     _crumbLabel = [UILabel new];
     _crumbLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
@@ -266,6 +349,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _crumbLabel.lineBreakMode = NSLineBreakByTruncatingHead;
     _crumbLabel.accessibilityTraits = UIAccessibilityTraitButton;
     _crumbLabel.userInteractionEnabled = YES;
+    _crumbLabel.accessibilityIdentifier = @"space.lens.location";
+    if (_browsingCache) _crumbLabel.accessibilityHint = WQML(@"APP_CACHE_LOCATION_HINT", @"切换缓存与临时文件目录");
     [_crumbLabel addGestureRecognizer:[[UITapGestureRecognizer alloc]
         initWithTarget:self action:@selector(crumbTapped:)]];
 
@@ -413,6 +498,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
         [_deleteButton.heightAnchor constraintEqualToConstant:34],
     ]];
 
+    [self setListMode:_listMode];
     [self reloadCurrentLevel];
 }
 
@@ -426,11 +512,22 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 /// The breadcrumb is a jump menu, not decoration: pick any ancestor level.
 - (void)crumbTapped:(UITapGestureRecognizer *)gesture
 {
-    if (_paths.count <= 1) return;
+    if (!_paths.count || (_paths.count <= 1 && !_browsingCache)) return;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:WQML(@"LENS_JUMP", @"跳到")
                                                                   message:nil
                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSInteger i = (NSInteger)_paths.count - 1; i >= 0; i--) {
+    if (_browsingCache) {
+        for (NSString *relativePath in @[@"Library/Caches", @"tmp"]) {
+            [sheet addAction:[UIAlertAction actionWithTitle:relativePath
+                style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                [self setPicking:NO];
+                [self->_paths setArray:@[[self->_app.containerPath stringByAppendingPathComponent:relativePath]]];
+                [self->_titles setArray:@[relativePath]];
+                [self reloadCurrentLevel];
+            }]];
+        }
+    }
+    for (NSInteger i = (NSInteger)_paths.count - 1; i >= 0 && (!_browsingCache || _paths.count > 1); i--) {
         NSString *title = _titles[(NSUInteger)i];
         NSString *name = (i == (NSInteger)_paths.count - 1)
             ? [NSString stringWithFormat:@"%@ ✓", title]
@@ -510,6 +607,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _backButton.hidden = NO;
     _crumbLabel.text = [_titles componentsJoinedByString:@"  /  "];
     [self updateEdgeNavigation];
+    [self updateBackupLevelItem];
     NSArray<NSDictionary<NSString *, id> *> *cached = _cache[path];
     if (cached) {
         [self applyChildren:cached result:WQMeasureResultKnown];
@@ -533,8 +631,12 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     dispatch_async(_scanQueue, ^{
         WQMeasureBudget budget = {0, 20.0};
         WQMeasureResult result = WQMeasureResultMissing;
+        WQM_PERF_BEGIN(perfLevel);
         NSArray<NSDictionary<NSString *, id> *> *children =
             wq_measure_children(path, token, budget, &result);
+        WQM_PERF_END(perfLevel, @"lens.level", @"depth %lu, %lu children, result %ld%@",
+                     (unsigned long)path.pathComponents.count, (unsigned long)children.count, (long)result,
+                     token.isCancelled ? @", cancelled" : @"");
         dispatch_async(dispatch_get_main_queue(), ^{
             if (token.isCancelled) return;
             self->_loading = NO;
@@ -568,7 +670,9 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _children = @[];
     [_tableView reloadData];
     _footnoteLabel.hidden = NO;
-    _footnoteLabel.text = result == WQMeasureResultCancelled
+    _footnoteLabel.text = _browsingCache && result == WQMeasureResultMissing
+        ? WQML(@"APP_CACHE_FOLDER_MISSING", @"这个缓存目录尚未创建")
+        : result == WQMeasureResultCancelled
         ? WQML(@"LENS_CANCELLED", @"已取消测量")
         : WQML(@"LENS_UNREADABLE", @"无法读取这个目录");
     _summaryLabel.text = @"";
@@ -675,7 +779,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             NSArray *target = [[self pickedChildren] copy];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
-                [self performDelete:target operation:NSUUID.UUID.UUIDString];
+                [self performDelete:[self captureChildrenForTrash:target] operation:NSUUID.UUID.UUIDString];
             });
         }
     }
@@ -777,9 +881,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _modeItem.image = [UIImage systemImageNamed:listMode ? @"square.grid.2x2" : @"list.bullet"];
     _modeItem.accessibilityLabel = listMode ? WQML(@"LENS_BUBBLE_MODE", @"气泡") : WQML(@"LENS_LIST_MODE", @"列表");
     if (!listMode) [self setPicking:NO];
-    self.navigationItem.rightBarButtonItems = listMode
-        ? @[_modeItem, _sortItem, _editItem]
-        : @[_modeItem];
+    [self updateBackupLevelItem];
     [_tableView reloadData];
 }
 
@@ -850,8 +952,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     // While picking, the only escape hatch is 完成; sorting or switching views mid-selection
     // would silently drop the chosen rows.
     if (_listMode) {
-        self.navigationItem.rightBarButtonItems = picking ? @[_editItem]
-                                                          : @[_modeItem, _sortItem, _editItem];
+        [self updateBackupLevelItem];
     }
     _tableView.refreshControl.enabled = !picking;
     [self updateActionBar];
@@ -924,7 +1025,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             record.bytes = bytes;
             record.finishedAt = NSDate.date;
             record.status = urls.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-            record.message = [NSString stringWithFormat:@"导出 %lu 项", (unsigned long)urls.count];
+            record.message = [NSString stringWithFormat:WQML(@"EXPORT_HISTORY_ITEMS", @"导出 %lu 项"), (unsigned long)urls.count];
             if (!urls.count) record.errorMessage = WQML(@"LENS_UNREADABLE", @"无法读取这个目录");
             [WQMOperationStore updateRecord:record];
             if (!urls.count) {
@@ -950,156 +1051,317 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     if (!picked.count) return;
     unsigned long long bytes = 0;
     for (NSDictionary *child in picked) bytes += [child[WQChildBytesKey] unsignedLongLongValue];
+    // Pin down exactly what is being confirmed: a later swap of any of these
+    // paths makes that item fail instead of moving something else.
+    NSArray<WQMSafeTrashItem *> *items = [self captureChildrenForTrash:picked];
     NSString *operation = NSUUID.UUID.UUIDString;
-    [_deleteGate beginForOperation:operation];
-
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"LENS_DELETE_TITLE", @"删除 %lu 项？"),
-                                  (unsigned long)picked.count]
-                         message:[NSString stringWithFormat:WQML(@"LENS_DELETE_MESSAGE",
-                                                                 @"将从该 App 容器移除约 %@。%@"),
-                                  WQMFormatBytes(bytes),
-                                  WQML(@"LENS_TRASH_NOTE",
-                                       @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_deleteGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_deleteGate acknowledgeScopeForOperation:operation]) return;
-        // A single file is one alert away from the bin; the typed word is reserved for
-        // batches and folders, where an accidental tap would cost more.
-        BOOL folder = NO;
-        for (NSDictionary *child in picked) {
-            if ([child[WQChildIsDirectoryKey] boolValue]) { folder = YES; break; }
-        }
-        BOOL needsTypedConfirmation = WQMCleanDoubleConfirmEnabled() && (picked.count > 1 || folder);
-        if (!needsTypedConfirmation) {
-            if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-            [self performDelete:picked operation:operation];
-            return;
-        }
-        [self showFinalDeleteConfirmation:picked operation:operation];
-    }]];
-    [self presentViewController:scope animated:YES completion:nil];
-}
-
-- (void)showFinalDeleteConfirmation:(NSArray<NSDictionary<NSString *, id> *> *)picked
-                          operation:(NSString *)operation
-{
-    NSString *word = WQML(@"LENS_DELETE_WORD", @"删除");
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"LENS_DELETE_FINAL_TITLE", @"最终确认")
-                         message:[NSString stringWithFormat:WQML(@"LENS_DELETE_FINAL_MESSAGE",
-                                                                 @"这是第二次确认。请输入「%@」以删除 %lu 项。"),
-                                  word, (unsigned long)picked.count]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = word;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_deleteGate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"LENS_DELETE_START", @"立即删除")
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [alert.textFields.firstObject.text
-                           stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:word]) {
-            [self presentMessage:WQML(@"LENS_DELETE_MISMATCH_TITLE", @"确认文字不匹配")
-                            body:WQML(@"LENS_DELETE_MISMATCH_MESSAGE", @"没有执行任何删除。")];
-            return;
-        }
-        if (![self->_deleteGate authorizeExecutionForOperation:operation]) return;
-        [self performDelete:picked operation:operation];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)performDelete:(NSArray<NSDictionary<NSString *, id> *> *)picked operation:(NSString *)operation
-{
-    NSString *level = [self currentPath];
-    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
+    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
+    confirmation.host = self;
+    confirmation.scopeTitle = [NSString stringWithFormat:WQML(@"LENS_DELETE_TITLE", @"删除 %lu 项？"),
+                               (unsigned long)picked.count];
+    confirmation.scopeMessage = [NSString stringWithFormat:WQML(@"LENS_DELETE_MESSAGE",
+                                                                @"将从该 App 容器移除约 %@。%@"),
+                                 WQMFormatBytes(bytes),
+                                 WQML(@"LENS_TRASH_NOTE",
+                                      @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")];
+    // A single file is one alert away from the bin; the typed word is reserved for
+    // batches and folders, where an accidental tap would cost more.
+    BOOL folder = NO;
     for (NSDictionary *child in picked) {
+        if ([child[WQChildIsDirectoryKey] boolValue]) { folder = YES; break; }
+    }
+    if (WQMCleanDoubleConfirmEnabled() && (picked.count > 1 || folder)) {
+        NSString *word = WQML(@"LENS_DELETE_WORD", @"删除");
+        confirmation.finalTitle = WQML(@"LENS_DELETE_FINAL_TITLE", @"最终确认");
+        confirmation.finalMessage = [NSString stringWithFormat:WQML(@"LENS_DELETE_FINAL_MESSAGE",
+                                                                    @"这是第二次确认。请输入「%@」以删除 %lu 项。"),
+                                     word, (unsigned long)picked.count];
+        confirmation.finalActionTitle = WQML(@"LENS_DELETE_START", @"立即删除");
+        confirmation.requiredText = word;
+        __weak typeof(self) weakSelf = self;
+        confirmation.mismatchHandler = ^(__unused dispatch_block_t retry) {
+            [weakSelf presentMessage:WQML(@"LENS_DELETE_MISMATCH_TITLE", @"确认文字不匹配")
+                                body:WQML(@"LENS_DELETE_MISMATCH_MESSAGE", @"没有执行任何删除。")];
+        };
+    }
+    __weak typeof(self) weakSelf = self;
+    [confirmation beginForOperation:operation execute:^{ [weakSelf performDelete:items operation:operation]; }];
+}
+
+/// The container exactly as the scan recorded it. Nil when its identity was
+/// never established, in which case nothing may leave it.
+- (nullable WQMSafeTrashContainer *)trashContainer
+{
+    if (!_app.accessAvailable || !_app.identityKnown || !_app.bundleIdentifier.length ||
+        !_app.containerPath.length) return nil;
+    NSString *identifier = WQMAppContainerIsUIFixture(_app) ? nil : _app.bundleIdentifier;
+    return [[WQMSafeTrashContainer alloc] initWithPath:_app.containerPath
+                                                device:_app.containerDevice
+                                                 inode:_app.containerInode
+                                            identifier:identifier
+                              runningBundleIdentifiers:@[_app.bundleIdentifier]];
+}
+
+- (NSArray<WQMSafeTrashItem *> *)captureChildrenForTrash:(NSArray<NSDictionary<NSString *, id> *> *)children
+{
+    WQMSafeTrashContainer *container = [self trashContainer];
+    NSString *level = [self currentPath];
+    if (!container || !level.length) return @[];
+    NSMutableArray<NSString *> *names = [NSMutableArray new];
+    NSMutableArray<NSNumber *> *bytes = [NSMutableArray new];
+    for (NSDictionary *child in children) {
         NSString *name = child[WQChildNameKey];
         if (!name.length) continue;
-        [planned addObject:@{
-            @"Name": [NSString stringWithFormat:@"item-%lu", (unsigned long)planned.count],
-            @"DisplayName": name,
-            @"OriginalPath": [level stringByAppendingPathComponent:name],
-            @"Bytes": child[WQChildBytesKey] ?: @0,
-            @"Directory": child[WQChildIsDirectoryKey] ?: @NO,
-        }];
+        [names addObject:name];
+        [bytes addObject:child[WQChildBytesKey] ?: @0];
     }
-    NSString *trash = [WQMTrashStore prepareSessionForLevel:level source:level items:planned];
-    if (!trash) {
+    NSArray<WQMSafeTrashItem *> *items = [WQMSafeTrashMover captureItemsNamed:names inLevel:level container:container];
+    for (NSUInteger i = 0; i < items.count; i++) items[i].bytes = bytes[i].unsignedLongLongValue;
+    return items;
+}
+
+- (void)performDelete:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
+{
+    if (!items.count) return;
+    // The app must be closed; when the system will not say, the user vouches for it.
+    __weak typeof(self) weakSelf = self;
+    [WQMAppClosedPrompt confirmClosedForContainerApps:@{_app.bundleIdentifier ?: @"": _app.displayName ?: @""}
+                                              proceed:^(BOOL confirmedClosed) {
+        [weakSelf moveToTrash:items operation:operation appsConfirmedClosed:confirmedClosed];
+    } cancel:nil];
+}
+
+- (void)moveToTrash:(NSArray<WQMSafeTrashItem *> *)items operation:(NSString *)operation
+appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
+    WQMSafeTrashContainer *container = [self trashContainer];
+    if (!container) {
         [self presentMessage:WQML(@"LENS_DELETE", @"删除")
-                        body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
+                        body:[WQMSafeTrashMover failureSummaryForOutcomes:@[@(WQMSafeTrashOutcomeContainerChanged)]]];
         return;
+    }
+    if (!items.count) return;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"TRASH_MOVING", @"正在移入回收站…")
+                                                  status:nil cancelHandler:nil]) return;
+    NSString *level = [self currentPath];
+    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
+    for (WQMSafeTrashItem *item in items) {
+        if (item.captured) [planned addObject:[item manifestEntryForContainer:container]];
+    }
+    NSString *trash = nil;
+    if (planned.count) {
+        trash = [WQMTrashStore prepareSessionForLevel:level source:level items:planned];
+        if (!trash) {
+            [WQMLongOperationBanner.shared hide];
+            [self presentMessage:WQML(@"LENS_DELETE", @"删除")
+                            body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
+            return;
+        }
     }
     WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindDeleteFiles
                                                           appName:_app.displayName
                                                  bundleIdentifier:_app.bundleIdentifier];
     record.scope = [_titles componentsJoinedByString:@" / "];
-    record.safetyBackupPath = trash;
+    record.safetyBackupPath = trash ?: @"";
     [WQMOperationStore updateRecord:record];
-
-    unsigned long long freed = 0;
-    NSUInteger removed = 0;
-    NSMutableSet<NSString *> *names = [NSMutableSet new];
-    for (NSDictionary *entry in planned) {
-        NSString *target = [trash stringByAppendingPathComponent:entry[@"Name"]];
-        if ([NSFileManager.defaultManager moveItemAtPath:entry[@"OriginalPath"] toPath:target error:NULL]) {
-            freed += [entry[@"Bytes"] unsignedLongLongValue];
-            removed += 1;
-            [names addObject:entry[@"DisplayName"]];
-        }
-    }
-    if (!removed) {
-        [WQMTrashStore discardEmptySessionAtPath:trash];
-        record.safetyBackupPath = @"";
-    }
-    record.bytes = freed;
-    record.finishedAt = NSDate.date;
-    record.status = removed == picked.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-    record.message = [NSString stringWithFormat:@"删除 %lu 项", (unsigned long)removed];
-    if (record.status == WQMOperationStatusFailure) {
-        record.errorMessage = [NSString stringWithFormat:@"%lu 项未能删除",
-                               (unsigned long)(picked.count - removed)];
-    }
-    [WQMOperationStore updateRecord:record];
-
-    NSMutableArray<NSDictionary<NSString *, id> *> *kept = [NSMutableArray new];
-    for (NSDictionary<NSString *, id> *child in _children) {
-        if (![names containsObject:child[WQChildNameKey] ?: @""]) [kept addObject:child];
-    }
-    _children = kept;
-    if (level.length) _cache[level] = kept;
     [self setPicking:NO];
-    [self applyChildren:kept result:WQMeasureResultKnown];
-    if (removed) {
-        UINotificationFeedbackGenerator *generator = [UINotificationFeedbackGenerator new];
-        [generator notificationOccurred:UINotificationFeedbackTypeSuccess];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSMutableArray<NSNumber *> *outcomes = [NSMutableArray new];
+        if (trash) {
+            [outcomes addObjectsFromArray:[WQMSafeTrashMover moveItems:items fromContainer:container intoSession:trash
+                                                    appsConfirmedClosed:appsConfirmedClosed]];
+        } else {
+            for (NSUInteger i = 0; i < items.count; i++) [outcomes addObject:@(WQMSafeTrashOutcomeItemChanged)];
+        }
+        unsigned long long freed = 0;
+        NSUInteger removed = 0;
+        NSMutableSet<NSString *> *names = [NSMutableSet new];
+        for (NSUInteger i = 0; i < items.count; i++) {
+            if (outcomes[i].integerValue != WQMSafeTrashOutcomeMoved) continue;
+            freed += items[i].bytes;
+            removed += 1;
+            [names addObject:items[i].displayName];
+        }
+        if (trash && !removed) [WQMTrashStore discardEmptySessionAtPath:trash];
+        NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [WQMLongOperationBanner.shared hide];
+            if (!removed) record.safetyBackupPath = @"";
+            record.bytes = freed;
+            record.finishedAt = NSDate.date;
+            record.status = removed == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
+            record.message = [NSString stringWithFormat:WQML(@"LENS_DELETE_DONE", @"删除 %lu 项"), (unsigned long)removed];
+            if (record.status == WQMOperationStatusFailure) {
+                record.errorMessage = summary ?: [NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
+                                                  (unsigned long)(items.count - removed)];
+            }
+            [WQMOperationStore updateRecord:record];
+
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            NSArray<NSDictionary<NSString *, id> *> *source = self->_cache[level] ?: @[];
+            if ([[self currentPath] isEqualToString:level]) source = self->_children ?: source;
+            NSMutableArray<NSDictionary<NSString *, id> *> *kept = [NSMutableArray new];
+            for (NSDictionary<NSString *, id> *child in source) {
+                if (![names containsObject:child[WQChildNameKey] ?: @""]) [kept addObject:child];
+            }
+            if (level.length) self->_cache[level] = kept;
+            if ([[self currentPath] isEqualToString:level]) {
+                self->_children = kept;
+                [self applyChildren:kept result:WQMeasureResultKnown];
+            }
+            if (removed) {
+                [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+                [self showTrashResultWithRemoved:removed
+                                          failed:(items.count - removed)
+                                           bytes:freed
+                                          detail:(removed < items.count ? summary : nil)];
+                return;
+            }
+            if (removed < items.count) {
+                [self presentMessage:WQML(@"LENS_DELETE", @"删除")
+                                body:summary ?: [NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
+                                                 (unsigned long)(items.count - removed)]];
+            }
+        });
+    });
+}
+
+// 删掉的文件只是搬进回收站，空间没释放。这句话必须说清楚，
+// 否则用户看到 App 变小、手机可用空间没变，会以为功能没生效。
+- (void)showTrashResultWithRemoved:(NSUInteger)removed
+                            failed:(NSUInteger)failed
+                             bytes:(unsigned long long)bytes
+                            detail:(nullable NSString *)detail
+{
+    NSString *title = failed
+        ? WQML(@"LENS_TRASH_RESULT_PARTIAL_TITLE", @"部分文件已移入回收站")
+        : WQML(@"LENS_TRASH_RESULT_TITLE", @"已移入回收站");
+    NSMutableString *message = [NSMutableString stringWithFormat:
+        WQML(@"LENS_TRASH_RESULT_MESSAGE",
+             @"%lu 项（%@）已移到回收站。\n\n这些文件仍然占用空间，手机可用空间不会因为这次操作立即增加；清空回收站后才真正释放。"),
+        (unsigned long)removed, WQMFormatBytes(bytes)];
+    if (failed) {
+        [message appendFormat:@"\n\n"];
+        [message appendFormat:WQML(@"LENS_TRASH_RESULT_FAILED", @"另有 %lu 项未能移入。"),
+         (unsigned long)failed];
+        if (detail.length) [message appendFormat:@"\n%@", detail];
     }
-    if (removed < picked.count) {
-        [self presentMessage:WQML(@"LENS_DELETE", @"删除")
-                        body:[NSString stringWithFormat:WQML(@"LENS_DELETE_FAILED", @"%lu 项未能删除"),
-                              (unsigned long)(picked.count - removed)]];
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                  message:message
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_TRASH", @"查看回收站")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        [self.navigationController pushViewController:[WQMTrashViewController new] animated:YES];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"好")
+                                              style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+/// 当前层级相对 App 容器的路径（Documents/... 这种），容器根返回 nil。
+- (nullable NSString *)currentRelativePath
+{
+    NSString *path = [self currentPath];
+    NSString *root = _app.containerPath;
+    if (!path.length || !root.length) return nil;
+    if ([path isEqualToString:root]) return nil;
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    if (![path hasPrefix:prefix]) return nil;
+    return [path substringFromIndex:prefix.length];
+}
+
+- (void)updateBackupLevelItem
+{
+    if (_listMode) {
+        self.navigationItem.rightBarButtonItems = _picking ? @[_editItem] : @[_modeItem, _sortItem, _editItem];
+        return;
     }
+    BOOL usable = [self currentRelativePath].length > 0;
+    self.navigationItem.rightBarButtonItems = usable ? @[_modeItem, _backupLevelItem] : @[_modeItem];
+}
+
+- (void)backupCurrentLevel:(__unused id)sender
+{
+    NSString *relative = [self currentRelativePath];
+    WQMBackupScopeDescriptor *descriptor = relative.length
+        ? [WQMBackupScopeDescriptor descriptorForPaths:@[relative]]
+        : nil;
+    if (!descriptor) {
+        [self presentMessage:WQML(@"LENS_BACKUP_DIRECTORY", @"备份这个目录")
+                        body:WQML(@"LENS_BACKUP_UNSUPPORTED",
+                                  @"只有 Documents、Library、tmp 内的目录可以备份。")];
+        return;
+    }
+    NSString *message = [NSString stringWithFormat:WQML(@"LENS_BACKUP_CONFIRM_MESSAGE",
+        @"将备份 %@。\n\n备份期间请保持 %@ 关闭，运行中的数据可能导致备份失败。"),
+        relative, _app.displayName];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:WQML(@"LENS_BACKUP_CONFIRM_TITLE", @"备份这个目录？")
+                         message:message
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
+                                              style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf runDirectoryBackupWithDescriptor:descriptor relativePath:relative];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)runDirectoryBackupWithDescriptor:(WQMBackupScopeDescriptor *)descriptor
+                            relativePath:(NSString *)relative
+{
+    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
+                                                  status:WQML(@"PREPARING", @"准备中…")
+                                           cancelHandler:nil]) return;
+    WQMAppModel *app = _app;
+    __weak typeof(self) weakSelf = self;
+    WQMBackupService *service = [WQMBackupService new];
+    [service backupApp:app selection:descriptor reason:@"" progress:^(NSString *status) {
+        [banner updateStatus:status];
+    } completion:^(WQMBackupRecord *backup, NSError *error) {
+        [banner hideWithCompletion:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (error != nil || !backup) {
+                [self presentMessage:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
+                                body:error.localizedDescription ?: WQML(@"LENS_UNREADABLE", @"无法读取这个目录")];
+                return;
+            }
+            UIAlertController *result = [WQMNextSteps
+                alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
+                      message:[NSString stringWithFormat:WQML(@"LENS_BACKUP_COMPLETE_MESSAGE",
+                                                             @"%@ 已备份（%@）。备份页可以直接恢复。"),
+                               relative, WQMFormatBytes(backup.totalBytes)]
+                 primaryTitle:WQML(@"VIEW_THIS_BACKUP", @"查看这份备份")
+               primaryHandler:^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                WQMRestoreConfirmationPresenter *presenter = [[WQMRestoreConfirmationPresenter alloc]
+                    initWithNavigationController:self.navigationController];
+                [self.navigationController pushViewController:
+                    [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup
+                                                                     targetApp:app
+                                                                       restore:^(WQMBackupRecord *selected) {
+                        [presenter beginForBackup:selected app:app completion:nil];
+                    }] animated:YES];
+            }
+               secondaryTitle:WQML(@"EXPORT_CENTER_TITLE", @"导出")
+             secondaryHandler:^{
+                [WQMNextSteps exportBackup:backup from:self sourceView:nil];
+            }];
+            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
+        }];
+    }];
 }
 
 - (void)presentMessage:(NSString *)title body:(NSString *)body
@@ -1239,8 +1501,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 
 - (void)tapHaptic
 {
-    UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [generator impactOccurred];
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
 }
 
 #pragma mark - Table

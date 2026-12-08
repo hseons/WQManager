@@ -39,21 +39,31 @@ WQManager 围绕三条工作流设计：
 2. **恢复**：把备份写回同一个 App，写前自动做安全备份，带恢复日志、写后哈希
    校验和失败回滚。
 3. **清理**：在「清理」页处理所选 App 的 `Library/Caches` 与 `tmp`，支持按目录
-   单独勾选，可开启输入文字二次确认。
+   单独勾选，清理前在确认面板里按住 1 秒确认。
 
 所有数据都在本机处理，没有账号、没有统计、没有云端。
 
 ## 截图
 
-0.6.2（构建 8）的 iPhone 模拟器截图，界面使用示例数据。
+0.7.0 界面的 iPhone 模拟器截图，使用示例数据。图片跟随 GitHub 的浅色或深色主题显示。
 
-| 应用 | 清理 |
-|---|---|
-| ![应用](docs/images/apps.png) | ![清理](docs/images/cleaner.png) |
-
-| 记录 | 设置 |
-|---|---|
-| ![记录](docs/images/history.png) | ![设置](docs/images/settings.png) |
+<table>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/home-dark.png"><img src="docs/images/screenshots/home-light.png" width="240" alt="应用"></picture><br><sub>应用</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tools-dark.png"><img src="docs/images/screenshots/tools-light.png" width="240" alt="工具"></picture><br><sub>工具</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-dark.png"><img src="docs/images/screenshots/space-changes-light.png" width="240" alt="空间变化"></picture><br><sub>空间变化</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-detail-dark.png"><img src="docs/images/screenshots/space-changes-detail-light.png" width="240" alt="空间变化详情"></picture><br><sub>空间变化详情</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/large-files-dark.png"><img src="docs/images/screenshots/large-files-light.png" width="240" alt="大文件"></picture><br><sub>大文件</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-dark.png"><img src="docs/images/screenshots/file-search-light.png" width="240" alt="搜文件"></picture><br><sub>搜文件</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-results-dark.png"><img src="docs/images/screenshots/file-search-results-light.png" width="240" alt="搜索结果"></picture><br><sub>搜索结果</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/batch-backup-dark.png"><img src="docs/images/screenshots/batch-backup-light.png" width="240" alt="批量备份"></picture><br><sub>批量备份</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/shared-data-dark.png"><img src="docs/images/screenshots/shared-data-light.png" width="240" alt="共享数据"></picture><br><sub>共享数据</sub></td>
+</tr>
+</table>
 
 ## 功能
 
@@ -68,8 +78,11 @@ WQManager 围绕三条工作流设计：
 
 ### 备份
 
-- 快速备份：`Documents` + `Library`。
-- 完整备份：额外包含 `tmp`。
+- 快速备份：`Documents` + `Library`，不含 `Library/Caches`（和 Apple 自己的备份一样）。
+- 完整备份：额外包含 `Library/Caches` 与 `tmp`。
+- 拷贝后逐项核对：每个文件和原件比较大小、修改时间、权限与类型。拷贝期间变了的
+  文件会重新读取，最多 3 次；一直在变的会记在清单里，备份照常完成，保存最后一次
+  读到的版本。
 - 分阶段发布：先写临时目录并校验，成功后才移入备份仓库。
 - 每个部分都有内容哈希；manifest 记录 App 名、Bundle ID、范围、iOS 版本、
   时间与各部分的哈希。
@@ -79,9 +92,11 @@ WQManager 围绕三条工作流设计：
 
 ### 恢复
 
-- 「应用 → 恢复工作台」按时间列出历史版本。选中版本后核对内容哈希，再查看哪些目录会新增、替换或清空。「备份」页也可以打开工作台校验备份。
+- 两个入口都能真正恢复：「应用 → 恢复工作台」按 App 打开；备份页点某份备份、在操作菜单里选「恢复工作台」，会先按 Bundle ID 找到这台设备上当前的容器，再进入同一套流程。
+- 选中版本后核对内容哈希，再查看哪些目录会新增、替换或清空；两边都要过「范围确认 → 输入 App 名称」两道确认才会写入。
 - 恢复只写回同一个 App（同 Bundle ID），不会把数据搬到别的 App。
-- 目标 App 必须已安装、已关闭、可访问且身份校验通过。
+- 目标 App 必须已安装、已关闭、可访问且身份校验通过。看到在运行一律拒绝；系统
+  无法判断是否在运行时，会先请你确认已关闭，确认后才写入。
 - 写入前自动执行安全备份。
 - 恢复日志、写后哈希校验、失败立即回滚，以及崩溃后的手动恢复入口。
 
@@ -99,9 +114,9 @@ WQManager 围绕三条工作流设计：
 ### 清理
 
 - 只清理所选 App 数据容器内的 `Library/Caches` 与 `tmp`。
-- 按 App、按目录（缓存 / 临时）单独勾选，顶部实时显示「清理已选 X」。
+- 按 App、按目录（缓存 / 临时）单独勾选，圆环和底部的已选大小实时更新，旁边是清理按钮。
 - 删除前再次核对容器身份。
-- 两段式确认（范围确认 + 输入确认），第二段可在设置里关闭。
+- 确认面板列出要清理的 App、总量和风险，按住 1 秒才开始；按住可在设置里改为轻点。
 - 支持中途取消，并写入操作记录。
 
 ### 空间透镜
@@ -130,9 +145,12 @@ WQManager 围绕三条工作流设计：
   并提供全部 App 的合计趋势图。
 - 详情显示当前大小、较上次变化、近 7 天变化以及保留的扫描历史。
 - 最多保留 60 次扫描；容器更换或缺少有效测量后重新累计。增长值不是可清理空间。
-- 详情页右上角「目录」可手动记录目录快照：只保存相对路径、大小和修改时间，
-  比较两次记录的目录体积与文件增减，并跳到对应空间透镜；每个 App 保留最近 2 次。
-  读取不完整、条目超限或容器更换时不给结论，变化也不是清理建议。
+- 详情页右上角「目录」先给出当前占用：实时列出容器里最大的 8 个文件夹
+  （Library 展开一层），点一行直接进入空间透镜。这一屏不需要先做任何记录。
+- 想知道「哪些文件夹最近变大了」，用右上角的「记录快照」：现在记一次，用一会儿
+  App 再记一次（之后按钮变成「再记一次」），两次记录之间就会显示目录体积和文件增减。
+  每个 App 保留最近 6 次，可点一份旧记录改用别的对比基准。快照只保存相对路径、
+  大小和修改时间，不读文件内容。扫描完整时，即使目录索引超过保存上限，合计仍涵盖整次扫描。
 
 ### 记录
 
@@ -144,6 +162,61 @@ WQManager 围绕三条工作流设计：
 - 简体中文 / English，可在设置中切换，默认简体中文。
 - 高对比度、支持动态字体（Dynamic Type）与辅助功能大字号。
 - 内置法律确认页、安全说明与第三方致谢页。
+
+## 0.7.0 新增内容
+
+0.7.0 全面重做了界面，接通了备份与记录的流程，并让恢复、回收站和备份更安全、更可靠。
+
+**首页**
+
+- 顶部总览卡显示所有 App 的数据占用和 iPhone 已用空间，下方是「空间变化」「备份」两张小卡和工具入口。
+- 轻点某个 App，操作面板会从底部弹出；面板上的「当前情况」显示 7 天变化、备份、缓存和回收站，轻点任一格即可跳到对应页面。
+- 列表新增多种排序方式；搜索时顶部卡片会自动收起，结果不再被键盘挡住。
+- 名称较短的 App 显示真实名称，不再只显示 Bundle ID。
+- iOS 26 上 Apple 自带 App 的图标改用系统渲染好的版本，不再缺少图案；图标加载时显示占位闪光。
+
+**工具**
+
+- 新增工具页，空间变化、大文件、搜文件、批量备份和共享数据都集中在这里。
+- 搜文件的匹配和排序改在后台进行，扫描时输入也不再卡顿。
+
+**备份**
+
+- 备份总览可按 App 或按时间查看，每个 App 都有自己的备份列表。
+- 新增「新建备份」和「备份当前数据」，不必再先回首页找 App。
+- 选择「校验备份内容」即可核对备份是否完好，每个版本都会显示最近一次校验的时间。
+- 无法读取的备份会集中显示在「异常备份」里，并说明原因。
+- 现在可以直接从备份页恢复：会先按 Bundle ID 找到设备上的 App，再进入恢复工作台。
+- 快速备份不再包含 `Library/Caches`，与 Apple 自己的备份一致。
+- 备份期间有文件发生变化时，会重新读取这些文件，不再导致整次备份失败。
+- 批量备份改为排队依次进行；备份或导入完成后，会提示接下来可以做什么。
+
+**清理**
+
+- 已选的空间会在圆环和底栏中实时显示。
+- 确认清理改为长按，避免误触；清理时按 App 逐个显示进度。
+- 清理完成后，可直接查看操作记录。
+- 切到其他标签页时，清理和扫描会在后台继续。
+
+**记录与设置**
+
+- 轻点一条记录即可查看操作详情；向左轻扫可删除记录，或复制路径和错误信息。
+- 记录页、设置页和同意页换上了新样式；同意页按条目分段，并可打开完整文档。
+
+**安全**
+
+- 恢复、修复中断的恢复、移入或移出回收站时，如果目标 App 正在运行，操作会被拒绝。
+- 系统无法判断 App 是否在运行时，会先请你确认已关闭，确认后才继续。
+- 从不确定由哪些 App 使用的共享容器中移出项目，也需要先确认。
+- 回收站在删除前会校验项目，删除失败时会给出提示。
+
+**其他优化**
+
+- 标签栏会随滚动缩小，再次轻点当前标签即可回到顶部。
+- 修复了 iOS 26.5 上无法列出 App、名称显示乱码的问题。
+- 修复了 iOS 26 上应用页和备份页放置搜索按钮时崩溃的问题。
+- 分享收件箱和回收站现在使用签名中实际的 App Group。
+- 日期和大小统一跟随 App 内选择的语言；切换深浅色后，边框颜色也会随之更新。
 
 ## 0.6.2 新增内容
 
@@ -168,7 +241,7 @@ WQManager 围绕三条工作流设计：
 ## 0.5.1 新增内容
 
 - 共享容器：App Group 与扩展容器只读总览，按证据分段，每行标注归属来源，读不到的进「归属未知」。
-- 目录快照：每个 App 记两份元数据快照，对比最近两份定位目录增长。
+- 目录快照：目录页先显示当前各文件夹占用；记录两次元数据快照后可对比定位目录增长。
 - 首页索引扫描切页后继续，进度胶囊不再跟到其他页面，也不挡那边的操作。
 
 ## 0.5.0 新增内容
@@ -240,7 +313,7 @@ WQManager 围绕三条工作流设计：
 右上角可主动导出 JSON 报告，包含环境、失败阶段和错误码，去除 App 名、
 Bundle ID、完整路径、token、原始日志和文件内容。报告只在本机生成，
 由用户选择分享。模拟器和合成样本会明确标记，不能作为真机兼容性证据。
-当前界面版本为 0.6.2（构建 8），检查更新使用发布修订号比对 GitHub 标签。
+当前界面版本为 0.7.0（构建 9），检查更新使用发布修订号比对 GitHub 标签。
 
 ## 关于图标（未越狱真机）
 
@@ -373,6 +446,7 @@ device/inode、规范路径和符号链接祖先链。
 | <img src="docs/images/avatars/forcequitos.png" width="44"> | [Taj C (forcequitOS)](https://github.com/forcequitOS) | [worse_query](https://github.com/forcequitOS/worse_query) | 让容器访问成为可能的沙盒扩展技术（GPL-3.0-or-later）。 |
 | <img src="docs/images/avatars/murk-sus.png" width="44"> | [murk-sus](https://github.com/murk-sus) | [KAMUI](https://github.com/murk-sus/kamui-escape) | 使用 `fsgetpath` 枚举容器的实现参考。 |
 | <img src="docs/images/avatars/huamidev.png" width="44"> | [huamidev](https://github.com/huamidev) | [GestaltX](https://github.com/huamidev) | 关于页、许可展示与双语文档的参考。 |
+| <img src="docs/images/avatars/joihouse.png" width="44"> | [JoiHouse](https://github.com/JoiHouse) | [WQManager](https://github.com/hseons/WQManager) | 界面重做与日常维护。 |
 
 使用的 Apple 框架：UIKit、Foundation、LaunchServices（公开 API）、
 CoreUI/IconServices（私有，经 `dlopen` 保护后运行时查找）、

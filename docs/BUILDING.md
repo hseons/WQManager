@@ -17,7 +17,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.6.2` (build `8`, release revision `0.6.2`) |
+| Marketing version | `0.7.0` (build `8`, release revision `0.7.0`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -114,8 +114,8 @@ App Group access based on that string — so the recycle bin, the share inbox an
 the shared-container browser keep using the container the shipping build expects.
 
 ```sh
-scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa            # defaults to group.mumu.wqmanager
-scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa group.you.own
+scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa group.you.own
 scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 
@@ -135,8 +135,15 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
     -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
     -derivedDataPath .work/DerivedDataLdid \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+    DEPLOYMENT_POSTPROCESSING=YES \
     build
 ```
+
+`DEPLOYMENT_POSTPROCESSING=YES` is what makes a plain `build` strip the
+binaries: the project asks for stripping, but Xcode only does it on an archive
+or with this setting. Without it the symbol table ships inside the app (about
+0.9 MB of the main binary, some 160 KB of the IPA). The dSYM is written either
+way, so crash logs still symbolicate.
 
 `CURRENT_PROJECT_VERSION` comes from the project file; pass
 `CURRENT_PROJECT_VERSION=n` to override it for a one-off build, and remember that
@@ -187,7 +194,33 @@ only in `DEBUG` builds.
 | `WQM_UI_TRASH=1` | open Settings and push the Space Lens bin straight away |
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |
+| `WQM_UI_FORCE_SCAN=1` | scan on launch even when a recent scan is cached |
 | `WQM_UI_WIFI_LOOPBACK=1` | let the Wi-Fi share session and the migration receiver bind `127.0.0.1`, so simulator UI tests can exercise both without a real network |
+
+### Scan timing
+
+Debug builds also write scan timings (`WQMPerf`, see
+[ARCHITECTURE.md](ARCHITECTURE.md#scan-timing)). To time a release-speed build
+on a device, build Release with the timing compiled in:
+
+```sh
+xcodebuild -project WQManager/WQManager.xcodeproj -scheme WQManager \
+  -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+  CODE_SIGNING_ALLOWED=NO 'GCC_PREPROCESSOR_DEFINITIONS=$(inherited) WQM_PERF=1'
+```
+
+Each line is printed as `[WQ] perf …` (visible with `devicectl --console`) and
+appended to `Documents/perf-latest.log`, which every launch starts afresh. To
+copy it off a device:
+
+```sh
+xcrun devicectl device copy from --device <UDID> \
+  --domain-type appDataContainer --domain-identifier mumu.pduola.WQManager \
+  --source Documents/perf-latest.log --destination perf-latest.log
+```
+
+A normal Release build contains none of it. The Apps screen reuses a scan younger
+than 30 minutes, so tap Rescan to time the Apps scan.
 
 Icon diagnostics are written to `Documents/icon-diag-<timestamp>.log` inside the
 app container and are visible through the Files app

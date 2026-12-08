@@ -1,6 +1,11 @@
+#import "WQMDataRefresh.h"
+#import "WQMOperationStore.h"
+#import "WQMAppModel.h"
 #import "WQMCleanerViewController.h"
 #import "WQMCacheService.h"
 #import "WQMAppIconService.h"
+#import "WQMBackupListCells.h"
+#import "WQMCleanConfirmViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMPreferences.h"
 #import "WQMSafetyPolicy.h"
@@ -8,64 +13,116 @@
 #import "WQAccess.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
+#import "WQMCleanerBar.h"
+#import "WQMCleanerRowCell.h"
+#import "WQMCleanerOverviewView.h"
+#import "WQMCleanerStyle.h"
 
-#import <math.h>
+#pragma mark - Summary beside the title
 
-typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
-    WQMCleanerQuickActionSelectAll,
-    WQMCleanerQuickActionLargeCaches,
-    WQMCleanerQuickActionClearSelection,
-};
-
-@interface WQMCleanerProgressView : UIView
-@property (nonatomic, strong) UILabel *centerLabel;
-@property (nonatomic) CGFloat progress;
-- (void)setProgress:(CGFloat)progress animated:(BOOL)animated;
+/// A glass capsule beside the title once the overview scrolls away: a small
+/// ring and "已选 / 可清理".
+@interface WQMCleanerTitleSummary : UIView
+@property (nonatomic, strong, readonly) WQMCleanRingView *ring;
+- (void)setPicked:(NSString *)picked total:(NSString *)total;
 @end
 
-@implementation WQMCleanerProgressView {
-    CAShapeLayer *_trackLayer;
-    CAShapeLayer *_progressLayer;
+@implementation WQMCleanerTitleSummary {
+    UILabel *_label;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = UIColor.clearColor;
-        _trackLayer = [CAShapeLayer layer];
-        _trackLayer.fillColor = UIColor.clearColor.CGColor;
-        _trackLayer.strokeColor = WQMTheme.separatorColor.CGColor;
-        _trackLayer.lineWidth = 10;
-        _trackLayer.lineCap = kCALineCapRound;
-        [self.layer addSublayer:_trackLayer];
-
-        _progressLayer = [CAShapeLayer layer];
-        _progressLayer.fillColor = UIColor.clearColor.CGColor;
-        _progressLayer.strokeColor = WQMTheme.textPrimaryColor.CGColor;
-        _progressLayer.lineWidth = 10;
-        _progressLayer.lineCap = kCALineCapRound;
-        _progressLayer.strokeEnd = 0;
-        [self.layer addSublayer:_progressLayer];
-
-        _centerLabel = [UILabel new];
-        _centerLabel.textAlignment = NSTextAlignmentCenter;
-        _centerLabel.adjustsFontSizeToFitWidth = YES;
-        _centerLabel.minimumScaleFactor = 0.62;
-        _centerLabel.font = [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightBold];
-        _centerLabel.textColor = WQMTheme.textPrimaryColor;
-        _centerLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_centerLabel];
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:[UIGlassEffect new]];
+        glass.layer.cornerRadius = 18;
+        glass.layer.cornerCurve = kCACornerCurveContinuous;
+        glass.clipsToBounds = YES;
+        glass.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:glass];
+        _ring = [[WQMCleanRingView alloc] initWithDiameter:20 lineWidth:4 showsCenter:NO];
+        _label = [UILabel new];
+        _label.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_ring, _label]];
+        row.spacing = 7;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [glass.contentView addSubview:row];
         [NSLayoutConstraint activateConstraints:@[
-            [_centerLabel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [_centerLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_centerLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
-            [_centerLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16],
+            [glass.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [glass.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [glass.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [glass.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [glass.heightAnchor constraintEqualToConstant:36],
+            [row.centerYAnchor constraintEqualToAnchor:glass.contentView.centerYAnchor],
+            [row.leadingAnchor constraintEqualToAnchor:glass.contentView.leadingAnchor constant:9],
+            [row.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor constant:-12],
         ]];
-        [self updateRingColors];
+        self.isAccessibilityElement = YES;
+        self.accessibilityIdentifier = @"cleaner.title.summary";
+    }
+    return self;
+}
+
+- (void)setPicked:(NSString *)picked total:(NSString *)total
+{
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:picked attributes:@{
+        NSForegroundColorAttributeName: UIColor.labelColor}];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" / " stringByAppendingString:total] attributes:@{
+        NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium]}]];
+    _label.attributedText = text;
+    self.accessibilityLabel = [NSString stringWithFormat:WQML(@"CLEAN_RING_A11Y", @"已选 %@，可清理 %@"), picked, total];
+}
+
+@end
+
+#pragma mark - Table
+
+/// The list keeps adding cells as it scrolls; this keeps the floating clean
+/// bar above them, for touches as well as for drawing.
+@interface WQMCleanerTableView : UITableView
+/// Bottom to top: the fade, then the bar.
+@property (nonatomic, copy) NSArray<UIView *> *floatingViews;
+@end
+
+@implementation WQMCleanerTableView
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    if (!self.floatingViews.count || self.subviews.lastObject == self.floatingViews.lastObject) return;
+    for (UIView *view in self.floatingViews) [self bringSubviewToFront:view];
+}
+
+@end
+
+/// How far above the clean bar the list starts to fade.
+static const CGFloat kWQMCleanFadeLead = 32;
+
+/// Fades the list out towards the bottom so the clean bar sits on a calm background.
+@interface WQMCleanerBottomFade : UIView
+@end
+
+@implementation WQMCleanerBottomFade
+
++ (Class)layerClass
+{
+    return CAGradientLayer.class;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.isAccessibilityElement = NO;
         [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withTarget:self
-                               action:@selector(updateRingColors)];
+                          withHandler:^(WQMCleanerBottomFade *view, __unused UITraitCollection *previous) {
+            [view applyColors];
+        }];
+        [self applyColors];
     }
     return self;
 }
@@ -73,973 +130,82 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    CGFloat radius = (MIN(self.bounds.size.width, self.bounds.size.height) - 10) / 2.0;
-    CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
-    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:center
-                                                        radius:radius
-                                                    startAngle:-M_PI_2
-                                                      endAngle:M_PI * 1.5
-                                                     clockwise:YES];
-    _trackLayer.frame = self.bounds;
-    _progressLayer.frame = self.bounds;
-    _trackLayer.path = path.CGPath;
-    _progressLayer.path = path.CGPath;
+    // Clear at the top, solid from the bar's top edge down.
+    CGFloat height = MAX(self.bounds.size.height, 1);
+    ((CAGradientLayer *)self.layer).locations = @[@0, @(MIN(0.9, kWQMCleanFadeLead / height)), @1];
 }
 
-- (void)updateRingColors
+- (void)applyColors
 {
-    UITraitCollection *traits = self.traitCollection;
-    _trackLayer.strokeColor =
-        [WQMTheme.separatorColor resolvedColorWithTraitCollection:traits].CGColor;
-    _progressLayer.strokeColor =
-        [WQMTheme.textPrimaryColor resolvedColorWithTraitCollection:traits].CGColor;
-    _centerLabel.textColor = WQMTheme.textPrimaryColor;
-}
-
-- (void)setProgress:(CGFloat)progress animated:(BOOL)animated
-{
-    CGFloat clamped = MIN(MAX(progress, 0), 1);
-    if (fabs(clamped - _progress) < 0.0005) return;
-    CGFloat from = _progressLayer.strokeEnd;
-    CAShapeLayer *presentation = (CAShapeLayer *)_progressLayer.presentationLayer;
-    if (presentation && [_progressLayer animationForKey:@"progress"]) {
-        from = presentation.strokeEnd;
-    }
-    _progress = clamped;
-    [_progressLayer removeAnimationForKey:@"progress"];
-    if (animated && !WQMTheme.shouldReduceMotion) {
-        CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
-        animation.fromValue = @(from);
-        animation.toValue = @(clamped);
-        animation.duration = 0.3;
-        animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [_progressLayer addAnimation:animation forKey:@"progress"];
-    }
-    _progressLayer.strokeEnd = clamped;
+    UIColor *base = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:self.traitCollection];
+    ((CAGradientLayer *)self.layer).colors = @[(id)[base colorWithAlphaComponent:0].CGColor,
+                                               (id)base.CGColor, (id)base.CGColor];
 }
 
 @end
 
-@interface WQMCleanerSummaryView : UIView
-@property (nonatomic, strong) UILabel *totalLabel;
-@property (nonatomic, strong) UILabel *selectedLabel;
-@property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UIButton *cleanButton;
-@property (nonatomic, copy) void (^quickActionHandler)(WQMCleanerQuickAction action);
-@property (nonatomic, copy) void (^cleanHandler)(void);
-- (void)updateItems:(NSArray<WQMCleanItem *> *)items
-              status:(NSString *)status
-         interactive:(BOOL)interactive;
-- (void)updateCleanActionWithSelectedBytes:(unsigned long long)selectedBytes
-                                     enabled:(BOOL)enabled;
-@end
+#pragma mark - Controller
+
+typedef NS_ENUM(NSInteger, WQMCleanStage) {
+    WQMCleanStageIdle,
+    /// Apps are being cleaned one after another.
+    WQMCleanStageRunning,
+    /// All cleaned: the result stays on the card for a moment.
+    WQMCleanStageDone,
+};
 
-@implementation WQMCleanerSummaryView {
-    WQMSoftSurfaceView *_card;
-    WQMCleanerProgressView *_progressView;
-    UIButton *_selectAllButton;
-    UIButton *_largeCachesButton;
-    UIButton *_clearSelectionButton;
-    UIStackView *_mainStack;
-    UIStackView *_quickActions;
-    BOOL _playedEntrance;
-}
-
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        _card = [[WQMSoftSurfaceView alloc] initWithElevated:YES];
-        _card.translatesAutoresizingMaskIntoConstraints = NO;
-        UILabel *caption = [UILabel new];
-        caption.text = WQML(@"RECLAIMABLE", @"可清理空间");
-        caption.font = [WQMTheme sectionTitleFont];
-        caption.textColor = WQMTheme.textSecondaryColor;
-
-        _progressView = [[WQMCleanerProgressView alloc] initWithFrame:CGRectMake(0, 0, 116, 116)];
-        _progressView.translatesAutoresizingMaskIntoConstraints = NO;
-        _totalLabel = _progressView.centerLabel;
-        _totalLabel.text = @"0 KB";
-        _selectedLabel = [UILabel new];
-        _selectedLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        _selectedLabel.textColor = WQMTheme.textPrimaryColor;
-        _statusLabel = [UILabel new];
-        _statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        _statusLabel.textColor = WQMTheme.textSecondaryColor;
-        _statusLabel.numberOfLines = 2;
-
-        _selectAllButton = [self quickButtonWithTitle:WQML(@"SELECT_ALL", @"全选")
-                                               symbol:@"checkmark.circle.fill"
-                                               action:WQMCleanerQuickActionSelectAll];
-        _largeCachesButton = [self quickButtonWithTitle:WQML(@"LARGE_CACHES_SHORT", @"50 MB+")
-                                                 symbol:@"arrow.up.circle"
-                                                 action:WQMCleanerQuickActionLargeCaches];
-        _clearSelectionButton = [self quickButtonWithTitle:WQML(@"CLEAR_SELECTION", @"取消全选")
-                                                    symbol:@"circle"
-                                                    action:WQMCleanerQuickActionClearSelection];
-        UIStackView *quickActions = [[UIStackView alloc] initWithArrangedSubviews:@[
-            _selectAllButton, _largeCachesButton, _clearSelectionButton
-        ]];
-        _quickActions = quickActions;
-        quickActions.axis = UILayoutConstraintAxisHorizontal;
-        quickActions.distribution = UIStackViewDistributionFillEqually;
-        quickActions.alignment = UIStackViewAlignmentCenter;
-        quickActions.spacing = 8;
-
-        UIStackView *details = [[UIStackView alloc] initWithArrangedSubviews:
-                                @[caption, _selectedLabel, _statusLabel]];
-        details.axis = UILayoutConstraintAxisVertical;
-        details.spacing = 7;
-
-        UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[_progressView, details]];
-        top.axis = UILayoutConstraintAxisHorizontal;
-        top.alignment = UIStackViewAlignmentCenter;
-        top.spacing = 18;
-
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, quickActions]];
-        _mainStack = stack;
-        stack.axis = UILayoutConstraintAxisVertical;
-        stack.spacing = 14;
-        stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [_card addSubview:stack];
-        UIButtonConfiguration *cleanConfiguration = [UIButtonConfiguration filledButtonConfiguration];
-        cleanConfiguration.title = WQML(@"CLEAN_SELECTED_ACTION_EMPTY", @"清理所选缓存");
-        cleanConfiguration.cornerStyle = UIButtonConfigurationCornerStyleLarge;
-        cleanConfiguration.baseBackgroundColor = WQMTheme.inverseSurfaceColor;
-        cleanConfiguration.baseForegroundColor = WQMTheme.inverseTextColor;
-        cleanConfiguration.contentInsets = NSDirectionalEdgeInsetsMake(15, 20, 15, 20);
-        cleanConfiguration.titleTextAttributesTransformer =
-            ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
-            NSMutableDictionary *updated = [attributes mutableCopy];
-            updated[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-            return updated;
-        };
-        _cleanButton = [UIButton buttonWithConfiguration:cleanConfiguration primaryAction:nil];
-        _cleanButton.translatesAutoresizingMaskIntoConstraints = NO;
-        _cleanButton.configurationUpdateHandler = ^(UIButton *button) {
-            UIButtonConfiguration *configuration = button.configuration;
-            configuration.baseBackgroundColor = !button.enabled
-                ? WQMTheme.separatorColor
-                : (button.highlighted
-                    ? [WQMTheme.inverseSurfaceColor colorWithAlphaComponent:0.82]
-                    : WQMTheme.inverseSurfaceColor);
-            configuration.baseForegroundColor = button.enabled
-                ? WQMTheme.inverseTextColor : WQMTheme.textSecondaryColor;
-            button.configuration = configuration;
-        };
-        [_cleanButton addTarget:self
-                         action:@selector(cleanButtonTapped)
-               forControlEvents:UIControlEventTouchUpInside];
-        [_cleanButton addTarget:self
-                         action:@selector(controlTouchDown:)
-               forControlEvents:UIControlEventTouchDown];
-        [_cleanButton addTarget:self
-                         action:@selector(controlTouchEnded:)
-               forControlEvents:UIControlEventTouchUpInside |
-                                UIControlEventTouchUpOutside |
-                                UIControlEventTouchCancel];
-        UIStackView *outer = [[UIStackView alloc] initWithArrangedSubviews:@[_card, _cleanButton]];
-        outer.axis = UILayoutConstraintAxisVertical;
-        outer.spacing = 10;
-        outer.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:outer];
-        [NSLayoutConstraint activateConstraints:@[
-            [stack.topAnchor constraintEqualToAnchor:_card.topAnchor constant:18],
-            [stack.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:20],
-            [stack.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-20],
-            [stack.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-16],
-            [_statusLabel.heightAnchor constraintGreaterThanOrEqualToConstant:34],
-            [outer.topAnchor constraintEqualToAnchor:self.topAnchor constant:8],
-            [outer.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:12],
-            [outer.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-12],
-            [outer.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [outer.widthAnchor constraintLessThanOrEqualToConstant:776],
-            [outer.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-24],
-            [outer.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-8],
-            [_cleanButton.heightAnchor constraintGreaterThanOrEqualToConstant:54],
-            [_progressView.widthAnchor constraintEqualToConstant:116],
-            [_progressView.heightAnchor constraintEqualToConstant:116],
-        ]];
-    }
-    return self;
-}
-
-- (UIButton *)quickButtonWithTitle:(NSString *)title
-                            symbol:(NSString *)symbol
-                            action:(WQMCleanerQuickAction)action
-{
-    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
-    configuration.title = title;
-    configuration.image = [UIImage systemImageNamed:symbol];
-    configuration.imagePlacement = NSDirectionalRectEdgeLeading;
-    configuration.imagePadding = 5;
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    configuration.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    configuration.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(9, 8, 9, 8);
-    configuration.baseForegroundColor = WQMTheme.textSecondaryColor;
-    configuration.background.cornerRadius = 22;
-    configuration.background.strokeWidth = 1;
-    configuration.titleTextAttributesTransformer =
-        ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
-        NSMutableDictionary *updated = [attributes mutableCopy];
-        updated[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        return updated;
-    };
-    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
-    button.tag = action;
-    button.configurationUpdateHandler = ^(UIButton *updatedButton) {
-        UIButtonConfiguration *updated = updatedButton.configuration;
-        BOOL selected = updatedButton.selected;
-        BOOL highlighted = updatedButton.highlighted;
-        if (!updatedButton.enabled) {
-            updated.background.backgroundColor = [WQMTheme.canvasColor colorWithAlphaComponent:0.55];
-            updated.baseForegroundColor = [WQMTheme.textSecondaryColor colorWithAlphaComponent:0.48];
-            updated.background.strokeColor = UIColor.clearColor;
-        } else if (selected) {
-            updated.background.backgroundColor = highlighted
-                ? [WQMTheme.inverseSurfaceColor colorWithAlphaComponent:0.78]
-                : WQMTheme.inverseSurfaceColor;
-            updated.baseForegroundColor = WQMTheme.inverseTextColor;
-            updated.background.strokeColor = WQMTheme.inverseSurfaceColor;
-        } else {
-            updated.background.backgroundColor = highlighted
-                ? WQMTheme.separatorColor : WQMTheme.canvasColor;
-            updated.baseForegroundColor = highlighted
-                ? WQMTheme.textPrimaryColor : WQMTheme.textSecondaryColor;
-            updated.background.strokeColor = highlighted
-                ? WQMTheme.textSecondaryColor : WQMTheme.separatorColor;
-        }
-        updatedButton.configuration = updated;
-    };
-    [button addTarget:self action:@selector(quickActionTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [button addTarget:self action:@selector(controlTouchDown:) forControlEvents:UIControlEventTouchDown];
-    [button addTarget:self action:@selector(controlTouchEnded:)
-     forControlEvents:UIControlEventTouchUpInside |
-                      UIControlEventTouchUpOutside |
-                      UIControlEventTouchCancel];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    return button;
-}
-
-- (void)quickActionTapped:(UIButton *)sender
-{
-    [self controlTouchEnded:sender];
-    UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
-    [feedback prepare];
-    [feedback selectionChanged];
-    if (self.quickActionHandler) self.quickActionHandler((WQMCleanerQuickAction)sender.tag);
-}
-
-- (void)cleanButtonTapped
-{
-    [self controlTouchEnded:_cleanButton];
-    UIImpactFeedbackGenerator *feedback =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [feedback impactOccurred];
-    if (self.cleanHandler) self.cleanHandler();
-}
-
-- (void)controlTouchDown:(UIButton *)sender
-{
-    [WQMTheme animatePress:sender pressed:YES];
-}
-
-- (void)controlTouchEnded:(UIButton *)sender
-{
-    [WQMTheme animatePress:sender pressed:NO];
-}
-
-- (void)updateItems:(NSArray<WQMCleanItem *> *)items
-              status:(NSString *)status
-         interactive:(BOOL)interactive
-{
-    unsigned long long total = 0;
-    unsigned long long allBytes = 0;
-    for (WQMCleanItem *item in items) {
-        allBytes += item.bytes;
-        if (item.selected) total += item.selectedBytes;
-    }
-    [WQMTheme animateLabelChange:self.totalLabel update:^{
-        self.totalLabel.text = WQMFormatBytes(total);
-    }];
-    [_progressView setProgress:allBytes ? (CGFloat)total / (CGFloat)allBytes : 0 animated:YES];
-    NSUInteger selected = 0;
-    for (WQMCleanItem *item in items) if (item.selected) selected++;
-    // 没有可清理对象时，「已选择 0 个 App」是纯噪音，直接收起。
-    _selectedLabel.hidden = items.count == 0;
-    [WQMTheme animateLabelChange:self.selectedLabel update:^{
-        self.selectedLabel.text = [NSString stringWithFormat:
-                                   WQML(@"CLEAN_SELECTED_COUNT", @"已选择 %lu 个 App"),
-                                   (unsigned long)selected];
-    }];
-    [WQMTheme animateLabelChange:self.statusLabel update:^{
-        self.statusLabel.text = status ?: @"";
-    }];
-    [self updateQuickActionStatesForItems:items interactive:interactive];
-    if (!_playedEntrance) {
-        _playedEntrance = YES;
-        [WQMTheme animateEntrance:_card delay:0.02];
-    }
-}
-
-- (void)updateQuickActionStatesForItems:(NSArray<WQMCleanItem *> *)items
-                            interactive:(BOOL)interactive
-{
-    NSUInteger eligibleCount = 0;
-    NSUInteger selectedCount = 0;
-    NSUInteger largeEligibleCount = 0;
-    NSUInteger largeSelectedCount = 0;
-    NSUInteger selectedSmallCount = 0;
-    unsigned long long largeThreshold = 50ULL * 1024ULL * 1024ULL;
-    for (WQMCleanItem *item in items) {
-        if (!item.eligible) continue;
-        eligibleCount++;
-        BOOL large = item.bytes >= largeThreshold;
-        if (large) largeEligibleCount++;
-        if (item.selected) {
-            selectedCount++;
-            if (large) largeSelectedCount++;
-            else selectedSmallCount++;
-        }
-    }
-    _selectAllButton.selected = eligibleCount > 0 && selectedCount == eligibleCount;
-    _largeCachesButton.selected = largeEligibleCount > 0 &&
-        largeSelectedCount == largeEligibleCount && selectedSmallCount == 0;
-    _selectAllButton.enabled = interactive && eligibleCount > 0;
-    _largeCachesButton.enabled = interactive && largeEligibleCount > 0;
-    _clearSelectionButton.enabled = interactive && selectedCount > 0;
-    // 没有任何可清理对象时，三个快捷筛选全是禁用噪音，整行收起。
-    if (eligibleCount == 0) {
-        if (_quickActions.superview) [_quickActions removeFromSuperview];
-    } else if (!_quickActions.superview && _mainStack) {
-        [_mainStack addArrangedSubview:_quickActions];
-    }
-    [_selectAllButton setNeedsUpdateConfiguration];
-    [_largeCachesButton setNeedsUpdateConfiguration];
-    [_clearSelectionButton setNeedsUpdateConfiguration];
-}
-
-- (void)updateCleanActionWithSelectedBytes:(unsigned long long)selectedBytes
-                                     enabled:(BOOL)enabled
-{
-    UIButtonConfiguration *configuration = _cleanButton.configuration;
-    configuration.title = selectedBytes
-        ? [NSString stringWithFormat:WQML(@"CLEAN_SELECTED_ACTION_BYTES", @"清理已选 %@"),
-           WQMFormatBytes(selectedBytes)]
-        : WQML(@"CLEAN_SELECTED_ACTION_EMPTY", @"清理所选缓存");
-    _cleanButton.configuration = configuration;
-    _cleanButton.enabled = enabled;
-    [_cleanButton setNeedsUpdateConfiguration];
-}
-
-@end
-
-@interface WQMCleanerCompactSummaryView : UIVisualEffectView
-@property (nonatomic, strong) UILabel *totalLabel;
-@property (nonatomic, strong) UILabel *selectedLabel;
-- (void)updateTotalText:(NSString *)totalText selectedText:(NSString *)selectedText;
-@end
-
-@implementation WQMCleanerCompactSummaryView {
-    UIView *_iconBackground;
-    UIImageView *_iconView;
-    UIView *_separatorDot;
-}
-
-- (instancetype)init
-{
-    self = [super initWithEffect:
-            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
-    if (self) {
-        self.layer.cornerCurve = kCACornerCurveContinuous;
-        self.layer.cornerRadius = 19;
-        self.layer.borderWidth = 0.5;
-        self.clipsToBounds = YES;
-
-        _iconBackground = [UIView new];
-        _iconBackground.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconBackground.backgroundColor = WQMTheme.inverseSurfaceColor;
-        _iconBackground.layer.cornerRadius = 12;
-
-        _iconView = [[UIImageView alloc] initWithImage:
-                     [UIImage systemImageNamed:@"trash"]];
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconView.contentMode = UIViewContentModeScaleAspectFit;
-        _iconView.tintColor = WQMTheme.inverseTextColor;
-        _iconView.preferredSymbolConfiguration =
-            [UIImageSymbolConfiguration configurationWithPointSize:12
-                                                           weight:UIImageSymbolWeightSemibold];
-        [_iconBackground addSubview:_iconView];
-
-        _totalLabel = [UILabel new];
-        _totalLabel.font = [UIFont monospacedDigitSystemFontOfSize:13
-                                                            weight:UIFontWeightSemibold];
-        _totalLabel.textColor = WQMTheme.textPrimaryColor;
-
-        _separatorDot = [UIView new];
-        _separatorDot.translatesAutoresizingMaskIntoConstraints = NO;
-        _separatorDot.backgroundColor = WQMTheme.textSecondaryColor;
-        _separatorDot.layer.cornerRadius = 1.5;
-
-        _selectedLabel = [UILabel new];
-        _selectedLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-        _selectedLabel.textColor = WQMTheme.textSecondaryColor;
-
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-            _iconBackground, _totalLabel, _separatorDot, _selectedLabel
-        ]];
-        stack.axis = UILayoutConstraintAxisHorizontal;
-        stack.alignment = UIStackViewAlignmentCenter;
-        stack.spacing = 6;
-        [stack setCustomSpacing:7 afterView:_iconBackground];
-        stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView addSubview:stack];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:7],
-            [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-11],
-            [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-            [_iconBackground.widthAnchor constraintEqualToConstant:24],
-            [_iconBackground.heightAnchor constraintEqualToConstant:24],
-            [_iconView.centerXAnchor constraintEqualToAnchor:_iconBackground.centerXAnchor],
-            [_iconView.centerYAnchor constraintEqualToAnchor:_iconBackground.centerYAnchor],
-            [_iconView.widthAnchor constraintEqualToConstant:14],
-            [_iconView.heightAnchor constraintEqualToConstant:14],
-            [_separatorDot.widthAnchor constraintEqualToConstant:3],
-            [_separatorDot.heightAnchor constraintEqualToConstant:3],
-        ]];
-        [self updateAppearance];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class,
-                                        UITraitAccessibilityContrast.class]
-                           withTarget:self
-                               action:@selector(updateAppearance)];
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(updateAppearance)
-                                                   name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
-                                                 object:nil];
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    [NSNotificationCenter.defaultCenter removeObserver:self];
-}
-
-- (CGSize)intrinsicContentSize
-{
-    CGFloat width = 7 + 24 + 7;
-    width += ceil(_totalLabel.intrinsicContentSize.width);
-    width += 6 + 3 + 6;
-    width += ceil(_selectedLabel.intrinsicContentSize.width);
-    width += 11;
-    return CGSizeMake(width, 36);
-}
-
-- (void)updateAppearance
-{
-    UIVisualEffect *effect = UIAccessibilityIsReduceTransparencyEnabled()
-        ? nil
-        : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
-    self.effect = effect;
-    self.backgroundColor = effect
-        ? UIColor.clearColor
-        : [WQMTheme.raisedSurfaceColor colorWithAlphaComponent:0.97];
-    self.layer.borderColor =
-        [WQMTheme.separatorColor colorWithAlphaComponent:0.72].CGColor;
-}
-
-- (void)updateTotalText:(NSString *)totalText selectedText:(NSString *)selectedText
-{
-    self.totalLabel.text = totalText ?: @"";
-    self.selectedLabel.text = selectedText ?: @"";
-    [self invalidateIntrinsicContentSize];
-}
-
-@end
-
-@interface WQMCleanTargetOptionView : UIControl
-@property (nonatomic, strong) UIImageView *circleView;
-@property (nonatomic, strong) UILabel *nameLabel;
-@property (nonatomic, strong) UILabel *pathLabel;
-@property (nonatomic, strong) UILabel *sizeLabel;
-- (void)configureWithTarget:(WQMCleanTarget *)target;
-@end
-
-@implementation WQMCleanTargetOptionView
-
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _circleView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"circle"]];
-        _circleView.translatesAutoresizingMaskIntoConstraints = NO;
-        _circleView.preferredSymbolConfiguration =
-            [UIImageSymbolConfiguration configurationWithPointSize:17
-                                                            weight:UIImageSymbolWeightRegular];
-
-        _nameLabel = [UILabel new];
-        _nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _nameLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        _nameLabel.adjustsFontForContentSizeCategory = YES;
-        _nameLabel.numberOfLines = 1;
-
-        _pathLabel = [UILabel new];
-        _pathLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _pathLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
-        _pathLabel.adjustsFontForContentSizeCategory = YES;
-        _pathLabel.textColor = WQMTheme.textSecondaryColor;
-        _pathLabel.numberOfLines = 1;
-        _pathLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-
-        _sizeLabel = [UILabel new];
-        _sizeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _sizeLabel.textAlignment = NSTextAlignmentRight;
-        _sizeLabel.adjustsFontSizeToFitWidth = YES;
-        _sizeLabel.minimumScaleFactor = 0.85;
-        _sizeLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
-        _sizeLabel.textColor = WQMTheme.textSecondaryColor;
-        [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                    forAxis:UILayoutConstraintAxisHorizontal];
-
-        UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _pathLabel]];
-        textStack.axis = UILayoutConstraintAxisVertical;
-        textStack.spacing = 1;
-        textStack.alignment = UIStackViewAlignmentLeading;
-        textStack.translatesAutoresizingMaskIntoConstraints = NO;
-
-        [self addSubview:_circleView];
-        [self addSubview:textStack];
-        [self addSubview:_sizeLabel];
-        [NSLayoutConstraint activateConstraints:@[
-            [_circleView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
-            [_circleView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_circleView.widthAnchor constraintEqualToConstant:20],
-            [_circleView.heightAnchor constraintEqualToConstant:20],
-            [textStack.leadingAnchor constraintEqualToAnchor:_circleView.trailingAnchor constant:8],
-            [textStack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [textStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:6],
-            [textStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-6],
-            [textStack.trailingAnchor constraintLessThanOrEqualToAnchor:_sizeLabel.leadingAnchor constant:-8],
-            [_sizeLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-2],
-            [_sizeLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [self.heightAnchor constraintGreaterThanOrEqualToConstant:44],
-        ]];
-        self.isAccessibilityElement = YES;
-        self.accessibilityTraits = UIAccessibilityTraitButton;
-    }
-    return self;
-}
-
-- (void)configureWithTarget:(WQMCleanTarget *)target
-{
-    NSString *name = target.relativePath.lastPathComponent;
-    if ([target.relativePath isEqualToString:@"Library/Caches"]) {
-        name = WQML(@"CLEAN_CHIP_CACHE", @"缓存");
-    } else if ([target.relativePath isEqualToString:@"tmp"]) {
-        name = WQML(@"CLEAN_CHIP_TMP", @"临时");
-    }
-    _nameLabel.text = name;
-    _pathLabel.text = target.relativePath;
-    _sizeLabel.text = target.bytesKnown ? WQMFormatBytes(target.bytes) : WQML(@"UNKNOWN", @"未知");
-    self.selected = target.selected;
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@ %@，%@",
-                               name, _sizeLabel.text,
-                               target.selected ? WQML(@"SELECTED", @"已选择")
-                                               : WQML(@"NOT_SELECTED", @"未选择")];
-}
-
-- (void)setSelected:(BOOL)selected
-{
-    [super setSelected:selected];
-    _circleView.image = [UIImage systemImageNamed:
-                         selected ? @"checkmark.circle.fill" : @"circle"];
-    _circleView.tintColor = selected ? WQMTheme.textPrimaryColor : WQMTheme.separatorColor;
-    _nameLabel.textColor = selected ? WQMTheme.textPrimaryColor : WQMTheme.textSecondaryColor;
-}
-
-@end
-@interface WQMCleanerCell : UITableViewCell
-@property (nonatomic, strong) WQMSoftSurfaceView *cardView;
-@property (nonatomic, copy) void (^targetToggleHandler)(WQMCleanItem *item, WQMCleanTarget *target);
-@property (nonatomic, copy) void (^selectionToggleHandler)(WQMCleanItem *item);
-- (void)configureWithItem:(WQMCleanItem *)item expanded:(BOOL)expanded;
-- (void)setExpanded:(BOOL)expanded animated:(BOOL)animated;
-- (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status;
-@end
-
-@implementation WQMCleanerCell {
-    UIView *_headerContainer;
-    UIButton *_selectionButton;
-    UIImageView *_iconView;
-    UILabel *_titleLabel;
-    UILabel *_subtitleLabel;
-    UILabel *_sizeLabel;
-    UIImageView *_chevronView;
-    UIStackView *_textStack;
-    UIStackView *_contentStack;
-    UIStackView *_optionsStack;
-    NSLayoutConstraint *_iconLeadingToSelection;
-    NSLayoutConstraint *_iconLeadingToCard;
-    NSLayoutConstraint *_sizeTrailingToChevron;
-    NSLayoutConstraint *_sizeTrailingToCard;
-    WQMCleanTargetOptionView *_optionViews[2];
-    NSArray<NSNumber *> *_visibleTargetIndices;
-    WQMCleanItem *_currentItem;
-    BOOL _expanded;
-}
-
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
-{
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
-    if (self) {
-        self.backgroundColor = UIColor.clearColor;
-        self.contentView.backgroundColor = UIColor.clearColor;
-        self.selectionStyle = UITableViewCellSelectionStyleNone;
-        self.accessoryType = UITableViewCellAccessoryNone;
-        self.clipsToBounds = NO;
-        self.contentView.clipsToBounds = NO;
-
-        _cardView = [[WQMSoftSurfaceView alloc] initWithElevated:NO];
-        _cardView.layer.cornerRadius = 20;
-        _cardView.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _headerContainer = [UIView new];
-        _headerContainer.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _selectionButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        _selectionButton.translatesAutoresizingMaskIntoConstraints = NO;
-        _selectionButton.tintColor = WQMTheme.textSecondaryColor;
-        [_selectionButton addTarget:self
-                             action:@selector(selectionTapped)
-                   forControlEvents:UIControlEventTouchUpInside];
-
-        _iconView = [UIImageView new];
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconView.contentMode = UIViewContentModeScaleAspectFill;
-        _iconView.layer.cornerRadius = 11;
-        _iconView.layer.cornerCurve = kCACornerCurveContinuous;
-        _iconView.clipsToBounds = YES;
-        _iconView.backgroundColor = WQMTheme.canvasColor;
-
-        _titleLabel = [UILabel new];
-        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-        _titleLabel.adjustsFontForContentSizeCategory = YES;
-        _titleLabel.numberOfLines = 1;
-        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        [_titleLabel setContentCompressionResistancePriority:749
-                                                     forAxis:UILayoutConstraintAxisHorizontal];
-
-        _subtitleLabel = [UILabel new];
-        _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-        _subtitleLabel.adjustsFontForContentSizeCategory = YES;
-        _subtitleLabel.textColor = WQMTheme.textSecondaryColor;
-        _subtitleLabel.numberOfLines = 1;
-        _subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-
-        _textStack = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _subtitleLabel]];
-        _textStack.axis = UILayoutConstraintAxisVertical;
-        _textStack.spacing = 1;
-        _textStack.alignment = UIStackViewAlignmentLeading;
-        _textStack.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _sizeLabel = [UILabel new];
-        _sizeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _sizeLabel.textAlignment = NSTextAlignmentRight;
-        _sizeLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold];
-        _sizeLabel.textColor = WQMTheme.textSecondaryColor;
-        _sizeLabel.adjustsFontSizeToFitWidth = YES;
-        _sizeLabel.minimumScaleFactor = 0.85;
-        [_sizeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                    forAxis:UILayoutConstraintAxisHorizontal];
-
-        _chevronView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.down"]];
-        _chevronView.translatesAutoresizingMaskIntoConstraints = NO;
-        _chevronView.contentMode = UIViewContentModeCenter;
-        _chevronView.tintColor = WQMTheme.textSecondaryColor;
-        _chevronView.preferredSymbolConfiguration =
-            [UIImageSymbolConfiguration configurationWithPointSize:13
-                                                            weight:UIImageSymbolWeightSemibold];
-
-        [_headerContainer addSubview:_selectionButton];
-        [_headerContainer addSubview:_iconView];
-        [_headerContainer addSubview:_textStack];
-        [_headerContainer addSubview:_sizeLabel];
-        [_headerContainer addSubview:_chevronView];
-
-        _optionsStack = [UIStackView new];
-        _optionsStack.axis = UILayoutConstraintAxisVertical;
-        _optionsStack.spacing = 0;
-        _optionsStack.alignment = UIStackViewAlignmentFill;
-        _optionsStack.layoutMarginsRelativeArrangement = YES;
-        _optionsStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 46, 0, 0);
-        _optionsStack.hidden = YES;
-
-        for (NSUInteger i = 0; i < 2; i++) {
-            WQMCleanTargetOptionView *option = [[WQMCleanTargetOptionView alloc] initWithFrame:CGRectZero];
-            option.tag = (NSInteger)i;
-            option.hidden = YES;
-            [option addTarget:self
-                       action:@selector(optionTapped:)
-             forControlEvents:UIControlEventTouchUpInside];
-            _optionViews[i] = option;
-            [_optionsStack addArrangedSubview:option];
-        }
-
-        _contentStack = [[UIStackView alloc] initWithArrangedSubviews:
-                         @[_headerContainer, _optionsStack]];
-        _contentStack.axis = UILayoutConstraintAxisVertical;
-        _contentStack.spacing = 2;
-        _contentStack.alignment = UIStackViewAlignmentFill;
-        _contentStack.translatesAutoresizingMaskIntoConstraints = NO;
-
-        [_cardView addSubview:_contentStack];
-        [self.contentView addSubview:_cardView];
-
-        NSLayoutConstraint *fill = [_cardView.widthAnchor constraintEqualToAnchor:self.contentView.widthAnchor
-                                                                       constant:-24];
-        fill.priority = 999;
-        _iconLeadingToSelection = [_iconView.leadingAnchor
-            constraintEqualToAnchor:_selectionButton.trailingAnchor constant:10];
-        _iconLeadingToCard = [_iconView.leadingAnchor
-            constraintEqualToAnchor:_headerContainer.leadingAnchor constant:2];
-        _sizeTrailingToChevron = [_sizeLabel.trailingAnchor
-            constraintEqualToAnchor:_chevronView.leadingAnchor constant:-8];
-        _sizeTrailingToCard = [_sizeLabel.trailingAnchor
-            constraintEqualToAnchor:_headerContainer.trailingAnchor constant:-2];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [_cardView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
-            [_cardView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
-            [_cardView.widthAnchor constraintLessThanOrEqualToConstant:760],
-            fill,
-            [_cardView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
-            [_contentStack.topAnchor constraintEqualToAnchor:_cardView.topAnchor constant:8],
-            [_contentStack.leadingAnchor constraintEqualToAnchor:_cardView.leadingAnchor constant:14],
-            [_contentStack.trailingAnchor constraintEqualToAnchor:_cardView.trailingAnchor constant:-14],
-            [_contentStack.bottomAnchor constraintEqualToAnchor:_cardView.bottomAnchor constant:-8],
-            [_headerContainer.heightAnchor constraintGreaterThanOrEqualToConstant:52],
-            [_selectionButton.leadingAnchor constraintEqualToAnchor:_headerContainer.leadingAnchor],
-            [_selectionButton.centerYAnchor constraintEqualToAnchor:_headerContainer.centerYAnchor],
-            [_selectionButton.widthAnchor constraintEqualToConstant:30],
-            [_selectionButton.heightAnchor constraintEqualToConstant:30],
-            [_iconView.centerYAnchor constraintEqualToAnchor:_headerContainer.centerYAnchor],
-            [_iconView.widthAnchor constraintEqualToConstant:40],
-            [_iconView.heightAnchor constraintEqualToConstant:40],
-            [_textStack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:10],
-            [_textStack.centerYAnchor constraintEqualToAnchor:_headerContainer.centerYAnchor],
-            [_textStack.topAnchor constraintGreaterThanOrEqualToAnchor:_headerContainer.topAnchor constant:6],
-            [_textStack.bottomAnchor constraintLessThanOrEqualToAnchor:_headerContainer.bottomAnchor constant:-6],
-            [_textStack.trailingAnchor constraintLessThanOrEqualToAnchor:_sizeLabel.leadingAnchor constant:-8],
-            [_sizeLabel.centerYAnchor constraintEqualToAnchor:_headerContainer.centerYAnchor],
-            [_chevronView.centerYAnchor constraintEqualToAnchor:_headerContainer.centerYAnchor],
-            [_chevronView.trailingAnchor constraintEqualToAnchor:_headerContainer.trailingAnchor constant:-2],
-            [_chevronView.widthAnchor constraintEqualToConstant:16],
-            [_chevronView.heightAnchor constraintEqualToConstant:16],
-        ]];
-        _iconLeadingToSelection.active = YES;
-        _sizeTrailingToChevron.active = YES;
-    }
-    return self;
-}
-
-- (NSArray<NSNumber *> *)visibleTargetIndicesForItem:(WQMCleanItem *)item
-{
-    NSMutableArray<NSNumber *> *indices = [NSMutableArray new];
-    if (!item.eligible) return indices;
-    for (NSUInteger i = 0; i < item.targets.count; i++) {
-        WQMCleanTarget *target = item.targets[i];
-        if (target.existed || target.bytes > 0) [indices addObject:@(i)];
-    }
-    return indices;
-}
-
-- (NSString *)displayNameForTarget:(WQMCleanTarget *)target
-{
-    if ([target.relativePath isEqualToString:@"Library/Caches"]) {
-        return WQML(@"CLEAN_CHIP_CACHE", @"缓存");
-    }
-    if ([target.relativePath isEqualToString:@"tmp"]) {
-        return WQML(@"CLEAN_CHIP_TMP", @"临时");
-    }
-    return target.relativePath.lastPathComponent ?: @"";
-}
-
-- (void)updateOptions
-{
-    NSUInteger count = _visibleTargetIndices.count;
-    for (NSUInteger slot = 0; slot < 2; slot++) {
-        WQMCleanTargetOptionView *option = _optionViews[slot];
-        if (slot >= count) {
-            option.hidden = YES;
-            continue;
-        }
-        NSUInteger targetIndex = _visibleTargetIndices[slot].unsignedIntegerValue;
-        WQMCleanTarget *target = _currentItem.targets[targetIndex];
-        option.hidden = NO;
-        option.tag = (NSInteger)targetIndex;
-        [option configureWithTarget:target];
-    }
-    _optionsStack.hidden = !_expanded || count == 0;
-    _chevronView.hidden = count == 0;
-}
-
-- (void)updateSelectionButton
-{
-    BOOL selected = _currentItem.selected;
-    UIImage *image = [UIImage systemImageNamed:
-                      selected ? @"checkmark.circle.fill" : @"circle"];
-    [_selectionButton setImage:image forState:UIControlStateNormal];
-    _selectionButton.tintColor = selected ? WQMTheme.textPrimaryColor : WQMTheme.separatorColor;
-    NSUInteger selectedTargets = 0;
-    for (WQMCleanTarget *target in _currentItem.targets) if (target.selected) selectedTargets++;
-    _selectionButton.accessibilityLabel = [NSString stringWithFormat:
-        WQML(@"CLEAN_SELECT_ACCESSIBILITY", @"%@，%lu 个位置已选择"),
-        selected ? WQML(@"SELECTED", @"已选择") : WQML(@"NOT_SELECTED", @"未选择"),
-        (unsigned long)selectedTargets];
-}
-
-- (void)setExpanded:(BOOL)expanded animated:(BOOL)animated
-{
-    _expanded = expanded;
-    _optionsStack.hidden = !expanded || _visibleTargetIndices.count == 0;
-    CGAffineTransform transform = expanded ? CGAffineTransformMakeRotation((CGFloat)M_PI)
-                                           : CGAffineTransformIdentity;
-    if (animated && !WQMTheme.shouldReduceMotion) {
-        [UIView animateWithDuration:0.22
-                              delay:0
-                            options:UIViewAnimationOptionCurveEaseInOut
-                         animations:^{
-            self->_chevronView.transform = transform;
-        } completion:nil];
-    } else {
-        _chevronView.transform = transform;
-    }
-    self.accessibilityHint = expanded ? WQML(@"CLEAN_COLLAPSE_HINT", @"轻点收起清理选项")
-                                      : WQML(@"CLEAN_EXPAND_HINT", @"轻点展开缓存与临时目录");
-}
-
-- (void)selectionTapped
-{
-    if (!_currentItem || !_currentItem.eligible) return;
-    _currentItem.selected = !_currentItem.selected;
-    [self updateSelectionButton];
-    [self updateOptions];
-    if (self.selectionToggleHandler) self.selectionToggleHandler(_currentItem);
-}
-
-- (void)optionTapped:(WQMCleanTargetOptionView *)sender
-{
-    if (!_currentItem) return;
-    if (sender.tag < 0 || (NSUInteger)sender.tag >= _currentItem.targets.count) return;
-    WQMCleanTarget *target = _currentItem.targets[(NSUInteger)sender.tag];
-    target.selected = !target.selected;
-    [self updateOptions];
-    [self updateSelectionButton];
-    if (self.targetToggleHandler) self.targetToggleHandler(_currentItem, target);
-}
-
-- (void)configureWithItem:(WQMCleanItem *)item expanded:(BOOL)expanded
-{
-    _currentItem = item;
-    _expanded = expanded;
-    _visibleTargetIndices = [self visibleTargetIndicesForItem:item];
-    _iconView.contentMode = UIViewContentModeScaleAspectFill;
-    _iconView.backgroundColor = WQMTheme.canvasColor;
-
-    _titleLabel.text = item.name;
-    _titleLabel.textColor = item.eligible ? WQMTheme.textPrimaryColor : WQMTheme.textSecondaryColor;
-    UIImage *icon = [WQMAppIconService iconForBundleIdentifier:item.bundleIdentifier
-                                                   displayName:item.name];
-    if (icon && icon != _iconView.image) _iconView.image = icon;
-    _iconView.alpha = item.eligible ? 1 : 0.5;
-    _sizeLabel.text = item.eligible ? WQMFormatBytes(item.bytes) : @"";
-
-    NSMutableArray<NSString *> *names = [NSMutableArray new];
-    for (NSNumber *number in _visibleTargetIndices) {
-        [names addObject:[self displayNameForTarget:item.targets[number.unsignedIntegerValue]]];
-    }
-    if (!item.eligible) {
-        _subtitleLabel.text = item.limitedReason ?: WQML(@"CLEAN_NOT_ELIGIBLE", @"不可清理");
-    } else if (names.count) {
-        _subtitleLabel.text = [names componentsJoinedByString:@" · "];
-    } else {
-        _subtitleLabel.text = WQML(@"CLEAN_NO_CACHES_SHORT", @"暂无缓存");
-    }
-    _subtitleLabel.hidden = _subtitleLabel.text.length == 0;
-
-    _selectionButton.hidden = !item.eligible;
-    _chevronView.hidden = _visibleTargetIndices.count == 0;
-    _iconLeadingToSelection.active = item.eligible;
-    _iconLeadingToCard.active = !item.eligible;
-    _sizeTrailingToChevron.active = _visibleTargetIndices.count > 0;
-    _sizeTrailingToCard.active = _visibleTargetIndices.count == 0;
-
-    [self updateOptions];
-    [self updateSelectionButton];
-    [self setExpanded:expanded animated:NO];
-
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@",
-                               item.name,
-                               item.eligible ? (item.selected ? WQML(@"SELECTED", @"已选择")
-                                                               : WQML(@"NOT_SELECTED", @"未选择"))
-                                             : (item.limitedReason ?: WQML(@"CLEAN_NOT_ELIGIBLE", @"不可清理"))];
-}
-
-- (void)refreshIconWithItem:(WQMCleanItem *)item
-{
-    UIImage *icon = [WQMAppIconService iconForBundleIdentifier:item.bundleIdentifier
-                                                   displayName:item.name];
-    if (icon && icon != _iconView.image) _iconView.image = icon;
-}
-
-- (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status
-{
-    _currentItem = nil;
-    _visibleTargetIndices = @[];
-    _titleLabel.text = scanning
-        ? WQML(@"CLEAN_SCANNING_CACHES", @"正在扫描缓存")
-        : WQML(@"CLEAN_NO_ELIGIBLE_CACHES", @"没有可清理的 App 缓存");
-    _titleLabel.textColor = WQMTheme.textPrimaryColor;
-    _subtitleLabel.text = scanning
-        ? status
-        : WQML(@"CLEAN_EMPTY_RESCAN_HINT", @"点按此卡片可重新扫描");
-    _subtitleLabel.hidden = _subtitleLabel.text.length == 0;
-    _iconView.contentMode = UIViewContentModeScaleAspectFit;
-    _iconView.backgroundColor = UIColor.clearColor;
-    _iconView.tintColor = scanning ? WQMTheme.textPrimaryColor : WQMTheme.textSecondaryColor;
-    _iconView.image = scanning
-        ? [UIImage imageNamed:@"Scan"]
-        : [UIImage systemImageNamed:@"checkmark.circle"];
-    _iconView.alpha = 1;
-    _sizeLabel.text = @"";
-    _selectionButton.hidden = YES;
-    _chevronView.hidden = YES;
-    _optionsStack.hidden = YES;
-    _iconLeadingToSelection.active = NO;
-    _iconLeadingToCard.active = YES;
-    _sizeTrailingToChevron.active = NO;
-    _sizeTrailingToCard.active = YES;
-}
-
-@end
 @implementation WQMCleanerViewController {
     NSArray<WQMCleanItem *> *_items;
+    NSArray<WQMCleanItem *> *_eligible;
+    NSArray<WQMCleanItem *> *_limited;
     NSString *_status;
     WQScanCancellation *_scanCancellation;
     WQScanCancellation *_cleanCancellation;
-    WQMCleanerSummaryView *_summaryView;
-    WQMCleanerCompactSummaryView *_compactSummaryView;
+    WQMCleanerOverviewView *_overview;
+    WQMCleanerTitleSummary *_titleSummary;
+    WQMCleanerBar *_cleanBar;
+    NSLayoutConstraint *_cleanBarBottom;
     WQMConfirmationGate *_cleanGate;
     BOOL _scanning;
     BOOL _cleaning;
     NSUInteger _scanGeneration;
     NSMutableSet<NSString *> *_expandedKeys;
+    CGFloat _dockProgress;
+    /// The first results, and the results after a clean, make an entrance.
+    BOOL _entrancePending;
+    BOOL _hasResults;
+
+    // A clean in progress, as the page shows it. The service reports each app
+    // as it starts and ends; the page plays those reports in order, never
+    // faster than the eye can follow, so it may run a little behind the disk.
+    WQMCleanStage _stage;
+    NSUInteger _stageGeneration;
+    NSArray<WQMCleanItem *> *_cleanQueue;
+    /// The app the page is on, and how many the service has started.
+    NSUInteger _cleanIndex;
+    NSUInteger _cleanStarted;
+    /// Index → @[succeeded, freed] for every app the service has finished.
+    NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *_cleanFinished;
+    /// @[freed, cleaned, failed, cancelled] once the service is done with the whole queue.
+    NSArray<NSNumber *> *_cleanResult;
+    BOOL _cleanShowingWork;
+    BOOL _cleanStepBusy;
+    CFTimeInterval _cleanWorkSince;
+    unsigned long long _cleanFreedShown;
+    /// 1 for a handful of apps; smaller when there are many, so the whole clean stays a few seconds of show.
+    CGFloat _cleanPace;
+    /// The disk work is over: what is left to show plays out faster, or all at once.
+    BOOL _cleanSettled;
+    BOOL _cleanFlushPending;
+    WQMCleanItem *_workingItem;
+    NSHashTable<WQMCleanItem *> *_doneItems;
+
+    /// Opened for one app: only it is selected, and the list starts at it.
+    NSString *_focusedBundleIdentifier;
+    NSString *_focusedDisplayName;
+    /// Another screen changed app data; rescan once the page is visible and idle.
+    BOOL _needsOperationRefresh;
+    NSUInteger _operationRefreshToken;
 }
 
 - (instancetype)init
@@ -1047,47 +213,57 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     return [super initWithStyle:UITableViewStylePlain];
 }
 
+- (instancetype)initWithApp:(WQMAppModel *)app
+{
+    self = [super initWithStyle:UITableViewStylePlain];
+    if (self) {
+        _focusedBundleIdentifier = [app.bundleIdentifier copy];
+        _focusedDisplayName = [app.displayName copy];
+    }
+    return self;
+}
+
+- (void)loadView
+{
+    WQMCleanerTableView *table = [[WQMCleanerTableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    table.dataSource = self;
+    table.delegate = self;
+    self.tableView = table;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = WQML(@"TAB_CLEAN", @"清理");
-    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.tableView.backgroundColor = WQMTheme.canvasColor;
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 76;
-    self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
-    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-    _summaryView = [[WQMCleanerSummaryView alloc] initWithFrame:
-                    CGRectMake(0, 0, self.tableView.bounds.size.width, 170)];
-    __weak typeof(self) weakSelf = self;
-    _summaryView.quickActionHandler = ^(WQMCleanerQuickAction action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        if (action == WQMCleanerQuickActionSelectAll) {
-            [self selectItems:YES largeOnly:NO];
-        } else if (action == WQMCleanerQuickActionLargeCaches) {
-            [self selectItems:YES largeOnly:YES];
-        } else {
-            [self selectItems:NO largeOnly:NO];
-        }
-    };
-    _summaryView.cleanHandler = ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        [self confirmClean];
-    };
-    _compactSummaryView = [WQMCleanerCompactSummaryView new];
-    _compactSummaryView.userInteractionEnabled = NO;
-    _compactSummaryView.isAccessibilityElement = YES;
-    self.tableView.tableHeaderView = _summaryView;
+    // Opened for one app, the title says so: this page is about that app's cache.
+    self.title = _focusedDisplayName.length
+        ? [NSString stringWithFormat:WQML(@"CLEAN_FOCUS_TITLE", @"清理 · %@"), _focusedDisplayName]
+        : WQML(@"TAB_CLEAN", @"清理");
+    _items = @[];
+    _eligible = @[];
+    _limited = @[];
+    _expandedKeys = [NSMutableSet new];
+    _dockProgress = -1;
+    _entrancePending = YES;
+    _doneItems = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory];
+    [self installNavigationBar];
+    UITableView *table = self.tableView;
+    table.accessibilityIdentifier = @"cleaner.table";
+    table.backgroundColor = UIColor.systemBackgroundColor;
+    table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    table.rowHeight = UITableViewAutomaticDimension;
+    table.estimatedRowHeight = 76;
+    table.sectionHeaderTopPadding = 0;
+    table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self installOverview];
+    [self installCleanBar];
     self.refreshControl = [UIRefreshControl new];
     [self.refreshControl addTarget:self action:@selector(scan) forControlEvents:UIControlEventValueChanged];
-    [self updateNavigation];
-    [NSNotificationCenter.defaultCenter addObserver:self
-                                           selector:@selector(appIconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification
-                                             object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appIconDidResolve:)
+                                               name:WQMAppIconDidResolveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contentSizeDidChange)
+                                               name:UIContentSizeCategoryDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification object:nil];
     [self scan];
 }
 
@@ -1100,163 +276,220 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
     if (!_scanning && !_items.count) [self scan];
+}
+
+- (void)viewIsAppearing:(BOOL)animated
+{
+    [super viewIsAppearing:animated];
+    [self refreshAfterOperationIfNeeded];
+    // Results that came in while the page was out of sight make their entrance now.
+    if (_entrancePending && _hasResults && !_scanning) [self playEntrance];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
-    _compactSummaryView.hidden = YES;
-    _compactSummaryView.alpha = 0;
-    [_compactSummaryView removeFromSuperview];
-    self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
-    [_scanCancellation cancel];
-    [_cleanCancellation cancel];
+    // Leaving the tab is not a reason to drop work. A clean runs to the end; the
+    // banner's Stop is the way to end it early, wherever the user is. A scan goes
+    // on in the background, so coming back shows the whole list rather than part
+    // of it. Only a page closed for good (the one-app cleaner popped off a stack)
+    // stops scanning, since nobody would see the result; a clean it started still
+    // finishes, and the banner and the history report it.
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) [_scanCancellation cancel];
 }
 
-- (void)updateNavigation
+/// The card and its figures, then the rows one after another, then the bar from below.
+- (void)playEntrance
 {
-    unsigned long long selectedBytes = 0;
-    NSUInteger selectedCount = 0;
-    for (WQMCleanItem *item in _items) {
-        if (!item.selected) continue;
-        selectedBytes += item.selectedBytes;
-        selectedCount++;
+    _entrancePending = NO;
+    if (WQMTheme.shouldReduceMotion || !self.view.window || _stage != WQMCleanStageIdle) return;
+    UITableView *table = self.tableView;
+    [table layoutIfNeeded];
+    [_overview playEntrance];
+    NSArray<UITableViewCell *> *cells = [table.visibleCells sortedArrayUsingComparator:
+        ^NSComparisonResult(UITableViewCell *a, UITableViewCell *b) {
+            return [@(CGRectGetMinY(a.frame)) compare:@(CGRectGetMinY(b.frame))];
+        }];
+    NSUInteger order = 0;
+    for (UITableViewCell *cell in cells) {
+        NSTimeInterval delay = 0.18 + MIN(order, 8) * 0.04;
+        if ([cell isKindOfClass:WQMCleanerRowCell.class]) [(WQMCleanerRowCell *)cell playEntranceWithDelay:delay];
+        else WQMMotionRiseIn(cell.contentView, 0.52, delay);
+        order++;
     }
-    [_summaryView updateCleanActionWithSelectedBytes:selectedBytes
-                                            enabled:!_scanning && !_cleaning && selectedCount > 0];
-    self.navigationItem.rightBarButtonItem = nil;
+    UIView *bar = _cleanBar;
+    if (bar.isHidden) return;
+    [UIView performWithoutAnimation:^{
+        bar.alpha = 0;
+        bar.transform = CGAffineTransformMakeTranslation(0, 26);
+    }];
+    WQMMotionAnimate(0.56, 0.32, ^{
+        bar.alpha = 1;
+        bar.transform = CGAffineTransformIdentity;
+    }, nil);
 }
 
-- (NSArray<WQMCleanItem *> *)selectedItems
+- (void)installNavigationBar
 {
-    return [_items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"selected == YES"]];
+    UINavigationItem *item = self.navigationItem;
+    item.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    item.titleView = [UIView new];
+    UILabel *title = [UILabel new];
+    title.text = self.title;
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+    UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
+    titleItem.hidesSharedBackground = YES;
+    // The summary docks beside the title as the overview scrolls away.
+    _titleSummary = [WQMCleanerTitleSummary new];
+    _titleSummary.alpha = 0;
+    _titleSummary.accessibilityElementsHidden = YES;
+    UIBarButtonItem *summaryItem = [[UIBarButtonItem alloc] initWithCustomView:_titleSummary];
+    summaryItem.hidesSharedBackground = YES;
+    item.leftBarButtonItems = @[titleItem, summaryItem];
+
+    UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
+    [appearance configureWithTransparentBackground];
+    item.standardAppearance = appearance;
+    item.compactAppearance = appearance;
+    item.scrollEdgeAppearance = appearance;
+
+    UIBarButtonItem *rescan = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
+                                                               style:UIBarButtonItemStylePlain
+                                                              target:self action:@selector(rescanTapped)];
+    rescan.accessibilityLabel = WQML(@"CLEAN_RESCAN", @"重新扫描");
+    rescan.accessibilityIdentifier = @"cleaner.rescan";
+    item.rightBarButtonItem = rescan;
 }
 
-- (void)updateSummary
+- (void)installOverview
 {
-    [_summaryView updateItems:_items
-                       status:_status ?: @""
-                  interactive:!_scanning && !_cleaning];
-    unsigned long long selectedBytes = 0;
-    NSUInteger selectedCount = 0;
-    for (WQMCleanItem *item in _items) {
-        if (!item.selected) continue;
-        selectedBytes += item.selectedBytes;
-        selectedCount++;
-    }
-    NSString *totalText = WQMFormatBytes(selectedBytes);
-    NSString *selectedText = [NSString stringWithFormat:
-                              WQML(@"CLEAN_SELECTED_COUNT_SHORT", @"%lu 个 App"),
-                              (unsigned long)selectedCount];
-    [_compactSummaryView updateTotalText:totalText selectedText:selectedText];
-    _compactSummaryView.accessibilityLabel = [NSString stringWithFormat:
-        WQML(@"CLEAN_COMPACT_ACCESSIBILITY", @"可清理 %@，已选择 %lu 个 App"),
-        totalText, (unsigned long)selectedCount];
+    _overview = [[WQMCleanerOverviewView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 400)];
+    [_overview.allButton addTarget:self action:@selector(selectAll) forControlEvents:UIControlEventTouchUpInside];
+    [_overview.largeButton addTarget:self action:@selector(selectLarge) forControlEvents:UIControlEventTouchUpInside];
+    [_overview.noneButton addTarget:self action:@selector(selectNone) forControlEvents:UIControlEventTouchUpInside];
+    _overview.animatesChanges = _hasResults;
+    self.tableView.tableHeaderView = _overview;
+    _dockProgress = -1;
+}
+
+/// The clean bar floats above the tab bar, wherever the list is scrolled.
+- (void)installCleanBar
+{
+    _cleanBar = [WQMCleanerBar new];
+    _cleanBar.translatesAutoresizingMaskIntoConstraints = NO;
+    WQMCleanSweepButton *button = _cleanBar.button;
+    button.title = WQML(@"CLEAN_BAR_ACTION", @"清理");
+    button.accessibilityIdentifier = @"cleaner.clean";
+    [button addTarget:self action:@selector(confirmClean) forControlEvents:UIControlEventTouchUpInside];
+    UITableView *table = self.tableView;
+    WQMCleanerBottomFade *fade = [WQMCleanerBottomFade new];
+    fade.translatesAutoresizingMaskIntoConstraints = NO;
+    [table addSubview:fade];
+    [table addSubview:_cleanBar];
+    ((WQMCleanerTableView *)table).floatingViews = @[fade, _cleanBar];
+    UILayoutGuide *frame = table.frameLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [fade.leadingAnchor constraintEqualToAnchor:frame.leadingAnchor],
+        [fade.trailingAnchor constraintEqualToAnchor:frame.trailingAnchor],
+        [fade.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor],
+        [fade.topAnchor constraintEqualToAnchor:_cleanBar.topAnchor constant:-kWQMCleanFadeLead],
+    ]];
+    NSLayoutConstraint *fill = [_cleanBar.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-32];
+    fill.priority = 999;
+    _cleanBarBottom = [_cleanBar.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-100];
+    [NSLayoutConstraint activateConstraints:@[
+        [_cleanBar.centerXAnchor constraintEqualToAnchor:frame.centerXAnchor],
+        [_cleanBar.widthAnchor constraintLessThanOrEqualToConstant:560],
+        fill,
+        _cleanBarBottom,
+    ]];
+}
+
+- (void)viewSafeAreaInsetsDidChange
+{
+    [super viewSafeAreaInsetsDidChange];
+    [self updateCleanBarPosition];
+}
+
+- (void)updateCleanBarPosition
+{
+    UITableView *table = self.tableView;
+    _cleanBarBottom.constant = -(table.safeAreaInsets.bottom + 12);
+    CGFloat barHeight = MAX(56, [_cleanBar systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height);
+    UIEdgeInsets insets = table.contentInset;
+    insets.bottom = barHeight + 28;
+    if (fabs(table.contentInset.bottom - insets.bottom) > 0.5) table.contentInset = insets;
 }
 
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    CGSize fitting = [_summaryView systemLayoutSizeFittingSize:
-                      CGSizeMake(self.tableView.bounds.size.width, UILayoutFittingCompressedSize.height)
-                                        withHorizontalFittingPriority:UILayoutPriorityRequired
-                                              verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    if (fabs(self.tableView.tableHeaderView.frame.size.height - fitting.height) > 0.5) {
-        UIView *header = self.tableView.tableHeaderView;
-        CGRect frame = header.frame;
-        frame.size.width = self.tableView.bounds.size.width;
-        frame.size.height = fitting.height;
-        header.frame = frame;
+    UIView *header = self.tableView.tableHeaderView;
+    CGFloat width = self.tableView.bounds.size.width;
+    CGSize fitting = [header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                           withHorizontalFittingPriority:UILayoutPriorityRequired
+                                 verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (fabs(header.frame.size.height - fitting.height) > 0.5 || fabs(header.frame.size.width - width) > 0.5) {
+        header.frame = CGRectMake(0, 0, width, fitting.height);
         self.tableView.tableHeaderView = header;
     }
-    [self updateCompactSummaryForScrollView];
+    [self updateCleanBarPosition];
+    [self updateTitleDocking];
+}
+
+- (void)contentSizeDidChange
+{
+    [self installOverview];
+    [self updateSummary];
+    [self.tableView reloadData];
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
-    if (scrollView == self.tableView) [self updateCompactSummaryForScrollView];
+    [self updateTitleDocking];
 }
 
-- (void)updateCompactSummaryForScrollView
+/// The summary beside the title follows the scroll: it fades in and settles
+/// as the overview card slides under the bar, and back out on the way up.
+- (void)updateTitleDocking
 {
-    if (!_summaryView || !_compactSummaryView || self.view.window == nil) return;
-    UINavigationController *navigationController = self.navigationController;
-    UINavigationBar *navigationBar = navigationController.navigationBar;
-    UIView *hostView = navigationController.view;
-    if (!navigationBar || !hostView) return;
-
-    CGFloat scrollDistance = self.tableView.contentOffset.y +
-        self.tableView.adjustedContentInset.top;
-    CGFloat headerHeight = CGRectGetHeight(self.tableView.tableHeaderView.bounds);
-    if (headerHeight < 180) headerHeight = 288;
-    CGFloat start = MAX(120, headerHeight * 0.55);
-    CGFloat end = MAX(start + 90, headerHeight + 20);
-    CGFloat progress = (scrollDistance - start) / MAX(end - start, 1);
-    progress = MIN(MAX(progress, 0), 1);
-
-    BOOL installed = _compactSummaryView.superview == hostView &&
-        !_compactSummaryView.hidden;
-    BOOL shouldShow = progress > 0.08 || (installed && progress > 0.02);
-    if (shouldShow && !installed) {
-        [self attachCompactSummaryViewToNavigationController:navigationController];
-        _compactSummaryView.hidden = NO;
-        _compactSummaryView.alpha = 0;
-        _compactSummaryView.transform = WQMTheme.shouldReduceMotion
-            ? CGAffineTransformIdentity
-            : CGAffineTransformMakeScale(0.84, 0.84);
-        self.navigationItem.title = @"";
-        [hostView bringSubviewToFront:_compactSummaryView];
-    } else if (!shouldShow && installed) {
-        _compactSummaryView.alpha = 0;
-        _compactSummaryView.hidden = YES;
-        self.navigationItem.title = WQML(@"TAB_CLEAN", @"清理");
-        return;
-    }
-    if (!shouldShow) return;
-
-    CGFloat eased = 1 - pow(1 - progress, 3);
-    _compactSummaryView.alpha = MIN(1, progress / 0.45);
-    _compactSummaryView.transform = WQMTheme.shouldReduceMotion
-        ? CGAffineTransformIdentity
-        : CGAffineTransformMakeScale(0.84 + 0.16 * eased,
-                                     0.84 + 0.16 * eased);
+    UIView *card = _overview.card;
+    if (!card.window || !_titleSummary) return;
+    UITableView *table = self.tableView;
+    CGRect frame = [table convertRect:card.bounds fromView:card];
+    CGFloat barBottom = table.contentOffset.y + table.adjustedContentInset.top;
+    CGFloat span = 56;
+    CGFloat progress = MIN(1, MAX(0, (barBottom - (CGRectGetMaxY(frame) - span)) / span));
+    if (fabs(progress - _dockProgress) < 0.001) return;
+    _dockProgress = progress;
+    BOOL reduceMotion = WQMTheme.shouldReduceMotion;
+    _titleSummary.alpha = progress;
+    CGFloat scale = reduceMotion ? 1 : 0.9 + 0.1 * progress;
+    CGFloat lift = reduceMotion ? 0 : 8 * (1 - progress);
+    _titleSummary.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, lift), scale, scale);
+    _titleSummary.accessibilityElementsHidden = progress < 0.5;
 }
 
-- (void)attachCompactSummaryViewToNavigationController:(UINavigationController *)navigationController
-{
-    UIView *hostView = navigationController.view;
-    UINavigationBar *navigationBar = navigationController.navigationBar;
-    if (!hostView || !navigationBar ||
-        _compactSummaryView.superview == hostView) {
-        return;
-    }
-    _compactSummaryView.translatesAutoresizingMaskIntoConstraints = NO;
-    [hostView addSubview:_compactSummaryView];
-    [NSLayoutConstraint activateConstraints:@[
-        [_compactSummaryView.centerXAnchor constraintEqualToAnchor:hostView.centerXAnchor],
-        [_compactSummaryView.bottomAnchor constraintEqualToAnchor:navigationBar.bottomAnchor
-                                                         constant:-4],
-        [_compactSummaryView.leadingAnchor constraintGreaterThanOrEqualToAnchor:hostView.leadingAnchor
-                                                                       constant:20],
-        [_compactSummaryView.trailingAnchor constraintLessThanOrEqualToAnchor:hostView.trailingAnchor
-                                                                      constant:-20],
-        [_compactSummaryView.heightAnchor constraintEqualToConstant:36],
-    ]];
-}
+#pragma mark Data
 
 - (void)scan
 {
+    // Not while a clean is on the page: a scan swaps the rows the stage is working through.
+    if (_cleaning || _stage != WQMCleanStageIdle) {
+        [self.refreshControl endRefreshing];
+        return;
+    }
     [_scanCancellation cancel];
     WQScanCancellation *cancellation = [WQScanCancellation new];
     _scanCancellation = cancellation;
     NSUInteger generation = ++_scanGeneration;
     _scanning = YES;
+    _needsOperationRefresh = NO;
     _status = WQML(@"CLEAN_SCANNING_APPS", @"正在扫描 App 缓存…");
     [self updateSummary];
-    [self updateNavigation];
-    [self.refreshControl beginRefreshing];
+    [self.tableView reloadData];
     WQMCacheService *service = [WQMCacheService new];
     __weak typeof(self) weakSelf = self;
     [service scanWithCancellation:cancellation progress:^(NSString *status) {
@@ -1270,214 +503,341 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
         self->_scanCancellation = nil;
         self->_scanning = NO;
         self->_items = items;
-        self->_expandedKeys = [NSMutableSet new];
-        for (WQMCleanItem *item in items) {
-            if (item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
+        self->_eligible = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == YES"]];
+        self->_limited = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == NO"]];
+        [self->_expandedKeys removeAllObjects];
+        if (self->_focusedBundleIdentifier.length) {
+            // Opened for one app: only it is selected and open. Otherwise "清理 · 微信"
+            // would clean every app's cache.
+            for (WQMCleanItem *item in items) {
+                BOOL mine = [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
+                item.selected = item.eligible && mine;
+                if (mine && item.bundleIdentifier.length) [self->_expandedKeys addObject:item.bundleIdentifier];
+            }
         }
+#if DEBUG
+        // UI tests tell a finished rescan from the previous one by this counter.
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
+            self.tableView.accessibilityValue = [NSString stringWithFormat:@"scan:%lu", (unsigned long)generation];
+        }
+#endif
         self->_status = status;
         [self.refreshControl endRefreshing];
         [self updateSummary];
-        [self updateNavigation];
         [self.tableView reloadData];
+        [self scrollToFocusedAppIfNeeded];
+        self->_hasResults = YES;
+        if (self->_entrancePending && self.view.window) [self playEntrance];
+        // From here on a figure that changes counts to its new value.
+        self->_overview.animatesChanges = YES;
 #if DEBUG
-        NSString *fixtureOffset =
-            NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_SCROLL_OFFSET"];
+        NSString *fixtureOffset = NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_SCROLL_OFFSET"];
         if (fixtureOffset.length) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                CGFloat offset = fixtureOffset.doubleValue;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 CGFloat topInset = self.tableView.adjustedContentInset.top;
-                [self.tableView setContentOffset:CGPointMake(0, -topInset + offset)
-                                        animated:YES];
-                [self updateCompactSummaryForScrollView];
+                [self.tableView setContentOffset:CGPointMake(0, -topInset + fixtureOffset.doubleValue) animated:YES];
             });
         }
 #endif
     }];
 }
 
-- (void)selectItems:(BOOL)selected largeOnly:(BOOL)largeOnly
+/// Brings the focused app into view; leaves the list alone when it is already visible,
+/// so the overview card is not pushed under the bar for nothing.
+- (void)scrollToFocusedAppIfNeeded
 {
-    for (WQMCleanItem *item in _items) {
-        item.selected = item.eligible && (!largeOnly || item.bytes >= 50ULL * 1024 * 1024) ? selected : NO;
-    }
-    [self updateSummary];
-    [self updateNavigation];
-    [self.tableView reloadData];
+    if (!_focusedBundleIdentifier.length) return;
+    // The rows of apps that can be cleaned come first, one per entry of _eligible.
+    NSUInteger index = [_eligible indexOfObjectPassingTest:^BOOL(WQMCleanItem *item, __unused NSUInteger i, __unused BOOL *stop) {
+        return [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
+    }];
+    if (index == NSNotFound) return;
+    NSIndexPath *target = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UITableView *table = self.tableView;
+        if (target.section >= table.numberOfSections || target.row >= [table numberOfRowsInSection:target.section]) return;
+        [table layoutIfNeeded];
+        CGRect rect = [table rectForRowAtIndexPath:target];
+        CGFloat top = table.contentOffset.y + table.adjustedContentInset.top;
+        CGFloat bottom = CGRectGetMaxY(table.bounds) - table.adjustedContentInset.bottom;
+        if (CGRectGetMinY(rect) >= top && CGRectGetMaxY(rect) <= bottom) return;
+        [table scrollToRowAtIndexPath:target atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    });
 }
+
+// Deleting, restoring or putting files back elsewhere changes the caches too: rescan.
+// Busy or out of sight, the page keeps the flag and rescans once visible and idle.
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record] : [WQMDataRefreshPlan planForRecord:nil];
+    if (!(plan.scope & WQMDataRefreshScopeAppData)) return;
+    if (_focusedBundleIdentifier.length && ![plan affectsAppWithBundleIdentifier:_focusedBundleIdentifier]) return;
+    _needsOperationRefresh = YES;
+    NSUInteger token = ++_operationRefreshToken;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || token != self->_operationRefreshToken) return;
+        [self refreshAfterOperationIfNeeded];
+    });
+}
+
+- (void)refreshAfterOperationIfNeeded
+{
+    if (!_needsOperationRefresh || _scanning || _cleaning || _stage != WQMCleanStageIdle || !self.viewIfLoaded.window) return;
+    [self scan];
+}
+
+- (void)showHistoryTab
+{
+    UITabBarController *tabs = self.tabBarController;
+    if (tabs.viewControllers.count < 4) return;
+    tabs.selectedIndex = 3;
+}
+
+- (void)rescanTapped
+{
+    if (_cleaning) return;
+    [self scan];
+}
+
+- (NSArray<WQMCleanItem *> *)selectedItems
+{
+    return [_eligible filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"selected == YES"]];
+}
+
+- (void)updateSummary
+{
+    BOOL interactive = !_scanning && !_cleaning;
+    [_overview updateWithItems:_items scanning:_scanning status:_status ?: @"" interactive:interactive];
+    BOOL animated = _overview.animatesChanges;
+    unsigned long long picked = 0, total = 0;
+    NSUInteger count = 0;
+    for (WQMCleanItem *item in _eligible) {
+        total += item.bytes;
+        if (!item.selected) continue;
+        picked += item.selectedBytes;
+        count++;
+    }
+    [_titleSummary setPicked:WQMFormatBytes(picked) total:WQMFormatBytes(total)];
+    // The small ring: picked against the rest.
+    [_titleSummary.ring setFractions:total ? @[@((double)picked / total), @((double)(total - picked) / total)] : @[]
+                              colors:@[WQMCleanAccentColor(), UIColor.clearColor]
+                              picked:@[@YES, @NO]];
+
+    // While a clean runs the bar shows what has been freed: see the stage methods.
+    if (_stage != WQMCleanStageIdle) return;
+    // The bar: what is picked on the left; the button carries the same for VoiceOver.
+    WQMCleanSweepButton *button = _cleanBar.button;
+    NSString *pickedText = WQMFormatBytes(picked);
+    if (_scanning) {
+        [_cleanBar setCaption:WQML(@"CLEAN_SCANNING_SHORT", @"正在扫描…") bytes:picked format:nil
+                       dimmed:YES animated:animated duration:0.52];
+        button.accessibilityLabel = WQML(@"CLEAN_SCANNING_SHORT", @"正在扫描…");
+        button.accessibilityValue = nil;
+    } else if (!count) {
+        [_cleanBar setCaption:WQML(@"CLEAN_BAR_NONE", @"还没有选择 App") bytes:picked format:nil
+                       dimmed:YES animated:animated duration:0.52];
+        button.accessibilityLabel = WQML(@"CLEAN_PICK_FIRST", @"先选择要清理的 App");
+        button.accessibilityValue = nil;
+    } else {
+        [_cleanBar setCaption:[NSString stringWithFormat:WQML(@"CLEAN_BAR_PICKED", @"已选 %lu 个 App"), (unsigned long)count]
+                        bytes:picked format:nil dimmed:NO animated:animated duration:0.52];
+        button.accessibilityLabel = [NSString stringWithFormat:WQML(@"CLEAN_SELECTED_ACTION_BYTES", @"清理已选 %@"), pickedText];
+        button.accessibilityValue = [NSString stringWithFormat:WQML(@"CLEAN_SELECTED_COUNT_SHORT", @"%lu 个 App"), (unsigned long)count];
+    }
+    button.enabled = interactive && count > 0;
+    _cleanBar.hidden = !_scanning && _eligible.count == 0;
+}
+
+- (void)selectionDidChange
+{
+    [self updateSummary];
+    BOOL changed = NO;
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        if (indexPath.row >= (NSInteger)_eligible.count) continue;
+        WQMCleanerRowCell *cell = (WQMCleanerRowCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+        WQMCleanItem *item = _eligible[(NSUInteger)indexPath.row];
+        WQMCleanCheckState before = cell.checkState;
+        [cell configureWithItem:item expanded:[_expandedKeys containsObject:item.bundleIdentifier ?: @""]
+                    interactive:!_scanning && !_cleaning];
+        // A check that changed pops, whether the row or a quick pick changed it.
+        if (cell.checkState == before || _cleaning) continue;
+        changed = YES;
+        [cell playCheckChange];
+    }
+    if (changed) [_cleanBar.button nudge];
+}
+
+- (void)selectAll
+{
+    for (WQMCleanItem *item in _eligible) item.selected = YES;
+    [self selectionDidChange];
+}
+
+- (void)selectLarge
+{
+    for (WQMCleanItem *item in _eligible) item.selected = item.bytes >= kWQMCleanLargeBytes;
+    [self selectionDidChange];
+}
+
+- (void)selectNone
+{
+    for (WQMCleanItem *item in _eligible) item.selected = NO;
+    [self selectionDidChange];
+}
+
+#pragma mark Table
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return MAX((NSInteger)_items.count, 1);
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
-{
-    return _items.count ? WQML(@"APP_CACHES", @"App 缓存") : nil;
+    if (!_eligible.count && !_limited.count) return 1;
+    return (NSInteger)_eligible.count + (_limited.count ? 1 : 0) + (!_eligible.count ? 1 : 0);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    WQMCleanerCell *cell = [tableView dequeueReusableCellWithIdentifier:@"clean"];
-    if (!cell) {
-        cell = [[WQMCleanerCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"clean"];
-    }
-    if (!_items.count) {
-        [cell configureEmptyScanning:_scanning status:_status];
+    NSInteger row = indexPath.row;
+    // With nothing to clean, the empty state comes before the limited row.
+    if (!_eligible.count && row == 0) {
+        WQMBackupEmptyCell *cell = [tableView dequeueReusableCellWithIdentifier:@"empty"] ?:
+            [[WQMBackupEmptyCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"empty"];
+        if (_scanning) {
+            [cell configureWithTitle:WQML(@"CLEAN_SCANNING_CACHES", @"正在扫描缓存") detail:_status ?: @"" symbol:@"hourglass"];
+        } else {
+            [cell configureWithTitle:WQML(@"CLEAN_NO_ELIGIBLE_CACHES", @"没有可清理的 App 缓存")
+                              detail:WQML(@"CLEAN_EMPTY_RESCAN_HINT", @"点按此卡片可重新扫描") symbol:@"checkmark.circle"];
+        }
+        cell.accessibilityIdentifier = @"cleaner.empty";
         return cell;
     }
-    WQMCleanItem *item = _items[(NSUInteger)indexPath.row];
-    __weak typeof(self) weakSelf = self;
-    void (^refreshSummary)(void) = ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        [self updateSummary];
-        [self updateNavigation];
-    };
-    cell.targetToggleHandler = ^(WQMCleanItem *targetItem, WQMCleanTarget *target) {
-        refreshSummary();
-    };
-    cell.selectionToggleHandler = ^(WQMCleanItem *targetItem) {
-        refreshSummary();
-    };
-    BOOL expanded = !_expandedKeys || [_expandedKeys containsObject:item.bundleIdentifier];
-    [cell configureWithItem:item expanded:expanded];
+    if (row < (NSInteger)_eligible.count) {
+        WQMCleanerRowCell *cell = [tableView dequeueReusableCellWithIdentifier:@"app"] ?:
+            [[WQMCleanerRowCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"app"];
+        WQMCleanItem *item = _eligible[(NSUInteger)row];
+        NSString *key = item.bundleIdentifier ?: @"";
+        // The phase first: a reused row must not carry the last row's into this one.
+        [cell setPhase:WQMCleanRowPhaseIdle animated:NO];
+        [cell configureWithItem:item expanded:[_expandedKeys containsObject:key] interactive:!_scanning && !_cleaning];
+        [cell setPhase:item == _workingItem ? WQMCleanRowPhaseWorking
+            : [_doneItems containsObject:item] ? WQMCleanRowPhaseDone : WQMCleanRowPhaseIdle animated:NO];
+        __weak typeof(self) weakSelf = self;
+        cell.changeHandler = ^{ [weakSelf selectionDidChange]; };
+        cell.expandHandler = ^{ [weakSelf toggleExpansionForItem:item]; };
+        return cell;
+    }
+    WQMCleanerLimitedCell *cell = [tableView dequeueReusableCellWithIdentifier:@"limited"] ?:
+        [[WQMCleanerLimitedCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"limited"];
+    [cell configureWithItems:_limited];
     return cell;
+}
+
+- (void)toggleExpansionForItem:(WQMCleanItem *)item
+{
+    NSString *key = item.bundleIdentifier ?: @"";
+    if ([_expandedKeys containsObject:key]) [_expandedKeys removeObject:key];
+    else [_expandedKeys addObject:key];
+    NSUInteger index = [_eligible indexOfObject:item];
+    if (index == NSNotFound) return;
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
+    WQMCleanerRowCell *cell = (WQMCleanerRowCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+    void (^update)(void) = ^{
+        [cell configureWithItem:item expanded:[self->_expandedKeys containsObject:key] interactive:!self->_scanning && !self->_cleaning];
+        [cell layoutIfNeeded];
+    };
+    // The new places are new elements; tell VoiceOver the row changed.
+    void (^announce)(BOOL) = ^(__unused BOOL finished) {
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, cell);
+    };
+    if (WQMTheme.shouldReduceMotion) {
+        [UIView performWithoutAnimation:^{
+            [self.tableView performBatchUpdates:update completion:announce];
+        }];
+    } else {
+        [self.tableView performBatchUpdates:update completion:announce];
+    }
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    if (indexPath.row >= (NSInteger)_items.count) return;
-    WQMCleanItem *item = _items[(NSUInteger)indexPath.row];
-    [WQMAppIconService requestIconForBundleIdentifier:item.bundleIdentifier
-                                          displayName:item.name];
+    if (indexPath.row >= (NSInteger)_eligible.count) return;
+    WQMCleanItem *item = _eligible[(NSUInteger)indexPath.row];
+    [WQMAppIconService requestIconForBundleIdentifier:item.bundleIdentifier displayName:item.name];
 }
 
 - (void)appIconDidResolve:(NSNotification *)notification
 {
     NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
     if (!bundleIdentifier.length) return;
-    NSUInteger index = [_items indexOfObjectPassingTest:
-        ^BOOL(WQMCleanItem *item, NSUInteger __unused idx, BOOL *__unused stop) {
-            return [item.bundleIdentifier isEqualToString:bundleIdentifier];
-        }];
-    if (index == NSNotFound || index >= (NSUInteger)[self.tableView numberOfRowsInSection:0]) return;
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
-    WQMCleanerCell *cell = (WQMCleanerCell *)[self.tableView cellForRowAtIndexPath:indexPath];
-    if (cell) [cell refreshIconWithItem:_items[index]];
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        if (indexPath.row >= (NSInteger)_eligible.count) continue;
+        if (![_eligible[(NSUInteger)indexPath.row].bundleIdentifier isEqualToString:bundleIdentifier]) continue;
+        [(WQMCleanerRowCell *)[self.tableView cellForRowAtIndexPath:indexPath] refreshIcon];
+    }
+}
+
+- (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    // App rows handle their own taps; the limited and empty rows are tappable.
+    return indexPath.row >= (NSInteger)_eligible.count;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (_items.count == 0) {
+    if (indexPath.row < (NSInteger)_eligible.count) return;
+    if (!_eligible.count && indexPath.row == 0) {
         if (!_scanning && !_cleaning) [self scan];
         return;
     }
-    if (_scanning || _cleaning || indexPath.row >= (NSInteger)_items.count) return;
-    WQMCleanItem *item = _items[(NSUInteger)indexPath.row];
-    if (!item.eligible) {
-        UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:WQML(@"CLEAN_NOT_ELIGIBLE", @"不可清理")
-                             message:item.limitedReason
-                                 ?: WQML(@"CLEAN_INCOMPLETE_INFO", @"缓存信息不完整")
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                   style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-        return;
-    }
-    if (!_expandedKeys) _expandedKeys = [NSMutableSet new];
-    NSString *key = item.bundleIdentifier;
-    BOOL expanded = ![_expandedKeys containsObject:key];
-    if (expanded) [_expandedKeys addObject:key];
-    else [_expandedKeys removeObject:key];
-    WQMCleanerCell *cell = (WQMCleanerCell *)[tableView cellForRowAtIndexPath:indexPath];
-    [tableView beginUpdates];
-    [cell setExpanded:expanded animated:YES];
-    [tableView endUpdates];
+    [self showLimitedApps];
 }
+
+- (void)showLimitedApps
+{
+    NSMutableArray<NSString *> *lines = [NSMutableArray new];
+    for (WQMCleanItem *item in _limited) {
+        [lines addObject:[NSString stringWithFormat:@"%@：%@", item.name ?: item.bundleIdentifier,
+                          item.limitedReason ?: WQML(@"CLEAN_INCOMPLETE_INFO", @"缓存信息不完整")]];
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"CLEAN_LIMITED_COUNT", @"%lu 个 App 不可清理"), (unsigned long)_limited.count]
+                         message:[lines componentsJoinedByString:@"\n"]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark Clean
 
 - (void)confirmClean
 {
+    // The result of a clean is on screen: the button, now "完成", puts the page back.
+    if (_stage == WQMCleanStageDone) {
+        [self leaveCleanResult];
+        return;
+    }
+    if (_scanning || _cleaning) return;
     NSArray<WQMCleanItem *> *selected = [self selectedItems];
     if (!selected.count) return;
-    unsigned long long total = 0;
-    for (WQMCleanItem *item in selected) total += item.selectedBytes;
-    _cleanGate = [WQMConfirmationGate new];
+    WQMConfirmationGate *gate = [WQMConfirmationGate new];
     NSString *operation = [@"clean:" stringByAppendingString:NSUUID.UUID.UUIDString];
-    if (![_cleanGate beginForOperation:operation]) return;
-    UIAlertController *scope = [UIAlertController
-        alertControllerWithTitle:WQML(@"CLEAN_SCOPE_TITLE", @"确认清理范围")
-                         message:[NSString stringWithFormat:
-                                  WQML(@"CLEAN_SCOPE_MESSAGE",
-                                       @"将清理 %lu 个 App 的 Library/Caches 和 tmp，约 %@。\n\n"
-                                        "缓存不会备份，部分离线内容可能需要重新下载。请先关闭这些 App。"),
-                                  (unsigned long)selected.count,
-                                  WQMFormatBytes(total)]
-                  preferredStyle:UIAlertControllerStyleAlert];
+    if (![gate beginForOperation:operation]) return;
+    _cleanGate = gate;
+    WQMCleanConfirmViewController *confirm = [[WQMCleanConfirmViewController alloc]
+        initWithItems:selected requiresHold:WQMCleanDoubleConfirmEnabled()];
     __weak typeof(self) weakSelf = self;
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
+    // Holding the button is both steps at once: the scope seen, then the go-ahead.
+    confirm.confirmHandler = ^{
         __strong typeof(weakSelf) self = weakSelf;
-        [self->_cleanGate cancel];
-    }]];
-    [scope addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self->_cleanGate acknowledgeScopeForOperation:operation]) return;
-        if (!WQMCleanDoubleConfirmEnabled()) {
-            if (![self->_cleanGate authorizeExecutionForOperation:operation]) return;
-            [self cleanItems:selected];
-            return;
-        }
-        [self showFinalCleanConfirmation:operation items:selected];
-    }]];
-    [self presentViewController:scope animated:YES completion:nil];
-}
-
-- (void)showFinalCleanConfirmation:(NSString *)operation items:(NSArray<WQMCleanItem *> *)items
-{
-    NSString *confirmationWord = WQML(@"CLEAN_CONFIRM_WORD", @"清理");
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:WQML(@"FINAL_CONFIRM_TITLE", @"最终确认")
-                         message:[NSString stringWithFormat:
-                                  WQML(@"CLEAN_FINAL_MESSAGE",
-                                       @"这是第二次确认。将清理 %lu 个 App 的缓存和临时文件，且不会保留缓存备份。\n\n请输入“%@”继续。"),
-                                  (unsigned long)items.count,
-                                  confirmationWord]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = confirmationWord;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self->_cleanGate cancel];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLEAN_START_ACTION", @"开始清理") style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *typed = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:
-                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![typed isEqualToString:confirmationWord]) {
-            UIAlertController *error = [UIAlertController
-                alertControllerWithTitle:WQML(@"CLEAN_CONFIRM_MISMATCH_TITLE", @"确认文字不匹配")
-                                 message:WQML(@"CLEAN_CONFIRM_MISMATCH_MESSAGE",
-                                              @"没有执行任何清理操作。")
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [error addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:error animated:YES completion:nil];
-            return;
-        }
-        if (![self->_cleanGate authorizeExecutionForOperation:operation]) return;
-        [self cleanItems:items];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+        if (!self || self->_cleanGate != gate) return;
+        if (![gate acknowledgeScopeForOperation:operation] || ![gate authorizeExecutionForOperation:operation]) return;
+        [self cleanItems:selected];
+    };
+    confirm.cancelHandler = ^{ [gate cancel]; };
+    [self presentViewController:confirm animated:YES completion:nil];
 }
 
 - (void)cleanItems:(NSArray<WQMCleanItem *> *)items
@@ -1491,38 +851,353 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
     _cleanCancellation = cancellation;
     _cleaning = YES;
-    [self updateNavigation];
+    [self selectionDidChange];
+    [self beginCleanStageWithItems:items];
+    NSUInteger generation = _stageGeneration;
     WQMCacheService *service = [WQMCacheService new];
     __weak typeof(self) weakSelf = self;
     [service cleanItems:items cancellation:cancellation progress:^(NSString *status) {
         [banner updateStatus:status];
+    } step:^(NSUInteger index, __unused WQMCleanItem *item, BOOL finished, BOOL succeeded, unsigned long long freed) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || generation != self->_stageGeneration) return;
+        if (finished) self->_cleanFinished[@(index)] = @[@(succeeded), @(freed)];
+        self->_cleanStarted = MAX(self->_cleanStarted, index + 1);
+        [self advanceCleanStage];
     } completion:^(unsigned long long freed, NSUInteger cleanedCount, NSUInteger failedCount, BOOL cancelled) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || generation != self->_stageGeneration) {
             [banner hide];
             return;
         }
-        self->_cleaning = NO;
-        self->_cleanCancellation = nil;
-        [banner hideWithCompletion:^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf scan];
-            UIAlertController *result = [UIAlertController
-                alertControllerWithTitle:cancelled
-                    ? WQML(@"CLEAN_STOPPED_TITLE", @"清理已停止")
-                    : WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成")
-                                 message:[NSString stringWithFormat:
-                                          WQML(@"CLEAN_RESULT_MESSAGE",
-                                               @"已释放约 %@。\n成功 %lu 个，失败 %lu 个。"),
-                                          WQMFormatBytes(freed),
-                                          (unsigned long)cleanedCount, (unsigned long)failedCount]
-                          preferredStyle:UIAlertControllerStyleAlert];
-            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault handler:nil]];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
+        self->_cleanResult = @[@(freed), @(cleanedCount), @(failedCount), @(cancelled)];
+        // The disk work is over. The banner goes now, so nothing else waits on
+        // the page catching up, and what is left to show gets a bounded time.
+        [banner hide];
+        [self settleCleanStage];
+        [self advanceCleanStage];
+    }];
+}
+
+#pragma mark Clean in progress
+
+- (void)afterDelay:(NSTimeInterval)delay perform:(dispatch_block_t)block
+{
+    NSUInteger generation = _stageGeneration;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0, delay) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && generation == self->_stageGeneration) block();
+    });
+}
+
+- (WQMCleanerRowCell *)cellForItem:(WQMCleanItem *)item
+{
+    NSUInteger index = [_eligible indexOfObjectIdenticalTo:item];
+    if (index == NSNotFound) return nil;
+    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger)index inSection:0]];
+    return [cell isKindOfClass:WQMCleanerRowCell.class] ? (WQMCleanerRowCell *)cell : nil;
+}
+
+- (NSString *)cleanStepTextForIndex:(NSUInteger)index
+{
+    return [NSString stringWithFormat:WQML(@"CLEAN_STAGE_STEP", @"正在清理 %lu / %lu · %@"),
+            (unsigned long)(index + 1), (unsigned long)_cleanQueue.count, _cleanQueue[index].name ?: @""];
+}
+
+/// The page becomes the progress of the clean: the card, the rows and the bar.
+- (void)beginCleanStageWithItems:(NSArray<WQMCleanItem *> *)items
+{
+    _stageGeneration++;
+    _stage = WQMCleanStageRunning;
+    _cleanQueue = [items copy];
+    _cleanIndex = 0;
+    _cleanStarted = 0;
+    _cleanFinished = [NSMutableDictionary new];
+    _cleanResult = nil;
+    _cleanShowingWork = NO;
+    _cleanStepBusy = NO;
+    _cleanFreedShown = 0;
+    _cleanSettled = NO;
+    _cleanFlushPending = NO;
+    _workingItem = nil;
+    [_doneItems removeAllObjects];
+    _cleanPace = MAX(0.22, MIN(1.0, 6.0 / MAX(1, (double)items.count)));
+    // Back to the top: the card is where the progress shows.
+    UITableView *table = self.tableView;
+    [table setContentOffset:CGPointMake(0, -table.adjustedContentInset.top) animated:!WQMTheme.shouldReduceMotion];
+    [_overview beginCleaningCount:items.count name:items.firstObject.name];
+    WQMCleanSweepButton *button = _cleanBar.button;
+    button.enabled = YES;
+    button.working = YES;
+    button.accessibilityLabel = WQML(@"CLEAN_PROGRESS_TITLE", @"正在清理");
+    button.accessibilityValue = nil;
+    [_cleanBar setCaption:[self cleanStepTextForIndex:0] bytes:0 format:WQML(@"CLEAN_FREED_BYTES", @"已释放 %@")
+                   dimmed:NO animated:YES duration:0.3];
+}
+
+/// Plays the next report, if it is in and the last one has had its time.
+- (void)advanceCleanStage
+{
+    if (_stage != WQMCleanStageRunning || _cleanStepBusy) return;
+    if (_cleanFlushPending) {
+        [self flushCleanStage];
+        return;
+    }
+    NSUInteger index = _cleanIndex;
+    if (index >= _cleanQueue.count) {
+        if (_cleanResult) [self finishCleanStage];
+        return;
+    }
+    NSArray<NSNumber *> *finished = _cleanFinished[@(index)];
+    if (_cleanStarted <= index && !finished) {
+        // Not started. If the service is done, the clean was stopped before this app.
+        if (_cleanResult) [self finishCleanStage];
+        return;
+    }
+    WQMCleanItem *item = _cleanQueue[index];
+    if (!_cleanShowingWork) {
+        _cleanShowingWork = YES;
+        _cleanWorkSince = CACurrentMediaTime();
+        _workingItem = item;
+        if (index) {
+            [_overview showCleaningIndex:index count:_cleanQueue.count name:item.name];
+            [_cleanBar setCaption:[self cleanStepTextForIndex:index] bytes:_cleanFreedShown
+                           format:WQML(@"CLEAN_FREED_BYTES", @"已释放 %@") dimmed:NO animated:NO duration:0];
+        }
+        [[self cellForItem:item] setPhase:WQMCleanRowPhaseWorking animated:YES];
+    }
+    if (!finished) {
+        // Still on the disk; its report will call back here. If the service is
+        // already done, no report is coming: the clean stopped inside this app.
+        if (_cleanResult) [self finishCleanStage];
+        return;
+    }
+    _cleanStepBusy = YES;
+    BOOL succeeded = finished[0].boolValue;
+    unsigned long long freed = finished[1].unsignedLongLongValue;
+    // Every app is seen being worked on for a moment, however fast the disk was.
+    [self afterDelay:0.38 * _cleanPace - (CACurrentMediaTime() - _cleanWorkSince) perform:^{
+        [self playCleanedItem:item succeeded:succeeded freed:freed];
+    }];
+}
+
+/// An app is done. Its size counts down, its share of the ring drains, the
+/// freed total counts up; then the row shows a green tick and folds away.
+- (void)playCleanedItem:(WQMCleanItem *)item succeeded:(BOOL)succeeded freed:(unsigned long long)freed
+{
+    NSTimeInterval drain = succeeded ? MAX(_cleanSettled ? 0.08 : 0.2, 0.72 * _cleanPace) : 0;
+    if (succeeded) {
+        _cleanFreedShown += freed;
+        [_overview drainItem:item freed:_cleanFreedShown duration:drain];
+        [_cleanBar setCaption:[self cleanStepTextForIndex:_cleanIndex] bytes:_cleanFreedShown
+                       format:WQML(@"CLEAN_FREED_BYTES", @"已释放 %@") dimmed:NO animated:YES duration:drain];
+        [[self cellForItem:item] countSizeDownOver:drain];
+    }
+    [self afterDelay:drain + 0.04 perform:^{
+        self->_workingItem = nil;
+        if (succeeded) [self->_doneItems addObject:item];
+        // An app that failed goes back to how it was; the result says so at the end.
+        [[self cellForItem:item] setPhase:succeeded ? WQMCleanRowPhaseDone : WQMCleanRowPhaseIdle animated:YES];
+        [self afterDelay:(succeeded ? 0.33 : 0.1) * self->_cleanPace perform:^{
+            if (succeeded) [self removeCleanedItem:item];
+            [self afterDelay:0.2 * self->_cleanPace perform:^{
+                self->_cleanIndex++;
+                self->_cleanShowingWork = NO;
+                self->_cleanStepBusy = NO;
+                [self advanceCleanStage];
+            }];
         }];
     }];
+}
+
+/// The cleaned row folds away and the rows under it move up.
+- (void)removeCleanedItem:(WQMCleanItem *)item
+{
+    [self removeCleanedItems:@[item]];
+}
+
+- (void)removeCleanedItems:(NSArray<WQMCleanItem *> *)items
+{
+    NSMutableIndexSet *indexes = [NSMutableIndexSet new];
+    for (WQMCleanItem *item in items) {
+        NSUInteger index = [_eligible indexOfObjectIdenticalTo:item];
+        if (index != NSNotFound) [indexes addIndex:index];
+    }
+    if (!indexes.count) return;
+    NSMutableArray<WQMCleanItem *> *eligible = [_eligible mutableCopy];
+    [eligible removeObjectsAtIndexes:indexes];
+    _eligible = eligible;
+    NSMutableArray<NSIndexPath *> *paths = [NSMutableArray new];
+    [indexes enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) {
+        [paths addObject:[NSIndexPath indexPathForRow:(NSInteger)index inSection:0]];
+    }];
+    UITableView *table = self.tableView;
+    void (^update)(void) = ^{
+        [table deleteRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationFade];
+        // The last app gone, the empty state takes the first row.
+        if (!eligible.count) {
+            [table insertRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:0]]
+                         withRowAnimation:UITableViewRowAnimationFade];
+        }
+    };
+    if (WQMTheme.shouldReduceMotion) {
+        [UIView performWithoutAnimation:^{ [table performBatchUpdates:update completion:nil]; }];
+    } else {
+        [table performBatchUpdates:update completion:nil];
+    }
+    [self updateSummary];
+}
+
+/// How many apps may still play out one by one once the disk work is over, and
+/// how long they get between them. More than that are shown in one move.
+static const NSUInteger WQMCleanSettleLimit = 8;
+static const NSTimeInterval WQMCleanSettleBudget = 2.5;
+
+/// The disk work is over. Whatever the page has not shown yet gets a bounded
+/// time: a few apps play out faster, many are shown at once.
+- (void)settleCleanStage
+{
+    if (_stage != WQMCleanStageRunning) return;
+    NSUInteger pending = 0;
+    for (NSUInteger index = _cleanIndex; index < _cleanQueue.count; index++) {
+        if (_cleanFinished[@(index)]) pending++;
+    }
+    _cleanSettled = YES;
+    if (pending > WQMCleanSettleLimit) {
+        // The step that is playing ends first; advanceCleanStage then shows the rest together.
+        _cleanFlushPending = YES;
+        return;
+    }
+    if (!pending) return;
+    // One app takes about 1.63 × pace plus a fixed 0.04 s (see playCleanedItem).
+    CGFloat pace = (CGFloat)((WQMCleanSettleBudget / (double)pending - 0.04) / 1.63);
+    _cleanPace = MAX(0.05, MIN(_cleanPace, pace));
+}
+
+/// Shows every app that is still waiting in one move: their rows go together,
+/// the ring loses their share and the freed total counts up once.
+- (void)flushCleanStage
+{
+    _cleanFlushPending = NO;
+    _cleanStepBusy = YES;
+    NSMutableArray<WQMCleanItem *> *cleaned = [NSMutableArray new];
+    for (NSUInteger index = _cleanIndex; index < _cleanQueue.count; index++) {
+        NSArray<NSNumber *> *report = _cleanFinished[@(index)];
+        if (!report || !report[0].boolValue) continue;
+        WQMCleanItem *item = _cleanQueue[index];
+        _cleanFreedShown += report[1].unsignedLongLongValue;
+        [_doneItems addObject:item];
+        [cleaned addObject:item];
+    }
+    WQMCleanItem *working = _workingItem;
+    _workingItem = nil;
+    if (working && ![_doneItems containsObject:working]) {
+        [[self cellForItem:working] setPhase:WQMCleanRowPhaseIdle animated:NO];
+    }
+    NSUInteger last = _cleanQueue.count ? _cleanQueue.count - 1 : 0;
+    _cleanIndex = _cleanQueue.count;
+    _cleanShowingWork = NO;
+    NSTimeInterval duration = WQMTheme.shouldReduceMotion ? 0 : 0.4;
+    if (cleaned.count) {
+        [_overview drainItems:cleaned freed:_cleanFreedShown duration:duration];
+        if (_cleanQueue.count) {
+            [_overview showCleaningIndex:last count:_cleanQueue.count name:_cleanQueue[last].name];
+            [_cleanBar setCaption:[self cleanStepTextForIndex:last] bytes:_cleanFreedShown
+                           format:WQML(@"CLEAN_FREED_BYTES", @"已释放 %@") dimmed:NO animated:YES duration:duration];
+        }
+        [self removeCleanedItems:cleaned];
+    }
+    [self afterDelay:duration + 0.05 perform:^{
+        self->_cleanStepBusy = NO;
+        [self finishCleanStage];
+    }];
+}
+
+/// The service is done and the page has shown every app it got to.
+- (void)finishCleanStage
+{
+    unsigned long long freed = _cleanResult[0].unsignedLongLongValue;
+    NSUInteger cleanedCount = _cleanResult[1].unsignedIntegerValue, failedCount = _cleanResult[2].unsignedIntegerValue;
+    BOOL cancelled = _cleanResult[3].boolValue;
+    _cleaning = NO;
+    _cleanCancellation = nil;
+    // The banner was released when the disk work ended; by now it may belong to another operation.
+    if (!cancelled && !failedCount && cleanedCount) {
+        // All of it worked: the card says so, and no alert gets in the way.
+        _stage = WQMCleanStageDone;
+        [_overview finishCleaningFreed:freed cleaned:cleanedCount failed:failedCount];
+        WQMCleanSweepButton *button = _cleanBar.button;
+        button.working = NO;
+        button.title = WQML(@"DONE", @"完成");
+        button.done = YES;
+        button.accessibilityLabel = WQML(@"DONE", @"完成");
+        [_cleanBar setCaption:WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成") bytes:freed
+                       format:WQML(@"CLEAN_FREED_BYTES", @"已释放 %@") dimmed:NO animated:YES duration:0.3];
+        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+            [NSString stringWithFormat:@"%@。%@", WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成"),
+             [NSString stringWithFormat:WQML(@"CLEAN_RESULT_MESSAGE", @"已释放约 %@。\n成功 %lu 个，失败 %lu 个。"),
+              WQMFormatBytes(freed), (unsigned long)cleanedCount, (unsigned long)failedCount]]);
+        // The result stays a moment, then the page goes back to what is left to clean.
+        [self afterDelay:3.0 perform:^{
+            if (self->_stage == WQMCleanStageDone) [self leaveCleanResult];
+        }];
+        return;
+    }
+    // Something failed, or the clean was stopped: say exactly what happened.
+    [self endCleanStage];
+    [self scan];
+    UIAlertController *result = [UIAlertController
+        alertControllerWithTitle:cancelled
+            ? WQML(@"CLEAN_STOPPED_TITLE", @"清理已停止")
+            : WQML(@"CLEAN_COMPLETE_TITLE", @"清理完成")
+                         message:[NSString stringWithFormat:
+                                  WQML(@"CLEAN_RESULT_MESSAGE",
+                                       @"已释放约 %@。\n成功 %lu 个，失败 %lu 个。"),
+                                  WQMFormatBytes(freed),
+                                  (unsigned long)cleanedCount, (unsigned long)failedCount]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [result addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_HISTORY", @"查看记录")
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction *action) { [weakSelf showHistoryTab]; }]];
+    UIAlertAction *ok = [UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
+                                                 style:UIAlertActionStyleDefault handler:nil];
+    [result addAction:ok];
+    result.preferredAction = ok;
+    [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
+}
+
+/// Puts the card, the rows and the bar back to showing what can be cleaned.
+- (void)endCleanStage
+{
+    _stageGeneration++;
+    _stage = WQMCleanStageIdle;
+    // What was cleaned is gone; the scan that follows will say what is really left.
+    NSHashTable<WQMCleanItem *> *done = _doneItems;
+    _items = [_items filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:
+        ^BOOL(WQMCleanItem *item, __unused NSDictionary *bindings) { return ![done containsObject:item]; }]];
+    WQMCleanItem *working = _workingItem;
+    _workingItem = nil;
+    [[self cellForItem:working] setPhase:WQMCleanRowPhaseIdle animated:NO];
+    _cleanQueue = nil;
+    _cleanFinished = nil;
+    _cleanResult = nil;
+    [_doneItems removeAllObjects];
+    [_overview endCleaning];
+    WQMCleanSweepButton *button = _cleanBar.button;
+    button.working = NO;
+    button.done = NO;
+    button.title = WQML(@"CLEAN_BAR_ACTION", @"清理");
+    [self updateSummary];
+}
+
+- (void)leaveCleanResult
+{
+    [self endCleanStage];
+    _entrancePending = YES;
+    [self scan];
 }
 
 @end

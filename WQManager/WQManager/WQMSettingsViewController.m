@@ -17,6 +17,8 @@
 #import "WQMStorageService.h"
 #import "WQMRestoreService.h"
 #import "WQMAccessViewController.h"
+#import "WQMTextDocumentViewController.h"
+#import "WQMBackupListCells.h"
 
 static NSString *WQMBackupRetentionName(NSInteger limit)
 {
@@ -33,14 +35,6 @@ static NSString *WQMLoadProfileName(WQMLoadProfile profile)
         default: return WQML(@"LOAD_PROFILE_AUTOMATIC", @"自动");
     }
 }
-
-@interface WQMTextDocumentViewController : UIViewController
-
-@property (nonatomic, copy) NSString *documentTitle;
-@property (nonatomic, copy) NSString *documentText;
-@property (nonatomic) BOOL reflowPlainText;
-
-@end
 
 @implementation WQMTextDocumentViewController
 
@@ -73,6 +67,11 @@ static NSString *WQMLoadProfileName(WQMLoadProfile profile)
     textView.layer.cornerCurve = kCACornerCurveContinuous;
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
+    // A CGColor is fixed when it is read: take it again when the appearance changes.
+    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+    }];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -119,26 +118,350 @@ static NSString *WQMLoadProfileName(WQMLoadProfile profile)
 
 typedef NS_ENUM(NSInteger, WQMSettingsRow) {
     WQMSettingsRowLanguage = 0,
-    WQMSettingsRowVersion,
-    WQMSettingsRowCheckUpdate,
-    WQMSettingsRowSigning,
+    WQMSettingsRowAccess,
     WQMSettingsRowIndex,
     WQMSettingsRowClearIndex,
     WQMSettingsRowOperations,
     WQMSettingsRowCleanConfirmation,
+    WQMSettingsRowLoadProfile,
+    WQMSettingsRowRetention,
+    WQMSettingsRowStorage,
+    WQMSettingsRowTrash,
     WQMSettingsRowDisclaimer,
     WQMSettingsRowSafety,
     WQMSettingsRowLicense,
     WQMSettingsRowNotices,
+    WQMSettingsRowTelegram,
+    WQMSettingsRowGitHub,
 };
+
+/// The rows of each section, top to bottom. Version, signing and the update
+/// check live on the card above the list.
+static NSArray<NSArray<NSNumber *> *> *WQMSettingsSections(void)
+{
+    static NSArray<NSArray<NSNumber *> *> *sections;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sections = @[
+            @[@(WQMSettingsRowLanguage), @(WQMSettingsRowAccess)],
+            @[@(WQMSettingsRowIndex), @(WQMSettingsRowClearIndex), @(WQMSettingsRowOperations),
+              @(WQMSettingsRowCleanConfirmation), @(WQMSettingsRowLoadProfile), @(WQMSettingsRowRetention),
+              @(WQMSettingsRowStorage), @(WQMSettingsRowTrash)],
+            @[@(WQMSettingsRowDisclaimer), @(WQMSettingsRowSafety), @(WQMSettingsRowLicense), @(WQMSettingsRowNotices)],
+            @[@(WQMSettingsRowTelegram), @(WQMSettingsRowGitHub)],
+        ];
+    });
+    return sections;
+}
 
 static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
-    NSByteCountFormatter *formatter = [NSByteCountFormatter new];
-    formatter.countStyle = NSByteCountFormatterCountStyleFile;
-    formatter.allowedUnits = NSByteCountFormatterUseAll;
-    return [formatter stringFromByteCount:(long long)bytes];
+    // The same sizes as everywhere else, in the app's language.
+    return WQMFormatBytes(bytes);
 }
+
+#pragma mark - Row
+
+/// One setting: a symbol on a white disc, a title and what it is set to.
+@interface WQMSettingsCell : UITableViewCell
+@property (nonatomic, strong, readonly) UILabel *titleLabel;
+- (void)setSymbol:(nullable NSString *)symbol image:(nullable UIImage *)image animated:(BOOL)animated;
+/// Animated, a new value slides in where the old one was.
+- (void)setDetail:(nullable NSString *)detail animated:(BOOL)animated;
+@end
+
+@implementation WQMSettingsCell {
+    UIImageView *_icon;
+    UILabel *_detailLabel;
+    NSString *_symbol;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
+{
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = WQMSoftFillColor();
+        UIView *pressed = [UIView new];
+        pressed.backgroundColor = UIColor.tertiarySystemFillColor;
+        self.selectedBackgroundView = pressed;
+        self.separatorInset = UIEdgeInsetsMake(0, 58, 0, 14);
+
+        UIView *disc = [UIView new];
+        disc.backgroundColor = UIColor.systemBackgroundColor;
+        disc.layer.cornerRadius = 18;
+        disc.translatesAutoresizingMaskIntoConstraints = NO;
+        _icon = [UIImageView new];
+        _icon.tintColor = UIColor.labelColor;
+        _icon.contentMode = UIViewContentModeScaleAspectFit;
+        _icon.preferredSymbolConfiguration =
+            [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
+        _icon.translatesAutoresizingMaskIntoConstraints = NO;
+        [disc addSubview:_icon];
+
+        _titleLabel = [UILabel new];
+        _titleLabel.font = WQMScaledFont(16, UIFontWeightMedium, UIFontTextStyleBody, 30);
+        _titleLabel.adjustsFontForContentSizeCategory = YES;
+        _titleLabel.textColor = UIColor.labelColor;
+        _titleLabel.numberOfLines = 0;
+        _detailLabel = [UILabel new];
+        _detailLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _detailLabel.adjustsFontForContentSizeCategory = YES;
+        _detailLabel.textColor = UIColor.secondaryLabelColor;
+        _detailLabel.numberOfLines = 0;
+        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
+        texts.axis = UILayoutConstraintAxisVertical;
+        texts.spacing = 1;
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, texts]];
+        stack.spacing = 12;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:stack];
+        NSLayoutConstraint *height = [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:58];
+        height.priority = 999;
+        [NSLayoutConstraint activateConstraints:@[
+            [disc.widthAnchor constraintEqualToConstant:36],
+            [disc.heightAnchor constraintEqualToConstant:36],
+            [_icon.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
+            [_icon.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
+            [_icon.widthAnchor constraintLessThanOrEqualToConstant:24],
+            [_icon.heightAnchor constraintLessThanOrEqualToConstant:24],
+            [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:10],
+            [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
+            [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:9],
+            [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-9],
+            height,
+        ]];
+    }
+    return self;
+}
+
+- (void)setSymbol:(NSString *)symbol image:(UIImage *)image animated:(BOOL)animated
+{
+    NSString *name = symbol ?: @"";
+    UIImage *picture = image ?: (symbol.length ? [UIImage systemImageNamed:symbol] : nil);
+    BOOL changed = ![name isEqualToString:_symbol ?: @""];
+    _symbol = name;
+    if (!animated || !changed || !self.window || WQMTheme.shouldReduceMotion) {
+        _icon.image = picture;
+        return;
+    }
+    // The old symbol shrinks away and the new one pops in its place.
+    UIImageView *icon = _icon;
+    [UIView animateWithDuration:0.12 delay:0
+                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        icon.alpha = 0;
+        icon.transform = CGAffineTransformMakeScale(0.5, 0.5);
+    } completion:^(__unused BOOL finished) {
+        icon.image = picture;
+        icon.alpha = 1;
+        icon.transform = CGAffineTransformIdentity;
+        WQMMotionPopIn(icon, 0.5, 0);
+    }];
+}
+
+- (void)setDetail:(NSString *)detail animated:(BOOL)animated
+{
+    NSString *text = detail ?: @"";
+    BOOL changed = ![text isEqualToString:_detailLabel.text ?: @""];
+    BOOL wasHidden = _detailLabel.hidden;
+    _detailLabel.hidden = text.length == 0;
+    if (!changed) return;
+    if (animated && !wasHidden && text.length && self.window) {
+        UILabel *label = _detailLabel;
+        WQMMotionSwapText(label, ^{ label.text = text; });
+    } else {
+        _detailLabel.text = text;
+    }
+}
+
+@end
+
+#pragma mark - Overview
+
+static UIImage *WQMSettingsAppIcon(NSString *name)
+{
+    NSDictionary *primary = NSBundle.mainBundle.infoDictionary[@"CFBundleIcons"][@"CFBundlePrimaryIcon"];
+    NSArray<NSString *> *files = [primary[@"CFBundleIconFiles"] isKindOfClass:NSArray.class] ? primary[@"CFBundleIconFiles"] : nil;
+    UIImage *image = files.lastObject.length ? [UIImage imageNamed:files.lastObject] : nil;
+    NSString *catalogName = [primary[@"CFBundleIconName"] isKindOfClass:NSString.class] ? primary[@"CFBundleIconName"] : nil;
+    if (!image && catalogName.length) image = [UIImage imageNamed:catalogName];
+    return image ?: [WQMAppIconService iconForBundleIdentifier:NSBundle.mainBundle.bundleIdentifier displayName:name];
+}
+
+/// The white card over the settings: the app, its version, whether it is
+/// signed with an App Group, and the update check.
+@interface WQMSettingsOverviewView : UIView
+@property (nonatomic, strong, readonly) UIButton *updateButton;
+- (void)setVersionText:(NSString *)text;
+- (void)setSigningText:(NSString *)text configured:(BOOL)configured animated:(BOOL)animated;
+/// Checking, the arrows turn and the button says so; it cannot be pressed again until the check ends.
+- (void)setChecking:(BOOL)checking;
+- (void)playEntrance;
+@end
+
+@implementation WQMSettingsOverviewView {
+    WQMHeroCardView *_card;
+    UIImageView *_iconView;
+    UILabel *_versionLabel;
+    UIView *_dot;
+    UILabel *_signingLabel;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        _card = [WQMHeroCardView new];
+        _card.layer.cornerRadius = 28;
+
+        NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+        NSString *name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"] ?: @"WQManager";
+        _iconView = [[UIImageView alloc] initWithImage:WQMSettingsAppIcon(name)];
+        _iconView.contentMode = UIViewContentModeScaleAspectFill;
+        _iconView.layer.cornerRadius = 13;
+        _iconView.layer.cornerCurve = kCACornerCurveContinuous;
+        _iconView.clipsToBounds = YES;
+        _iconView.isAccessibilityElement = NO;
+        UILabel *nameLabel = [UILabel new];
+        nameLabel.font = WQMScaledFont(19, UIFontWeightBold, UIFontTextStyleTitle3, 32);
+        nameLabel.adjustsFontForContentSizeCategory = YES;
+        nameLabel.textColor = UIColor.labelColor;
+        nameLabel.numberOfLines = 0;
+        nameLabel.text = name;
+        nameLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+        _versionLabel = [UILabel new];
+        _versionLabel.font = WQMScaledFont(13.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 26);
+        _versionLabel.adjustsFontForContentSizeCategory = YES;
+        _versionLabel.textColor = UIColor.secondaryLabelColor;
+        _versionLabel.numberOfLines = 0;
+        _versionLabel.accessibilityIdentifier = @"settings.version";
+        UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[nameLabel, _versionLabel]];
+        names.axis = UILayoutConstraintAxisVertical;
+        names.spacing = 1;
+        UIStackView *head = [[UIStackView alloc] initWithArrangedSubviews:@[_iconView, names]];
+        head.spacing = 13;
+        head.alignment = UIStackViewAlignmentCenter;
+
+        _dot = [UIView new];
+        _dot.layer.cornerRadius = 3.5;
+        _dot.backgroundColor = UIColor.systemOrangeColor;
+        _signingLabel = [UILabel new];
+        _signingLabel.font = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
+        _signingLabel.adjustsFontForContentSizeCategory = YES;
+        _signingLabel.textColor = UIColor.secondaryLabelColor;
+        _signingLabel.numberOfLines = 0;
+        _signingLabel.accessibilityIdentifier = @"settings.signing";
+        UIStackView *signing = [[UIStackView alloc] initWithArrangedSubviews:@[_dot, _signingLabel]];
+        signing.spacing = 6;
+        signing.alignment = UIStackViewAlignmentCenter;
+
+        // The same glass pill as the primary action on the other pages' cards.
+        UIButtonConfiguration *pill = [UIButtonConfiguration glassButtonConfiguration];
+        pill.title = WQML(@"SETTINGS_CHECK_UPDATE", @"检测更新");
+        pill.image = [UIImage systemImageNamed:@"arrow.triangle.2.circlepath"];
+        pill.imagePadding = 6;
+        pill.preferredSymbolConfigurationForImage =
+            [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline scale:UIImageSymbolScaleSmall];
+        pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        pill.contentInsets = NSDirectionalEdgeInsetsMake(10, 14, 10, 16);
+        pill.baseForegroundColor = UIColor.labelColor;
+        pill.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+            NSMutableDictionary *attributes = [incoming mutableCopy];
+            attributes[NSFontAttributeName] = WQMScaledFont(15, UIFontWeightMedium, UIFontTextStyleSubheadline, 28);
+            return attributes;
+        };
+        _updateButton = [UIButton buttonWithConfiguration:pill primaryAction:nil];
+        _updateButton.accessibilityIdentifier = @"settings.check-update";
+        [_updateButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        UIStackView *pills = [[UIStackView alloc] initWithArrangedSubviews:@[_updateButton, [UIView new]]];
+
+        UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[head, signing, pills]];
+        content.axis = UILayoutConstraintAxisVertical;
+        content.spacing = 13;
+        [content setCustomSpacing:14 afterView:signing];
+        content.translatesAutoresizingMaskIntoConstraints = NO;
+        [_card addSubview:content];
+        _card.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_card];
+        NSLayoutConstraint *fill = [_card.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-32];
+        fill.priority = 999;
+        NSLayoutConstraint *bottom = [_card.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-2];
+        bottom.priority = 999;
+        [NSLayoutConstraint activateConstraints:@[
+            [_iconView.widthAnchor constraintEqualToConstant:52],
+            [_iconView.heightAnchor constraintEqualToConstant:52],
+            [_dot.widthAnchor constraintEqualToConstant:7],
+            [_dot.heightAnchor constraintEqualToConstant:7],
+            [_updateButton.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+            [content.topAnchor constraintEqualToAnchor:_card.topAnchor constant:18],
+            [content.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
+            [content.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-18],
+            [content.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-18],
+            [_card.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
+            [_card.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [_card.widthAnchor constraintLessThanOrEqualToConstant:760],
+            fill, bottom,
+        ]];
+    }
+    return self;
+}
+
+- (void)setVersionText:(NSString *)text
+{
+    _versionLabel.text = text;
+}
+
+- (void)setSigningText:(NSString *)text configured:(BOOL)configured animated:(BOOL)animated
+{
+    UIColor *color = configured ? UIColor.systemGreenColor : UIColor.systemOrangeColor;
+    BOOL changed = ![text isEqualToString:_signingLabel.text ?: @""];
+    if (animated && changed && self.window && !WQMTheme.shouldReduceMotion) {
+        UILabel *label = _signingLabel;
+        WQMMotionSwapText(label, ^{ label.text = text; });
+        [UIView animateWithDuration:0.3 animations:^{ self->_dot.backgroundColor = color; }];
+    } else {
+        _signingLabel.text = text;
+        _dot.backgroundColor = color;
+    }
+}
+
+- (void)setChecking:(BOOL)checking
+{
+    UIButton *button = _updateButton;
+    UIButtonConfiguration *pill = button.configuration;
+    pill.title = checking ? WQML(@"SETTINGS_CHECKING_UPDATE", @"正在检查…") : WQML(@"SETTINGS_CHECK_UPDATE", @"检测更新");
+    button.userInteractionEnabled = !checking;
+    if (button.window && !WQMTheme.shouldReduceMotion) {
+        [UIView transitionWithView:button duration:0.25
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                        animations:^{ button.configuration = pill; } completion:nil];
+    } else {
+        button.configuration = pill;
+    }
+    [button layoutIfNeeded];
+    CALayer *arrows = button.imageView.layer;
+    [arrows removeAnimationForKey:@"wqm.turn"];
+    if (!checking || WQMTheme.shouldReduceMotion) return;
+    CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    turn.fromValue = @0;
+    turn.toValue = @(2 * M_PI);
+    turn.duration = 0.9;
+    turn.repeatCount = HUGE_VALF;
+    [arrows addAnimation:turn forKey:@"wqm.turn"];
+}
+
+- (void)playEntrance
+{
+    if (WQMTheme.shouldReduceMotion) return;
+    WQMMotionRiseIn(_card, 0.56, 0);
+    WQMMotionPopIn(_iconView, 0.7, 0.16);
+}
+
+@end
+
+#pragma mark - Controller
 
 @implementation WQMSettingsViewController {
     NSString *_versionText;
@@ -150,6 +473,9 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
     BOOL _hasAppGroup;
     BOOL _presentedFixtureDocument;
     BOOL _checkingUpdate;
+    WQMSettingsOverviewView *_overview;
+    BOOL _stateLoaded;
+    BOOL _didEnter;
 }
 
 - (instancetype)init
@@ -161,11 +487,13 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
     [super viewDidLoad];
     self.title = WQML(@"TAB_SETTINGS", @"设置");
-    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.tableView.backgroundColor = WQMTheme.canvasColor;
+    [self installNavigationBar];
+    self.tableView.backgroundColor = UIColor.systemBackgroundColor;
     self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 60;
+    [self.tableView registerClass:WQMSettingsCell.class forCellReuseIdentifier:@"setting"];
 
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     NSString *version = info[@"CFBundleShortVersionString"] ?: @"0.1";
@@ -176,7 +504,70 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
     _languageText = [[WQMLanguageManager sharedManager].languageCode isEqualToString:[WQMLanguageManager english]]
         ? WQML(@"LANGUAGE_EN", @"English")
         : WQML(@"LANGUAGE_ZH", @"简体中文");
+
+    _overview = [[WQMSettingsOverviewView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 190)];
+    [_overview setVersionText:[NSString stringWithFormat:@"%@ %@", WQML(@"VERSION", @"版本"), _versionText]];
+    [_overview setSigningText:_signingText configured:NO animated:NO];
+    [_overview.updateButton addTarget:self action:@selector(checkForUpdates)
+                     forControlEvents:UIControlEventTouchUpInside];
+    self.tableView.tableHeaderView = _overview;
     [self reloadState];
+}
+
+- (void)installNavigationBar
+{
+    UINavigationItem *item = self.navigationItem;
+    item.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    item.titleView = [UIView new];
+    UILabel *title = [UILabel new];
+    title.text = self.title;
+    title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
+    title.textColor = UIColor.labelColor;
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+    UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
+    titleItem.hidesSharedBackground = YES;
+    item.leftBarButtonItem = titleItem;
+    // The pages pushed from here keep the plain title in their back button.
+    item.backButtonTitle = self.title;
+
+    UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
+    [appearance configureWithTransparentBackground];
+    item.standardAppearance = appearance;
+    item.compactAppearance = appearance;
+    item.scrollEdgeAppearance = appearance;
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    CGFloat width = self.tableView.bounds.size.width;
+    CGSize fitting = [header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                           withHorizontalFittingPriority:UILayoutPriorityRequired
+                                 verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (fabs(header.frame.size.height - fitting.height) > 0.5 || fabs(header.frame.size.width - width) > 0.5) {
+        header.frame = CGRectMake(0, 0, width, fitting.height);
+        self.tableView.tableHeaderView = header;
+    }
+}
+
+- (void)viewIsAppearing:(BOOL)animated
+{
+    [super viewIsAppearing:animated];
+    if (_didEnter) return;
+    _didEnter = YES;
+    if (WQMTheme.shouldReduceMotion) return;
+    // The card first, then the groups one after another.
+    [_overview playEntrance];
+    UITableView *table = self.tableView;
+    [table layoutIfNeeded];
+    for (NSIndexPath *indexPath in table.indexPathsForVisibleRows) {
+        UITableViewCell *cell = [table cellForRowAtIndexPath:indexPath];
+        WQMMotionRiseIn(cell, 0.52, 0.14 + indexPath.section * 0.07 + indexPath.row * 0.015);
+    }
+    for (NSInteger section = 0; section < table.numberOfSections; section++) {
+        WQMMotionRiseIn([table headerViewForSection:section], 0.52, 0.14 + section * 0.07);
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated
@@ -196,7 +587,9 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
             if ([NSProcessInfo.processInfo.environment[@"WQM_UI_TRASH_EMPTY"] boolValue]) {
                 [WQMTrashStore emptyAll];
             }
-            [self.navigationController pushViewController:[WQMTrashViewController new] animated:NO];
+            UIViewController *trash = [WQMTrashViewController new];
+            trash.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+            [self.navigationController pushViewController:trash animated:NO];
         });
     }
 #endif
@@ -246,19 +639,58 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
                 self->_indexText = WQML(@"NO_APP_INDEX", @"尚未建立索引");
             }
             self->_operationCount = operations.count;
-            [self.tableView reloadData];
+            // The first values just appear; later changes slide in where they are.
+            BOOL animated = self->_stateLoaded;
+            self->_stateLoaded = YES;
+            [self->_overview setSigningText:self->_signingText configured:self->_hasAppGroup animated:animated];
+            [self refreshVisibleRowsAnimated:animated];
         });
     });
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
+- (WQMSettingsRow)rowAtIndexPath:(NSIndexPath *)indexPath
+{
+    return WQMSettingsSections()[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row].integerValue;
+}
+
+- (nullable WQMSettingsCell *)visibleCellForRow:(WQMSettingsRow)row
+{
+    NSArray<NSArray<NSNumber *> *> *sections = WQMSettingsSections();
+    for (NSUInteger section = 0; section < sections.count; section++) {
+        NSUInteger index = [sections[section] indexOfObject:@(row)];
+        if (index == NSNotFound) continue;
+        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:
+                                 [NSIndexPath indexPathForRow:(NSInteger)index inSection:(NSInteger)section]];
+        return [cell isKindOfClass:WQMSettingsCell.class] ? (WQMSettingsCell *)cell : nil;
+    }
+    return nil;
+}
+
+/// Brings one row up to date where it stands, without reloading the table.
+- (void)refreshRow:(WQMSettingsRow)row animated:(BOOL)animated
+{
+    WQMSettingsCell *cell = [self visibleCellForRow:row];
+    if (cell) [self configureCell:cell row:row animated:animated];
+}
+
+- (void)refreshVisibleRowsAnimated:(BOOL)animated
+{
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
+        if ([cell isKindOfClass:WQMSettingsCell.class]) {
+            [self configureCell:(WQMSettingsCell *)cell row:[self rowAtIndexPath:indexPath] animated:animated];
+        }
+    }
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+{
+    return (NSInteger)WQMSettingsSections().count;
+}
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    if (section == 0) return 5;
-    if (section == 1) return 8;
-    if (section == 2) return 4;
-    return 2;
+    return (NSInteger)WQMSettingsSections()[(NSUInteger)section].count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
@@ -269,6 +701,28 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
     return WQML(@"SETTINGS_ABOUT", @"关于");
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section
+{
+    if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
+    UIListContentConfiguration *content = [UIListContentConfiguration headerConfiguration];
+    content.text = [self tableView:tableView titleForHeaderInSection:section];
+    content.textProperties.font = WQMScaledFont(13.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26);
+    content.textProperties.color = UIColor.secondaryLabelColor;
+    content.textProperties.transform = UIListContentTextTransformNone;
+    // In line with the day headings of the other lists: a little inside the group's edge.
+    CGFloat edge = 16;
+    if ([tableView numberOfRowsInSection:section] > 0) {
+        edge = CGRectGetMinX([tableView rectForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]]);
+    }
+    content.axesPreservingSuperviewLayoutMargins = UIAxisNeither;
+    NSDirectionalEdgeInsets margins = content.directionalLayoutMargins;
+    margins.leading = edge + 4;
+    margins.trailing = edge + 4;
+    content.directionalLayoutMargins = margins;
+    header.contentConfiguration = content;
+}
+
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     if (section == 3) return [NSString stringWithFormat:WQML(@"DEVELOPMENT_FOOTER", @"WQManager %@ 为开发预览版本。"), _versionText ?: @""];
@@ -277,237 +731,237 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    static NSString *identifier = @"setting";
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-    UIListContentConfiguration *content = cell.defaultContentConfiguration;
-    content.textProperties.color = WQMTheme.textPrimaryColor;
-    content.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
-    cell.backgroundColor = WQMTheme.surfaceColor;
-    cell.accessoryType = UITableViewCellAccessoryNone;
-    cell.accessoryView = nil;
-    cell.accessibilityIdentifier = nil;
-    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-
-    if (indexPath.section == 0 && indexPath.row == 0) {
-        content.text = WQML(@"LANGUAGE", @"语言");
-        content.secondaryText = _languageText;
-        content.image = [UIImage systemImageNamed:@"globe"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 0 && indexPath.row == 1) {
-        content.text = WQML(@"VERSION", @"版本");
-        content.secondaryText = _versionText;
-        content.image = [UIImage systemImageNamed:@"app.badge"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    } else if (indexPath.section == 0 && indexPath.row == 2) {
-        content.text = WQML(@"SETTINGS_CHECK_UPDATE", @"检测更新");
-        content.secondaryText = [NSString stringWithFormat:
-                                 WQML(@"SETTINGS_CHECK_UPDATE_SUB", @"当前 %@"), _versionText ?: @""];
-        content.image = [UIImage systemImageNamed:@"arrow.triangle.2.circlepath"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 0 && indexPath.row == 3) {
-        content.text = WQML(@"SIGNING_STATUS", @"签名状态");
-        content.secondaryText = _signingText;
-        content.image = [UIImage systemImageNamed:
-                         _hasAppGroup ? @"checkmark.seal.fill" : @"exclamationmark.triangle.fill"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    } else if (indexPath.section == 0 && indexPath.row == 4) {
-        content.text = WQML(@"ACCESS_TITLE", @"访问能力");
-        content.secondaryText = WQML(@"ACCESS_SETTINGS_SUB", @"检查受限原因与导出脱敏报告");
-        content.image = [UIImage systemImageNamed:@"stethoscope"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        cell.accessibilityIdentifier = @"settings.access";
-    } else if (indexPath.section == 1 && indexPath.row == 0) {
-        content.text = WQML(@"APP_INDEX", @"App 索引");
-        content.secondaryText = _indexText;
-        content.image = [UIImage systemImageNamed:@"bolt.horizontal.circle"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    } else if (indexPath.section == 1 && indexPath.row == 1) {
-        content.text = WQML(@"CLEAR_INDEX", @"清除 App 索引缓存");
-        content.secondaryText = WQML(@"CLEAR_INDEX_SUB", @"下次打开应用时重新扫描");
-        content.image = [UIImage systemImageNamed:@"arrow.clockwise.circle"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 1 && indexPath.row == 2) {
-        content.text = WQML(@"OPERATION_RECORDS", @"操作记录");
-        content.secondaryText = [NSString stringWithFormat:WQML(@"RECORD_COUNT", @"%lu 条"), (unsigned long)_operationCount];
-        content.image = [UIImage systemImageNamed:@"clock.arrow.circlepath"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    } else if (indexPath.section == 1 && indexPath.row == 3) {
-        content.text = WQML(@"SETTINGS_CLEAN_CONFIRM", @"清理二次确认");
-        content.secondaryText = WQML(@"SETTINGS_CLEAN_CONFIRM_SUB", @"清理前需要再次输入确认文字");
-        content.image = [UIImage systemImageNamed:@"checkmark.shield"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        UISwitch *toggle = [UISwitch new];
-        toggle.onTintColor = UIColor.systemGreenColor;
-        toggle.on = WQMCleanDoubleConfirmEnabled();
-        toggle.accessibilityLabel = content.text;
-        [toggle addTarget:self
-                   action:@selector(cleanDoubleConfirmToggled:)
-         forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = toggle;
-    } else if (indexPath.section == 1 && indexPath.row == 4) {
-        content.text = WQML(@"SETTINGS_LOAD_PROFILE", @"备份与恢复负载");
-        content.secondaryText = [NSString stringWithFormat:
-                                 WQML(@"SETTINGS_LOAD_PROFILE_SUB", @"当前：%@"),
-                                 WQMLoadProfileName(WQMLoadProfileCurrent())];
-        content.image = [UIImage systemImageNamed:@"thermometer.medium"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 1 && indexPath.row == 5) {
-        content.text = WQML(@"SETTINGS_BACKUP_RETENTION", @"备份保留");
-        content.secondaryText = [NSString stringWithFormat:
-                                 WQML(@"SETTINGS_BACKUP_RETENTION_SUB", @"当前：%@"),
-                                 WQMBackupRetentionName(WQMBackupRetentionLimit())];
-        content.image = [UIImage systemImageNamed:@"archivebox"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 1 && indexPath.row == 6) {
-        content.text = WQML(@"SETTINGS_STORAGE", @"存储占用");
-        content.secondaryText = WQML(@"SETTINGS_STORAGE_SUB", @"查看备份、临时文件与缓存");
-        content.image = [UIImage systemImageNamed:@"internaldrive"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 1 && indexPath.row == 7) {
-        NSUInteger count = WQMTrashStore.itemCount;
-        content.text = WQML(@"SETTINGS_TRASH", @"空间透镜回收站");
-        content.secondaryText = count
-            ? [NSString stringWithFormat:WQML(@"SETTINGS_TRASH_SUB", @"%lu 项 · %@"),
-               (unsigned long)count, WQMTrashBytesText(WQMTrashStore.totalBytes)]
-            : WQML(@"SETTINGS_TRASH_SUB_EMPTY", @"还没有删除过文件");
-        content.image = [UIImage systemImageNamed:@"trash"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 3 && indexPath.row == 0) {
-        content.text = WQML(@"TELEGRAM_CHANNEL", @"Telegram 频道");
-        content.secondaryText = WQML(@"TELEGRAM_CHANNEL_SUB", @"@TheBallnow · t.me/TheBallnow");
-        content.image = [UIImage systemImageNamed:@"paperplane.fill"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 3) {
-        content.text = @"GitHub";
-        content.secondaryText = WQML(@"SETTINGS_GITHUB_SUBTITLE", @"给个 star 吧～");
-        UIImage *star = [UIImage imageNamed:@"Star"];
-        content.image = star ? [star imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
-                             : [UIImage systemImageNamed:@"star.fill"];
-        content.imageProperties.maximumSize = CGSizeMake(24, 24);
-        content.imageProperties.reservedLayoutSize = CGSizeMake(24, 24);
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else {
-        NSArray<NSString *> *titles = @[
-            WQML(@"DISCLAIMER", @"免责协议"),
-            WQML(@"SAFETY", @"安全说明"),
-            WQML(@"LICENSE", @"开源许可证"),
-            WQML(@"THIRD_PARTY", @"第三方项目致谢")
-        ];
-        NSArray<NSString *> *symbols = @[@"exclamationmark.shield", @"lock.shield", @"doc.text", @"heart.text.square"];
-        NSInteger row = indexPath.row;
-        content.text = titles[(NSUInteger)row];
-        content.secondaryText = nil;
-        content.image = [UIImage systemImageNamed:symbols[(NSUInteger)row]];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    }
-    content.imageProperties.tintColor = WQMTheme.textPrimaryColor;
-    cell.contentConfiguration = content;
+    WQMSettingsCell *cell = [tableView dequeueReusableCellWithIdentifier:@"setting" forIndexPath:indexPath];
+    [self configureCell:cell row:[self rowAtIndexPath:indexPath] animated:NO];
     return cell;
+}
+
+- (void)configureCell:(WQMSettingsCell *)cell row:(WQMSettingsRow)row animated:(BOOL)animated
+{
+    NSString *title = nil, *detail = nil, *symbol = nil;
+    UIImage *image = nil;
+    BOOL opens = YES;      // A chevron: the row leads somewhere or offers a choice.
+    BOOL selectable = YES;
+    cell.accessibilityIdentifier = nil;
+    switch (row) {
+        case WQMSettingsRowLanguage:
+            title = WQML(@"LANGUAGE", @"语言");
+            detail = _languageText;
+            symbol = @"globe";
+            break;
+        case WQMSettingsRowAccess:
+            title = WQML(@"ACCESS_TITLE", @"访问能力");
+            detail = WQML(@"ACCESS_SETTINGS_SUB", @"检查受限原因与导出脱敏报告");
+            symbol = @"stethoscope";
+            cell.accessibilityIdentifier = @"settings.access";
+            break;
+        case WQMSettingsRowIndex:
+            title = WQML(@"APP_INDEX", @"App 索引");
+            detail = _indexText;
+            symbol = @"bolt.horizontal.circle";
+            opens = NO;
+            selectable = NO;
+            break;
+        case WQMSettingsRowClearIndex:
+            title = WQML(@"CLEAR_INDEX", @"清除 App 索引缓存");
+            detail = WQML(@"CLEAR_INDEX_SUB", @"下次打开应用时重新扫描");
+            symbol = @"arrow.clockwise.circle";
+            break;
+        case WQMSettingsRowOperations:
+            title = WQML(@"OPERATION_RECORDS", @"操作记录");
+            detail = [NSString stringWithFormat:WQML(@"RECORD_COUNT", @"%lu 条"), (unsigned long)_operationCount];
+            symbol = @"clock.arrow.circlepath";
+            opens = NO;
+            selectable = NO;
+            break;
+        case WQMSettingsRowCleanConfirmation:
+            title = WQML(@"SETTINGS_CLEAN_CONFIRM", @"清理二次确认");
+            detail = WQML(@"SETTINGS_CLEAN_CONFIRM_SUB", @"清理缓存前需按住 1 秒确认；空间透镜删除文件夹或多项时需输入确认文字");
+            symbol = WQMCleanDoubleConfirmEnabled() ? @"checkmark.shield" : @"shield";
+            opens = NO;
+            selectable = NO;
+            break;
+        case WQMSettingsRowLoadProfile:
+            title = WQML(@"SETTINGS_LOAD_PROFILE", @"备份与恢复负载");
+            detail = [NSString stringWithFormat:WQML(@"SETTINGS_LOAD_PROFILE_SUB", @"当前：%@"),
+                      WQMLoadProfileName(WQMLoadProfileCurrent())];
+            symbol = @"thermometer.medium";
+            break;
+        case WQMSettingsRowRetention:
+            title = WQML(@"SETTINGS_BACKUP_RETENTION", @"备份保留");
+            detail = [NSString stringWithFormat:WQML(@"SETTINGS_BACKUP_RETENTION_SUB", @"当前：%@"),
+                      WQMBackupRetentionName(WQMBackupRetentionLimit())];
+            symbol = @"archivebox";
+            break;
+        case WQMSettingsRowStorage:
+            title = WQML(@"SETTINGS_STORAGE", @"存储占用");
+            detail = WQML(@"SETTINGS_STORAGE_SUB", @"查看备份、临时文件与缓存");
+            symbol = @"internaldrive";
+            break;
+        case WQMSettingsRowTrash: {
+            NSUInteger count = WQMTrashStore.itemCount;
+            title = WQML(@"SETTINGS_TRASH", @"空间透镜回收站");
+            detail = count
+                ? [NSString stringWithFormat:WQML(@"SETTINGS_TRASH_SUB", @"%lu 项 · %@"),
+                   (unsigned long)count, WQMTrashBytesText(WQMTrashStore.totalBytes)]
+                : WQML(@"SETTINGS_TRASH_SUB_EMPTY", @"还没有删除过文件");
+            symbol = @"trash";
+            cell.accessibilityIdentifier = @"settings.trash";
+            break;
+        }
+        case WQMSettingsRowDisclaimer:
+            title = WQML(@"DISCLAIMER", @"免责协议");
+            symbol = @"exclamationmark.shield";
+            break;
+        case WQMSettingsRowSafety:
+            title = WQML(@"SAFETY", @"安全说明");
+            symbol = @"lock.shield";
+            break;
+        case WQMSettingsRowLicense:
+            title = WQML(@"LICENSE", @"开源许可证");
+            symbol = @"doc.text";
+            break;
+        case WQMSettingsRowNotices:
+            title = WQML(@"THIRD_PARTY", @"第三方项目致谢");
+            symbol = @"heart.text.square";
+            break;
+        case WQMSettingsRowTelegram:
+            title = WQML(@"TELEGRAM_CHANNEL", @"Telegram 频道");
+            detail = WQML(@"TELEGRAM_CHANNEL_SUB", @"@TheBallnow · t.me/TheBallnow");
+            symbol = @"paperplane.fill";
+            break;
+        case WQMSettingsRowGitHub: {
+            title = @"GitHub";
+            detail = WQML(@"SETTINGS_GITHUB_SUBTITLE", @"给个 star 吧～");
+            UIImage *star = [UIImage imageNamed:@"Star"];
+            image = [star imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+            symbol = @"star.fill";
+            break;
+        }
+    }
+    cell.titleLabel.text = title;
+    [cell setDetail:detail animated:animated];
+    [cell setSymbol:symbol image:image animated:animated];
+    cell.selectionStyle = selectable ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+    cell.accessoryType = opens ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    if (row == WQMSettingsRowCleanConfirmation) {
+        UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class] ? (UISwitch *)cell.accessoryView : nil;
+        if (!toggle) {
+            toggle = [UISwitch new];
+            toggle.onTintColor = UIColor.systemGreenColor;
+            [toggle addTarget:self
+                       action:@selector(cleanDoubleConfirmToggled:)
+             forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = toggle;
+        }
+        toggle.on = WQMCleanDoubleConfirmEnabled();
+        toggle.accessibilityLabel = title;
+    } else {
+        cell.accessoryView = nil;
+    }
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 0 && indexPath.row == 0) {
-        [self showLanguageSelectorFromCell:[tableView cellForRowAtIndexPath:indexPath]];
-        return;
+    WQMSettingsRow row = [self rowAtIndexPath:indexPath];
+    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    switch (row) {
+        case WQMSettingsRowLanguage:
+            [self showLanguageSelectorFromCell:cell];
+            return;
+        case WQMSettingsRowAccess:
+            [self.navigationController pushViewController:[WQMAccessViewController new] animated:YES];
+            return;
+        case WQMSettingsRowCleanConfirmation: {
+            UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]
+                ? (UISwitch *)cell.accessoryView : nil;
+            [toggle setOn:!toggle.isOn animated:YES];
+            [self cleanDoubleConfirmToggled:toggle];
+            return;
+        }
+        case WQMSettingsRowLoadProfile:
+            [self showLoadProfileSelectorFromCell:cell];
+            return;
+        case WQMSettingsRowRetention:
+            [self showBackupRetentionSelectorFromCell:cell];
+            return;
+        case WQMSettingsRowStorage: {
+            // This page has a compact title; the ones it opens keep their large one.
+            UIViewController *controller = [WQMStorageViewController new];
+            controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+            [self.navigationController pushViewController:controller animated:YES];
+            return;
+        }
+        case WQMSettingsRowTrash: {
+            UIViewController *controller = [WQMTrashViewController new];
+            controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+            [self.navigationController pushViewController:controller animated:YES];
+            return;
+        }
+        case WQMSettingsRowClearIndex: {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"CLEAR_INDEX_TITLE", @"清除 App 索引？")
+                                                                           message:WQML(@"CLEAR_INDEX_MESSAGE", @"只删除索引缓存，不会删除备份或 App 数据。")
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+            [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLEAR", @"清除") style:UIAlertActionStyleDestructive
+                                                    handler:^(__unused UIAlertAction *action) {
+                [WQMAppCache clear];
+                [WQMAppIconService clearCache];
+                [self reloadState];
+            }]];
+            [self presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        case WQMSettingsRowTelegram: {
+            NSURL *url = [NSURL URLWithString:WQM_TELEGRAM_CHANNEL_URL];
+            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+        case WQMSettingsRowGitHub: {
+            NSURL *url = [NSURL URLWithString:WQM_REPOSITORY_URL];
+            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+        case WQMSettingsRowNotices:
+            [self.navigationController pushViewController:[WQMCreditsViewController new] animated:YES];
+            return;
+        case WQMSettingsRowIndex:
+        case WQMSettingsRowOperations:
+            return;
+        case WQMSettingsRowDisclaimer:
+        case WQMSettingsRowSafety:
+        case WQMSettingsRowLicense:
+            break;
     }
-    if (indexPath.section == 0 && indexPath.row == 2) {
-        [self checkForUpdatesFromCell:[tableView cellForRowAtIndexPath:indexPath]];
-        return;
-    }
-    if (indexPath.section == 0 && indexPath.row == 4) {
-        [self.navigationController pushViewController:[WQMAccessViewController new] animated:YES];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 3) {
-        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]
-            ? (UISwitch *)cell.accessoryView : nil;
-        [toggle setOn:!toggle.isOn animated:YES];
-        [self cleanDoubleConfirmToggled:toggle];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 4) {
-        [self showLoadProfileSelectorFromCell:[tableView cellForRowAtIndexPath:indexPath]];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 5) {
-        [self showBackupRetentionSelectorFromCell:[tableView cellForRowAtIndexPath:indexPath]];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 6) {
-        [self.navigationController pushViewController:[WQMStorageViewController new] animated:YES];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 7) {
-        [self.navigationController pushViewController:[WQMTrashViewController new] animated:YES];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 1) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"CLEAR_INDEX_TITLE", @"清除 App 索引？")
-                                                                       message:WQML(@"CLEAR_INDEX_MESSAGE", @"只删除索引缓存，不会删除备份或 App 数据。")
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLEAR", @"清除") style:UIAlertActionStyleDestructive
-                                                handler:^(__unused UIAlertAction *action) {
-            [WQMAppCache clear];
-            [WQMAppIconService clearCache];
-            [self reloadState];
-        }]];
-        [self presentViewController:alert animated:YES completion:nil];
-        return;
-    }
-    if (indexPath.section == 3 && indexPath.row == 0) {
-        NSURL *url = [NSURL URLWithString:WQM_TELEGRAM_CHANNEL_URL];
-        if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-        return;
-    }
-    if (indexPath.section == 3) {
-        NSURL *url = [NSURL URLWithString:WQM_REPOSITORY_URL];
-        if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-        return;
-    }
-    if (indexPath.section != 2) return;
 
-    if (indexPath.row == 3) {
-        [self.navigationController pushViewController:[WQMCreditsViewController new] animated:YES];
-        return;
-    }
-
+    // The three documents, in the order of their rows.
+    NSInteger document = row - WQMSettingsRowDisclaimer;
     NSArray<NSString *> *titles = @[
         WQML(@"DISCLAIMER", @"免责协议"),
         WQML(@"SAFETY", @"安全说明"),
         @"GNU GPL v3",
-        WQML(@"THIRD_PARTY", @"第三方项目致谢")
     ];
-    NSArray<NSString *> *files = @[@"DISCLAIMER", @"SAFETY", @"LICENSE", @"THIRD_PARTY_NOTICES"];
+    NSArray<NSString *> *files = @[@"DISCLAIMER", @"SAFETY", @"LICENSE"];
     BOOL english = [[WQMLanguageManager sharedManager].languageCode isEqualToString:[WQMLanguageManager english]];
-    NSString *resource = files[(NSUInteger)indexPath.row];
-    if (!english && indexPath.row != 2) resource = [resource stringByAppendingString:@"_zh-Hans"];
+    NSString *resource = files[(NSUInteger)document];
+    if (!english && row != WQMSettingsRowLicense) resource = [resource stringByAppendingString:@"_zh-Hans"];
     NSString *path = [NSBundle.mainBundle pathForResource:resource ofType:@"md"];
     NSString *text = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
-    if (!text.length && indexPath.row == 0) text = [WQMConsentStore disclaimerText];
+    if (!text.length && row == WQMSettingsRowDisclaimer) text = [WQMConsentStore disclaimerText];
     if (!text.length) text = WQML(@"DOC_NOT_FOUND", @"文档资源未找到。");
     WQMTextDocumentViewController *controller = [WQMTextDocumentViewController new];
-    controller.documentTitle = titles[(NSUInteger)indexPath.row];
+    controller.documentTitle = titles[(NSUInteger)document];
     controller.documentText = text;
-    controller.reflowPlainText = indexPath.row == 2;
+    controller.reflowPlainText = row == WQMSettingsRowLicense;
     [self.navigationController pushViewController:controller animated:YES];
 }
 
-- (void)checkForUpdatesFromCell:(UITableViewCell *)cell
+- (void)checkForUpdates
 {
     if (_checkingUpdate) return;
     _checkingUpdate = YES;
-    if (cell) {
-        UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc]
-            initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-        spinner.color = WQMTheme.textSecondaryColor;
-        [spinner startAnimating];
-        cell.accessoryView = spinner;
-    }
+    [_overview setChecking:YES];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:
         [NSURL URLWithString:[WQM_REPOSITORY_RELEASES_URL stringByAppendingString:@"/latest"]]];
     request.timeoutInterval = 12;
@@ -531,10 +985,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
             WQMSettingsViewController *strongSelf = weakSelf;
             if (!strongSelf) return;
             strongSelf->_checkingUpdate = NO;
-            UITableViewCell *row = [strongSelf.tableView
-                cellForRowAtIndexPath:[NSIndexPath indexPathForRow:WQMSettingsRowCheckUpdate inSection:0]];
-            row.accessoryView = nil;
-            row.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            [strongSelf->_overview setChecking:NO];
             if (!tag.length) {
                 [strongSelf showUpdateAlertWithTitle:WQML(@"UPDATE_FAILED_TITLE", @"检测失败")
                                              message:WQML(@"UPDATE_FAILED_MESSAGE",
@@ -622,8 +1073,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(__unused UIAlertAction *action) {
             WQMLoadProfileSetCurrent(profile);
-            [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:4 inSection:1]]
-                                  withRowAnimation:UITableViewRowAnimationNone];
+            [self refreshRow:WQMSettingsRowLoadProfile animated:YES];
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消")
@@ -663,8 +1113,7 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 - (void)applyBackupRetentionLimit:(NSInteger)limit
 {
     WQMBackupRetentionSetLimit(limit);
-    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:5 inSection:1]]
-                          withRowAnimation:UITableViewRowAnimationNone];
+    [self refreshRow:WQMSettingsRowRetention animated:YES];
     if (limit <= 0) {
         [self reloadState];
         return;
@@ -717,6 +1166,8 @@ static NSString *WQMTrashBytesText(unsigned long long bytes)
 {
     if (!sender) return;
     WQMCleanDoubleConfirmSetEnabled(sender.isOn);
+    // The shield gains or loses its tick with the switch.
+    [self refreshRow:WQMSettingsRowCleanConfirmation animated:YES];
 }
 
 - (void)showLanguageSelectorFromCell:(UITableViewCell *)cell

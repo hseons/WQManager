@@ -5,13 +5,13 @@
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
+#import "WQMDataRefresh.h"
+#import "WQMOperationStore.h"
 
 static NSString *WQMStorageBytes(unsigned long long bytes)
 {
-    NSByteCountFormatter *formatter = [NSByteCountFormatter new];
-    formatter.countStyle = NSByteCountFormatterCountStyleFile;
-    formatter.allowedUnits = NSByteCountFormatterUseAll;
-    return [formatter stringFromByteCount:(long long)bytes];
+    // The same sizes as everywhere else, in the app's language.
+    return WQMFormatBytes(bytes);
 }
 
 @interface WQMStorageViewController ()
@@ -35,6 +35,27 @@ static NSString *WQMStorageBytes(unsigned long long bytes)
     self.title = WQML(@"STORAGE_TITLE", @"存储占用");
     self.view.backgroundColor = WQMTheme.canvasColor;
     self.tableView.backgroundColor = WQMTheme.canvasColor;
+    // 清理缓存、删除文件、恢复都会改变这里的统计数字，页面开着就直接重算。
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(operationStoreDidChange:)
+                                               name:WQMOperationStoreDidChangeNotification
+                                             object:nil];
+}
+
+- (void)dealloc
+{
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)operationStoreDidChange:(NSNotification *)notification
+{
+    if (!self.viewIfLoaded.window || self.computing) return;
+    id record = notification.userInfo[WQMOperationStoreRecordKey];
+    WQMDataRefreshPlan *plan = [record isKindOfClass:WQMOperationRecord.class]
+        ? [WQMDataRefreshPlan planForRecord:record]
+        : [WQMDataRefreshPlan planForRecord:nil];
+    if (!(plan.scope & WQMDataRefreshScopeStorage)) return;
+    [self refresh];
 }
 
 - (void)viewWillAppear:(BOOL)animated

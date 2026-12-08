@@ -108,6 +108,72 @@ int main(void)
                       @"the remaining app keeps its own group");
         }
         WQMAssert([WQMBackupStore groupsForRecords:@[]].count == 0, @"no records means no groups");
+
+        // 异常备份：缺清单的目录要单独列出，正常备份和 allBackups 都不受影响。
+        NSString *broken = [groupRoot stringByAppendingPathComponent:@"com.broken.app/20261110-130000-000"];
+        [fm createDirectoryAtPath:[broken stringByAppendingPathComponent:@"Documents"]
+      withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *strayFile = [groupRoot stringByAppendingPathComponent:@"com.example.app/README"];
+        [@"not a backup" writeToFile:strayFile atomically:YES encoding:NSUTF8StringEncoding error:nil];
+
+        NSArray<NSDictionary<NSString *, id> *> *anomalies = [WQMBackupStore anomalousBackups];
+        WQMAssert(anomalies.count == 1, @"only the directory without a manifest is anomalous");
+        if (anomalies.count == 1) {
+            WQMAssert([anomalies[0][@"path"] isEqualToString:broken], @"anomaly keeps its full path");
+            WQMAssert([anomalies[0][@"name"] isEqualToString:@"20261110-130000-000"], @"anomaly keeps its directory name");
+            WQMAssert([anomalies[0][@"reason"] length] > 0, @"anomaly explains why it cannot be read");
+        }
+        WQMAssert([WQMBackupStore allBackups].count == 3, @"anomalous directories must not enter allBackups");
+        WQMAssert([WQMBackupRecord recordAtPath:newer error:nil] != nil, @"valid backups still load");
+
+        // 校验时间 sidecar：写入后可读回，且不改变 manifest 指纹。
+        NSString *verifiedPath = newer;
+        WQMAssert([WQMBackupStore contentVerifiedAtForPath:verifiedPath] == nil, @"a fresh backup is unverified");
+        WQMBackupRecord *before = [WQMBackupRecord recordAtPath:verifiedPath error:nil];
+        NSError *verifyError = nil;
+        WQMAssert([WQMBackupStore recordContentVerifiedForPath:verifiedPath error:&verifyError],
+                  verifyError.localizedDescription ?: @"verification timestamp should be recorded");
+        NSDate *verifiedAt = [WQMBackupStore contentVerifiedAtForPath:verifiedPath];
+        WQMAssert(verifiedAt != nil, @"verification timestamp should be readable");
+        WQMAssert(fabs([verifiedAt timeIntervalSinceNow]) < 30, @"verification timestamp should be now");
+        WQMBackupRecord *after = [WQMBackupRecord recordAtPath:verifiedPath error:nil];
+        WQMAssert(after != nil, @"recording verification must not damage the backup");
+        WQMAssert([after.manifestFingerprint isEqualToString:before.manifestFingerprint],
+                  @"verification must not change the manifest fingerprint");
+        // 成功后复检失败：当前状态必须变成失败，旧通过时间仅保留为历史。
+        WQMAssert([WQMBackupStore recordContentVerificationFailedForPath:verifiedPath error:&verifyError],
+                  @"failed verification should be persisted");
+        NSDate *failedAt = [WQMBackupStore contentVerificationFailedAtForPath:verifiedPath];
+        WQMAssert(failedAt != nil && fabs([failedAt timeIntervalSinceNow]) < 30,
+                  @"failed timestamp should be readable and current");
+        WQMAssert([WQMBackupStore contentVerifiedAtForPath:verifiedPath] == nil,
+                  @"a later failed check must hide the previous passed state");
+        NSString *sidecar = [groupRoot stringByAppendingPathComponent:@".verification/com.example.app/b.plist"];
+        NSDictionary *state = [NSDictionary dictionaryWithContentsOfFile:sidecar];
+        WQMAssert([state[@"VerifiedAt"] isEqual:verifiedAt], @"the previous passed time is retained for history");
+        [WQMBackupStore setBackupRootForTesting:groupRoot];
+        WQMAssert([[WQMBackupStore contentVerificationFailedAtForPath:verifiedPath] isEqual:failedAt],
+                  @"failed status survives rereading the store");
+        WQMAssert([[WQMBackupRecord recordAtPath:verifiedPath error:nil].manifestFingerprint
+                   isEqualToString:before.manifestFingerprint], @"failed verification leaves the manifest unchanged");
+        WQMAssert([WQMBackupStore recordContentVerifiedForPath:verifiedPath error:&verifyError],
+                  @"a corrected backup may pass a subsequent check");
+        WQMAssert([WQMBackupStore contentVerificationFailedAtForPath:verifiedPath] == nil,
+                  @"a subsequent passed check clears the failure");
+        WQMAssert([WQMBackupStore contentVerifiedAtForPath:verifiedPath] != nil,
+                  @"a subsequent passed check restores the current passed state");
+        WQMAssert([WQMBackupStore contentVerifiedAtForPath:@"/tmp/not-a-backup"] == nil,
+                  @"paths outside the backup root have no verification state");
+        NSError *invalidError = nil;
+        WQMAssert(![WQMBackupStore recordContentVerifiedForPath:@"/tmp/not-a-backup" error:&invalidError],
+                  @"recording verification outside the backup root must fail");
+        WQMAssert(invalidError != nil, @"invalid verification path should return an error");
+        WQMAssert(![WQMBackupStore recordContentVerificationFailedForPath:@"/tmp/not-a-backup" error:nil],
+                  @"failed verification cannot be recorded outside the backup root");
+        WQMAssert([WQMBackupStore contentVerificationFailedAtForPath:@"/tmp/not-a-backup"] == nil,
+                  @"invalid paths have no failed state");
+        WQMAssert([WQMBackupStore anomalousBackups].count == 1,
+                  @"the verification sidecar must not look like a backup");
         [WQMBackupStore setBackupRootForTesting:nil];
         [fm removeItemAtPath:groupRoot error:nil];
     }

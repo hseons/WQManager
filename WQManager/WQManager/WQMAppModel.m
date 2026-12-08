@@ -85,17 +85,24 @@
 + (NSArray<WQMAppModel *> *)apps:(NSArray<WQMAppModel *> *)apps sortedByOrder:(WQMAppSortOrder)order
 {
     if (order == WQMAppSortOrderDefault || apps.count < 2) return apps;
+    BOOL bySize = order == WQMAppSortOrderSizeDescending || order == WQMAppSortOrderSizeAscending;
     return [apps sortedArrayUsingComparator:^NSComparisonResult(WQMAppModel *lhs, WQMAppModel *rhs) {
-        if (order == WQMAppSortOrderSizeDescending) {
+        if (bySize) {
+            // Unknown sizes stay last in both directions: they are not "small".
             if (lhs.sizeKnown != rhs.sizeKnown) {
                 return lhs.sizeKnown ? NSOrderedAscending : NSOrderedDescending;
             }
             if (lhs.dataSize != rhs.dataSize) {
-                return lhs.dataSize > rhs.dataSize ? NSOrderedAscending : NSOrderedDescending;
+                BOOL lhsFirst = order == WQMAppSortOrderSizeDescending
+                    ? lhs.dataSize > rhs.dataSize
+                    : lhs.dataSize < rhs.dataSize;
+                return lhsFirst ? NSOrderedAscending : NSOrderedDescending;
             }
         }
         NSComparisonResult byName = [(lhs.displayName ?: @"") localizedStandardCompare:(rhs.displayName ?: @"")];
+        if (order == WQMAppSortOrderNameDescending) byName = -byName;
         if (byName != NSOrderedSame) return byName;
+        // Deterministic tie breaker, the same in every direction.
         return [(lhs.bundleIdentifier ?: @"") localizedStandardCompare:(rhs.bundleIdentifier ?: @"")];
     }];
 }
@@ -118,7 +125,7 @@
     WQMBackupScopeDescriptor *quick = [WQMBackupScopeDescriptor new];
     quick.scope = WQMBackupScopeQuick;
     quick.title = WQML(@"QUICK_BACKUP", @"快速备份");
-    quick.detail = WQML(@"QUICK_BACKUP_DETAIL", @"备份 Documents 与 Library，不包含 tmp。");
+    quick.detail = WQML(@"QUICK_BACKUP_DETAIL", @"备份 Documents 与 Library，不包含 Library/Caches 和 tmp。");
     quick.relativePaths = @[@"Documents", @"Library"];
 
     WQMBackupScopeDescriptor *full = [WQMBackupScopeDescriptor new];

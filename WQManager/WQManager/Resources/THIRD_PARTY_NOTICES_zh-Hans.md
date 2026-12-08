@@ -40,6 +40,14 @@ WQManager 自身代码以 GNU GPL v3 或更高版本发布，完整 GPL v3 文�
 - 使用方式：关于页面、许可证展示、双语文档和安全说明组织方式的参考。
 - 状态：WQManager 未包含 GestaltX 的源代码或资源。
 
+## 界面与维护
+
+### JoiHouse
+
+- 作者：JoiHouse
+- 主页：https://github.com/JoiHouse
+- 贡献：WQManager 的界面重做与日常维护。
+
 上述项目各自保留版权与许可证。列出项目名称不代表其为本项目背书，也不代表双方存在隶属关系。
 
 ## Apple 框架

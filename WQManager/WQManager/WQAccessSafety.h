@@ -53,6 +53,51 @@ static inline int WQOpenDirectoryNoLinks(NSString *path)
     return WQOpenDirectoryNoLinksFlags(path, O_RDONLY);
 }
 
+// Opens `relative` below the already-open directory `root`, one component at a
+// time and never following a link, so the result is provably inside root's
+// inode even if a path above it was swapped. An empty relative path reopens root.
+static inline int WQOpenDirectoryBelow(int root, NSString *relative)
+{
+    if ([relative rangeOfString:@"\0"].location != NSNotFound) { errno = EINVAL; return -1; }
+    int fd = openat(root, ".", O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    for (NSString *part in [relative componentsSeparatedByString:@"/"]) {
+        if (!part.length) continue;
+        if ([part isEqualToString:@"."] || [part isEqualToString:@".."]) { close(fd); errno = EINVAL; return -1; }
+        int next = openat(fd, part.fileSystemRepresentation, O_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        int err = errno;
+        close(fd);
+        if (next < 0) { errno = err; return -1; }
+        fd = next;
+    }
+    int result = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    int err = errno;
+    close(fd);
+    if (result < 0) errno = err;
+    return result;
+}
+
+// The part of `path` below `container`, or nil when path is not inside it. Both
+// go through the same /var alias rule as WQOpenDirectoryNoLinks. "" means the
+// container itself. Purely textual: open the result with WQOpenDirectoryBelow.
+static inline NSString *WQRelativePathInside(NSString *container, NSString *path)
+{
+    if (!container.length || !path.length) return nil;
+    NSString *base = WQCanonicalVarPath(container);
+    NSString *full = WQCanonicalVarPath(path);
+    while (base.length > 1 && [base hasSuffix:@"/"]) base = [base substringToIndex:base.length - 1];
+    while (full.length > 1 && [full hasSuffix:@"/"]) full = [full substringToIndex:full.length - 1];
+    if (![base hasPrefix:@"/"] || ![full hasPrefix:@"/"]) return nil;
+    if ([full isEqualToString:base]) return @"";
+    NSString *prefix = [base stringByAppendingString:@"/"];
+    if (![full hasPrefix:prefix]) return nil;
+    NSString *relative = [full substringFromIndex:prefix.length];
+    for (NSString *part in [relative componentsSeparatedByString:@"/"]) {
+        if (!part.length || [part isEqualToString:@"."] || [part isEqualToString:@".."]) return nil;
+    }
+    return relative;
+}
+
 static inline BOOL WQSyncDirectory(int fd)
 {
     int readable = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -282,42 +327,4 @@ static inline int WQCreateDirectoriesNoLinks(NSString *path)
     return WQCreateDirectoriesNoLinksMode(path, 0700);
 }
 
-static inline BOOL WQBackupStampValid(NSString *stamp)
-{
-    if (stamp.length < 15) return NO;
-    static NSCache<NSString *, NSNumber *> *cache;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        cache = [NSCache new];
-        cache.countLimit = 1024;
-    });
-    NSNumber *known = [cache objectForKey:stamp];
-    if (known != nil) return known.boolValue;
-
-    // Recognize the historical second/millisecond stamps and the current
-    // millisecond-counter format. No arbitrary directory can become a restore.
-    NSString *pattern = @"^[0-9]{8}-[0-9]{6}(-[0-9]{3}(-[1-9][0-9]*)?)?$";
-    NSRange match = [stamp rangeOfString:pattern options:NSRegularExpressionSearch];
-    if (match.location != 0 || match.length != stamp.length) return NO;
-    NSArray *parts = [stamp componentsSeparatedByString:@"-"];
-    if (parts.count == 4) {
-        uint64_t number = 0;
-        for (NSUInteger i = 0; i < [parts[3] length]; i++) {
-            unsigned digit = [parts[3] characterAtIndex:i] - '0';
-            if (number > (UINT64_MAX - digit) / 10) return NO;
-            number = number * 10 + digit;
-        }
-    }
-    NSDateFormatter *fmt = [NSDateFormatter new];
-    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    fmt.calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
-    fmt.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    fmt.lenient = NO;
-    fmt.dateFormat = @"yyyyMMdd-HHmmss";
-    NSString *datePart = [stamp substringToIndex:15];
-    NSDate *date = [fmt dateFromString:datePart];
-    BOOL valid = date && [[fmt stringFromDate:date] isEqualToString:datePart];
-    [cache setObject:@(valid) forKey:stamp];
-    return valid;
-}
 #endif

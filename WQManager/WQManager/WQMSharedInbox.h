@@ -2,7 +2,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSString *const WQMSharedAppGroupIdentifier;
+/// The App Group this build is signed with: the first group in its
+/// entitlements whose container exists. `scripts/sign_ldid.sh` can sign with a
+/// group other than the default, so the identifier is read, never assumed.
+/// The default identifier is the answer only when the entitlements cannot be read.
+FOUNDATION_EXPORT NSString *WQMSharedAppGroupIdentifier(void);
+/// The choice itself, apart from the system calls: the first string in
+/// `entitled` that `available` accepts, else the default identifier.
+FOUNDATION_EXPORT NSString *WQMSharedAppGroupChoose(id _Nullable entitled, BOOL (^available)(NSString *group));
 
 @interface WQMSharedInbox : NSObject
 

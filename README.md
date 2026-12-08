@@ -42,21 +42,32 @@ WQManager is built around three workflows:
 2. **Restore** that package back into the same app, with an automatic safety
    backup, a recovery journal, post-write hash verification and rollback.
 3. **Clean** the selected app's `Library/Caches` and `tmp` directories from the
-   Cleaner tab, with per-directory selection and optional typed confirmation.
+   Cleaner tab, with per-directory selection and a hold-to-confirm sheet.
 
 Everything is local. No account, no analytics, no cloud.
 
 ## Screenshots
 
-Version 0.6.2 (build 8) on the iPhone simulator with sample data.
+The 0.7.0 interface on the iPhone simulator with sample data. The images follow
+your GitHub theme: light or dark.
 
-| Applications | Cleaner |
-|---|---|
-| ![Applications](docs/images/apps.png) | ![Cleaner](docs/images/cleaner.png) |
-
-| History | Settings |
-|---|---|
-| ![History](docs/images/history.png) | ![Settings](docs/images/settings.png) |
+<table>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/home-dark.png"><img src="docs/images/screenshots/home-light.png" width="240" alt="Applications"></picture><br><sub>Applications</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tools-dark.png"><img src="docs/images/screenshots/tools-light.png" width="240" alt="Tools"></picture><br><sub>Tools</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-dark.png"><img src="docs/images/screenshots/space-changes-light.png" width="240" alt="Space changes"></picture><br><sub>Space changes</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-detail-dark.png"><img src="docs/images/screenshots/space-changes-detail-light.png" width="240" alt="Space change detail"></picture><br><sub>Space change detail</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/large-files-dark.png"><img src="docs/images/screenshots/large-files-light.png" width="240" alt="Large files"></picture><br><sub>Large files</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-dark.png"><img src="docs/images/screenshots/file-search-light.png" width="240" alt="File search"></picture><br><sub>File search</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-results-dark.png"><img src="docs/images/screenshots/file-search-results-light.png" width="240" alt="Search results"></picture><br><sub>Search results</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/batch-backup-dark.png"><img src="docs/images/screenshots/batch-backup-light.png" width="240" alt="Batch backup"></picture><br><sub>Batch backup</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/shared-data-dark.png"><img src="docs/images/screenshots/shared-data-light.png" width="240" alt="Shared data"></picture><br><sub>Shared data</sub></td>
+</tr>
+</table>
 
 ## Features
 
@@ -77,8 +88,13 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 ### Backup
 
-- Quick backup: `Documents` + `Library`.
-- Full backup: `Documents` + `Library` + `tmp`.
+- Quick backup: `Documents` + `Library`, without `Library/Caches` (as Apple's
+  own backups leave it out).
+- Full backup: `Documents` + `Library` (including `Library/Caches`) + `tmp`.
+- Checked entry by entry after copying: each file is compared with its source by
+  size, modification time, permissions and type. A file that changed meanwhile
+  is read again, up to three times; one that keeps changing is listed in the
+  manifest and the backup still completes with its last version.
 - Staged publication: data is copied to a temporary directory, verified, and
   only then moved into the backup store.
 - Every part is content-hashed; the manifest records the app name, bundle ID,
@@ -94,11 +110,14 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 ### Restore
 
-- Open Restore Center from Apps to view an app's backup timeline. Select a version
-  to verify its content hashes and see which folders will be added, replaced, or
-  cleared. The Backups tab also opens the timeline for integrity checks.
+- Open Restore Center from Apps, or from a backup in Backups. Select a version to
+  verify its content hashes and see which folders will be added, replaced, or
+  cleared. From Backups, the app's current container is looked up by Bundle ID
+  first; without one the timeline stays read-only and says why.
 - Restores always target the same app (same Bundle ID).
-- Target app must be installed, closed, accessible and identity-verified.
+- Target app must be installed, closed, accessible and identity-verified. An app
+  seen running is refused; when iOS will not say whether it runs, you are asked
+  to confirm it is closed before anything is written.
 - Automatic safety backup before writing.
 - Recovery journal, post-write hash verification, immediate rollback on
   failure, and a manual crash-recovery path.
@@ -125,11 +144,11 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 - Cleans only `Library/Caches` and `tmp` inside the selected app's data
   container.
-- Per-app, per-directory (cache / temporary) selection with a "clean selected"
-  total.
+- Per-app, per-directory (cache / temporary) selection; a ring and a floating
+  bar show the selected total, with the clean button beside it.
 - Container identity re-checked immediately before deletion.
-- Two-stage confirmation (scope confirmation + typed confirmation), and the
-  second stage can be turned off in Settings.
+- A confirmation sheet lists the apps, the amount and the risks; cleaning starts
+  only after holding the button for 1 second (Settings can make it a tap).
 - Live cancellation and operation history.
 
 ### Space Lens
@@ -172,10 +191,10 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 - History keeps at most 60 snapshots; a changed container or a missing
   measurement starts a new series. Growth is not reclaimable space.
 - The detail screen's "Folders" action records a metadata-only directory
-  snapshot (relative paths, sizes and modification times) and compares folder
-  sizes and file additions/removals between the newest two records, linking into
-  Space Lens. Two records per app; incomplete reads, exceeded caps or a changed
-  container produce no conclusion, and changes are not cleanup suggestions.
+  snapshot (relative paths, sizes and modification times). Each app keeps six
+  records. Choose an older snapshot from the current container as the baseline,
+  compare folder and file changes, and open matching folders in Space Lens.
+  A complete scan preserves exact totals even when a stored index is capped.
 
 ### History
 
@@ -190,6 +209,61 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 - Chinese (Simplified) and English, switchable in Settings.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
+
+## New in 0.7.0
+
+0.7.0 is a full redesign of the interface. It also connects the backup and history workflows, and makes restore, the recycle bin and backups safer and more reliable.
+
+**Apps**
+
+- An overview card at the top shows how much space all apps' data takes and how much of the iPhone is in use, with Storage Changes and Backups cards and a way into the tools below it.
+- Tap an app and its actions slide up from the bottom. **At a glance** in that panel shows the 7-day change, backups, cache and recycle bin; tap any tile to go straight to it.
+- The list has more sort orders, and the cards at the top tuck away while you search so the keyboard no longer covers the results.
+- Apps with short names now show their real names instead of their Bundle ID.
+- On iOS 26, Apple's own apps use the icon the system has already rendered, so their glyphs no longer go missing; icons that are still loading show a placeholder shimmer.
+
+**Tools**
+
+- A new Tools screen brings together Storage Changes, Large Files, Find Files, Batch Backup and Shared Data.
+- Find Files now matches and sorts in the background, so typing stays smooth while it scans.
+
+**Backups**
+
+- The overview can be grouped by app or by time, and every app has its own backup list.
+- New Backup and Back Up Current Data mean you no longer have to find the app on the Apps screen first.
+- Choose Verify Backup Contents to check that a backup is intact; each version shows when it was last verified.
+- Backups that cannot be read are gathered under Anomalous Backups, with the reason.
+- You can now restore straight from Backups: the app is looked up on the device by Bundle ID first, then Restore Center opens.
+- Quick backups no longer include `Library/Caches`, matching Apple's own backups.
+- Files that change while a backup is running are read again instead of failing the whole backup.
+- Batch backups now run one after another in a queue, and when a backup or an import finishes you are shown what you can do next.
+
+**Cleaner**
+
+- The space you have selected is shown live in the ring and the bottom bar.
+- Cleaning is confirmed with a long press to avoid accidental taps, and progress is shown app by app.
+- When cleaning finishes, you can jump straight to the operation history.
+- Switching to another tab no longer stops a clean or a scan; it carries on in the background.
+
+**History and Settings**
+
+- Tap a record to see the details of that operation; swipe left to delete it or to copy its path or error.
+- History, Settings and the consent screen have the new look; the consent screen is split into sections and opens the full documents.
+
+**Safety**
+
+- Restoring, repairing an interrupted restore, and moving items into or out of the recycle bin are refused while the target app is running.
+- When iOS cannot tell whether an app is running, you are asked to confirm it is closed before anything continues.
+- Moving items out of a shared container whose apps are not known also asks for confirmation first.
+- The recycle bin checks items before deleting them and tells you when a deletion fails.
+
+**Other improvements**
+
+- The tab bar shrinks as you scroll, and tapping the current tab again scrolls back to the top.
+- Fixes apps not being listed, and names appearing garbled, on iOS 26.5.
+- Fixes a crash on iOS 26 when the Apps and Backups screens placed the search button.
+- The share inbox and the recycle bin now use the App Group the build is actually signed with.
+- Dates and sizes follow the language chosen in the app, and borders update when you switch between light and dark appearance.
 
 ## New in 0.6.2
 
@@ -223,7 +297,8 @@ Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 - Shared containers: read-only overview of App Group and extension containers,
   one row per container identity, with the evidence behind every owner and an
   explicit "unknown" section.
-- Directory snapshots: compare the newest two per app to locate folder growth.
+- Folder usage: the directory screen lists the largest folders right away; record
+  two snapshots to compare them and locate folder growth.
 - The Apps scan keeps running when you leave the tab, and its progress banner no
   longer follows you to other screens.
 
@@ -318,7 +393,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.6.2, build 8; release revisions remain
+marked. The displayed version is 0.7.0, build 9; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
@@ -464,6 +539,7 @@ WQManager would not exist without these projects and people.
 | <img src="docs/images/avatars/forcequitos.png" width="44"> | [Taj C (forcequitOS)](https://github.com/forcequitOS) | [worse_query](https://github.com/forcequitOS/worse_query) | The sandbox-extension technique that makes container access possible (GPL-3.0-or-later). |
 | <img src="docs/images/avatars/murk-sus.png" width="44"> | [murk-sus](https://github.com/murk-sus) | [KAMUI](https://github.com/murk-sus/kamui-escape) | Design reference for container enumeration with `fsgetpath`. |
 | <img src="docs/images/avatars/huamidev.png" width="44"> | [huamidev](https://github.com/huamidev) | [GestaltX](https://github.com/huamidev) | Reference for the about page, licensing display and bilingual documentation. |
+| <img src="docs/images/avatars/joihouse.png" width="44"> | [JoiHouse](https://github.com/JoiHouse) | [WQManager](https://github.com/hseons/WQManager) | Interface redesign and day-to-day maintenance. |
 
 Apple frameworks used: UIKit, Foundation, LaunchServices (public APIs),
 CoreUI/IconServices (private, only through `dlopen`-guarded runtime lookups),

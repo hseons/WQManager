@@ -33,6 +33,7 @@
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:WQML(@"BACKUP_USE_SELECTION", @"使用所选") style:UIBarButtonItemStylePlain target:self action:@selector(done)];
     self.refreshControl = [UIRefreshControl new];
+    [WQMTheme styleRefreshControl:self.refreshControl];
     [self.refreshControl addTarget:self action:@selector(loadFolders) forControlEvents:UIControlEventValueChanged];
     [self loadFolders];
 }
