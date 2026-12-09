@@ -419,6 +419,48 @@ static void S0IsolationItems(void)
     }
 }
 
+#pragma mark - I. Another WQManager's file half (S2)
+
+/// Whether an app that reads other apps' containers, as WQManager does, can read
+/// the file half of another WQManager install. Reads its size only; logs no bytes.
+static void S0OtherFileHalf(void)
+{
+    WQMAppModel *target = nil;
+    for (WQMAppModel *app in [WQMAppCache load].apps) {
+        if ([app.bundleIdentifier.lowercaseString hasSuffix:@".wqmanager"] &&
+            ![app.bundleIdentifier isEqualToString:NSBundle.mainBundle.bundleIdentifier]) target = app;
+    }
+    if (!target) { S0(@"I no other WQManager in the app list (run a scan first)"); return; }
+    int root = WQMBorrowAppContainer(target);
+    if (root < 0) { S0(@"I %@: container could not be opened (%s)", target.bundleIdentifier, strerror(errno)); return; }
+    NSString *base = @"Library/Application Support/WQManager";
+    for (NSString *relative in @[base, [base stringByAppendingPathComponent:@"Keys"]]) {
+        int fd = openat(root, relative.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd < 0) { S0(@"I %@: open failed: %s", relative, strerror(errno)); continue; }
+        NSMutableArray *names = [NSMutableArray new];
+        WQBulkList(fd, ^BOOL(const WQBulkEntry *entry) {
+            NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:entry->name length:entry->nameLength];
+            if (name) [names addObject:name];
+            return YES;
+        });
+        close(fd);
+        S0(@"I %@ lists: %@", relative, [[names sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "]);
+    }
+    NSString *file = [base stringByAppendingPathComponent:@"Keys/device.key"];
+    int fd = openat(root, file.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        S0(@"I %@: open failed: %s", file, strerror(errno));
+    } else {
+        uint8_t buffer[512];
+        ssize_t got = read(fd, buffer, sizeof(buffer));
+        S0(@"I %@: READ %zd bytes%@", file, got, got < 0 ? [NSString stringWithFormat:@" (%s)", strerror(errno)] : @"");
+        memset(buffer, 0, sizeof(buffer));
+        close(fd);
+    }
+    close(root);
+    wq_grant_release(target.containerPath);
+}
+
 #pragma mark - Run
 
 void WQMSecurityProbeRunIfBuilt(void)
@@ -443,6 +485,7 @@ void WQMSecurityProbeRunIfBuilt(void)
         S0OwnFiles();
         S0DeviceKey();
         S0IsolationItems();
+        S0OtherFileHalf();
         S0(@"---- S0 done");
         [gS0Log synchronizeFile];
     });
