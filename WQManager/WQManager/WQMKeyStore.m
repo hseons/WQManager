@@ -11,6 +11,16 @@
 NSErrorDomain const WQMKeyStoreErrorDomain = @"WQMKeyStore";
 NSNotificationName const WQMKeyStoreDidChangeNotification = @"WQMKeyStoreDidChangeNotification";
 
+/// Posted later on the main queue: never from inside the key store's lock, and never making
+/// the thread that changed the key wait for observers on the main thread (which may be
+/// waiting for that lock).
+static void WQMKeyStorePostChange(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
+    });
+}
+
 static NSString *const kWQMKeyService = @"mumu.wqmanager.device-key";
 static NSString *const kWQMKeyFile = @"device.key";
 static NSString *const kWQMBlobVersion = @"Version";
@@ -487,7 +497,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     }
     [expected resetBytesInRange:NSMakeRange(0, expected.length)];
     if ([filePath isEqualToString:self.filePath]) {
-        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
+        WQMKeyStorePostChange();
     }
     return readBack;
 }
@@ -588,7 +598,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
             return NO;
         }
         [backend deleteEnclaveKeyForVersion:oldSlot];
-        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
+        WQMKeyStorePostChange();
         return YES;
     }
 }
@@ -685,7 +695,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
             [self.backend deleteEnclaveKeyForVersion:WQMEnclaveSlot(old.unsignedIntegerValue, blob)];
             [self.backend deleteKeychainHalfForVersion:old.unsignedIntegerValue];
         }
-        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
+        WQMKeyStorePostChange();
         return YES;
     }
 }

@@ -1,4 +1,5 @@
 #import "WQMKeyStore.h"
+#import <stdatomic.h>
 #import "WQMBackupListCells.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupStore.h"
@@ -553,21 +554,21 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 /// 0.7.0 backups (legacy) carry none beyond "unencrypted": nothing is wrong with them.
 /// Whether the key is lost, for every row of a list: looked up once, again only after the key
 /// or the library changed, or the app came back to the foreground (main thread).
+static atomic_bool gWQMBackupKeyLostKnown;
 static BOOL WQMBackupKeyLost(void)
 {
-    static BOOL known, lost;
+    static BOOL lost;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        void (^forget)(NSNotification *) = ^(__unused NSNotification *note) { known = NO; };
+        // Run on the posting thread (no queue): only a flag is cleared, so whoever posts —
+        // possibly a background queue holding a lock — never waits for the main thread.
+        void (^forget)(NSNotification *) = ^(__unused NSNotification *note) { atomic_store(&gWQMBackupKeyLostKnown, false); };
         for (NSNotificationName name in @[WQMKeyStoreDidChangeNotification, WQMBackupStoreDidChangeNotification,
                                           UIApplicationWillEnterForegroundNotification]) {
-            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:forget];
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:forget];
         }
     });
-    if (!known) {
-        lost = WQMKeyStore.state == WQMKeyStoreStateLost;
-        known = YES;
-    }
+    if (!atomic_exchange(&gWQMBackupKeyLostKnown, true)) lost = WQMKeyStore.state == WQMKeyStoreStateLost;
     return lost;
 }
 

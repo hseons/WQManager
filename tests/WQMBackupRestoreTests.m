@@ -1180,12 +1180,28 @@ int main(int argc, char **argv) { @autoreleasepool {
         NSData *oldKeyID = [WQMEncryptedBackup deviceKeyIDAtPath:listed.path];
         __block BOOL keyChanged = NO;
         __block NSUInteger notHandedOver = 99;
+        // What the interface hears of it arrives on the main thread only (a refresh from the
+        // reset's queue crashed the Settings page on a phone), and after the reset finished.
+        __block NSUInteger keyNotes = 0, storeNotes = 0, offMain = 0, beforeDone = 0;
+        NSMutableArray *observers = [NSMutableArray new];
+        for (NSNotificationName name in @[WQMKeyStoreDidChangeNotification, WQMBackupStoreDidChangeNotification]) {
+            [observers addObject:[NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                if ([note.name isEqual:WQMKeyStoreDidChangeNotification]) keyNotes++; else storeNotes++;
+                if (!NSThread.isMainThread) offMain++;
+                if (!finished) beforeDone++;
+            }]];
+        }
         finished = NO;
         [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
             keyChanged = changed; notHandedOver = skipped; finished = YES;
         }];
         Check(Wait(^BOOL{ return finished; }) && keyChanged && notHandedOver == 0 && oldKeyID &&
               ![[WQMEncryptedBackup deviceKeyIDAtPath:listed.path] isEqualToData:oldKeyID], @"the key reset hands every encrypted backup to a new key");
+        Wait(^BOOL{ return keyNotes > 0 && storeNotes > 0; });
+        Check(keyNotes > 0 && storeNotes > 0 && offMain == 0,
+              [NSString stringWithFormat:@"the key reset is announced on the main thread only (key %lu, library %lu, off the main thread %lu)",
+               (unsigned long)keyNotes, (unsigned long)storeNotes, (unsigned long)offMain]);
+        for (id observer in observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
         WQMBackupRecord *afterReset = [WQMBackupRecord encryptedRecordAtPath:listed.path];
         Check(afterReset.origin == WQMBackupOriginLocal && [WQMEncryptedBackupReader readerForBackup:afterReset error:nil] &&
               !WQMKeyStore.hasPendingKeyChange, @"after the reset it still opens and is still registered as made here");

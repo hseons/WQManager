@@ -62,9 +62,10 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
     self.title = WQML(@"BACKUP_STORAGE_TITLE", @"备份存储");
     self.view.backgroundColor = WQMTheme.canvasColor;
     self.tableView.backgroundColor = WQMTheme.canvasColor;
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh)
+    // Both are posted from background queues too (a backup, a restore, a key reset finishing).
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshSoon)
                                                name:WQMBackupStorageDidChangeNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh)
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshSoon)
                                                name:WQMBackupStoreDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshSoon)
                                                name:WQMKeyStoreDidChangeNotification object:nil];
@@ -73,7 +74,7 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
                                                name:UIApplicationWillEnterForegroundNotification object:nil];
 }
 
-/// The key notification may come from any thread.
+/// Notifications may come from any thread: the interface is refreshed on the main one.
 - (void)refreshSoon
 {
     dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; });

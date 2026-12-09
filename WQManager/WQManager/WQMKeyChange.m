@@ -72,7 +72,13 @@
             [current resetBytesInRange:NSMakeRange(0, current.length)];
             [next resetBytesInRange:NSMakeRange(0, next.length)];
             BOOL committed = [WQMKeyStore commitKeyChangeWithError:&error];
-            if (committed) [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+            // On the main queue and outside the lock: observers refresh the interface, and some
+            // ask the store or the key store, which this lock or the key store's would block.
+            if (committed) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+                });
+            }
             finish(committed, skipped, error);
         }
     });
