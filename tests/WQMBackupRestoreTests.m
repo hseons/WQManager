@@ -281,6 +281,28 @@ int main(void) { @autoreleasepool {
           [NSFileManager.defaultManager fileExistsAtPath:[quickBackup.path stringByAppendingPathComponent:@"Library/Preferences/value.txt"]] &&
           [NSFileManager.defaultManager fileExistsAtPath:[quickBackup.path stringByAppendingPathComponent:@"Documents/untouched.txt"]],
           @"the quick backup has Documents and Library but not Library/Caches");
+    // Restoring a quick backup while Library/Caches has content: the backup left it out, so
+    // comparisons with the app leave it out too (it used to fail as "changed after the safety backup").
+    if (quickBackup) {
+        __block BOOL quickVerified = NO;
+        __block NSDictionary<NSString *, NSNumber *> *quickImpacts = nil;
+        finished = NO;
+        [WQMRestoreService inspectBackup:quickBackup targetApp:app
+            completion:^(BOOL ok, NSDictionary<NSString *, NSNumber *> *result, NSString *message) { quickVerified = ok; quickImpacts = result; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && quickVerified &&
+              [quickImpacts[@"Library"] isEqual:@(WQMRestorePartImpactUnchanged)] &&
+              [quickImpacts[@"Documents"] isEqual:@(WQMRestorePartImpactUnchanged)],
+              @"an unchanged app matches its quick backup although Library/Caches has content");
+        __block BOOL quickRestored = NO;
+        __block NSString *quickMessage = nil;
+        finished = NO;
+        [[WQMRestoreService new] restoreBackup:quickBackup toApp:app targetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { quickRestored = success; quickMessage = message; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && quickRestored,
+              [NSString stringWithFormat:@"a quick backup restores while Library/Caches has content (%@)", quickMessage]);
+        Check([Read(document) isEqual:@"keep documents"], @"the quick restore brings Documents back");
+        Write(sibling, @"keep cache");   // the restore replaced all of Library, caches included
+    }
     if (quickBackup) [NSFileManager.defaultManager removeItemAtPath:quickBackup.path error:nil];
     gRunState = WQAppRunStateNotRunning;
     Check(backup.formatVersion == 3 && [backup.requestedParts isEqual:@[@"Library/Preferences"]], @"partial restore scope round-trips");

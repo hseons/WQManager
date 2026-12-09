@@ -128,6 +128,11 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     record.protectedBackup = WQAppsSupportIsBool(manifest[@"Protected"]) && [manifest[@"Protected"] boolValue];
     record.reason = [manifest[@"Reason"] isKindOfClass:NSString.class]
         ? manifest[@"Reason"] : @"";
+    NSMutableArray<NSString *> *excluded = [NSMutableArray new];
+    for (id item in [manifest[@"ExcludedPaths"] isKindOfClass:NSArray.class] ? manifest[@"ExcludedPaths"] : @[]) {
+        if ([item isKindOfClass:NSString.class]) [excluded addObject:item];
+    }
+    record.excludedPaths = excluded;
     record.safetyFor = [manifest[@"SafetyFor"] isKindOfClass:NSString.class] && [manifest[@"SafetyFor"] length]
         ? manifest[@"SafetyFor"] : nil;
     record.sourceDevice = [manifest[@"SourceDevice"] isKindOfClass:NSNumber.class] ? [manifest[@"SourceDevice"] longLongValue] : 0;
@@ -156,6 +161,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     record.reason = @"";
     record.note = @"";
     record.requestedParts = @[];
+    record.excludedPaths = @[];
     record.parts = @[];
     record.partHashes = @{};
     record.systemVersion = @"";

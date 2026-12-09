@@ -38,6 +38,9 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 /// 0 when the manifest does not say.
 @property (nonatomic) long long sourceDevice;
 @property (nonatomic) unsigned long long sourceInode;
+/// What the backup left out on purpose (manifest ExcludedPaths), such as a quick backup's
+/// "Library/Caches": comparisons with the app's current data skip the same folders.
+@property (nonatomic, copy) NSArray<NSString *> *excludedPaths;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

@@ -150,6 +150,21 @@ static BOOL WQMRestoreAllowedPart(NSString *part)
     return [WQMBackupSelection isAllowedPath:part];
 }
 
+/// Names directly under `part` the backup left out on purpose (a quick backup's
+/// Library/Caches): the app's current data is compared with the backup without them,
+/// or a quick backup would never match the app it came from.
+static NSSet<NSString *> *WQMRestoreExcludedNames(NSArray<NSString *> *excludedPaths, NSString *part)
+{
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    NSString *prefix = [part stringByAppendingString:@"/"];
+    for (NSString *path in excludedPaths) {
+        if (![path isKindOfClass:NSString.class] || ![path hasPrefix:prefix]) continue;
+        NSString *rest = [path substringFromIndex:prefix.length];
+        if (rest.length && ![rest containsString:@"/"]) [names addObject:rest];
+    }
+    return names;
+}
+
 
 static BOOL WQMRestoreValidateApp(WQMAppModel *app, BOOL readOnly, NSString **reason)
 {
@@ -272,6 +287,7 @@ static BOOL WQMRestoreSafetyBackupIntact(WQMBackupRecord *record, NSString **rea
 // changed from inode/mtime/ctime/size instead of re-reading every byte.
 static NSDictionary<NSString *, NSString *> *WQMRestoreCaptureMetadata(NSString *root,
                                                                        NSArray<NSString *> *parts,
+                                                                       NSArray<NSString *> *excludedPaths,
                                                                        NSString **reason)
 {
     NSMutableDictionary<NSString *, NSString *> *captured = [NSMutableDictionary new];
@@ -280,8 +296,9 @@ static NSDictionary<NSString *, NSString *> *WQMRestoreCaptureMetadata(NSString 
         NSString *identity = nil;
         NSString *shape = nil;
         NSString *error = nil;
-        if (!WQAppsSupportTreeDigests([root stringByAppendingPathComponent:part], &exists,
-                                      &identity, &shape, NULL, &error)) {
+        if (!WQAppsSupportTreeDigestsExcluding([root stringByAppendingPathComponent:part],
+                                               WQMRestoreExcludedNames(excludedPaths, part), &exists,
+                                               &identity, &shape, NULL, &error)) {
             if (reason && !*reason) *reason = error ?: WQML(@"RESTORE_ERROR_BACKUP_VALIDATION",
                                                             @"备份校验失败。");
             return nil;
@@ -303,7 +320,7 @@ static BOOL WQMRestoreTargetMatchesBackupMetadata(NSString *container,
         return NO;
     }
     NSDictionary<NSString *, NSString *> *current =
-        WQMRestoreCaptureMetadata(container, backup.parts, reason);
+        WQMRestoreCaptureMetadata(container, backup.parts, backup.excludedPaths, reason);
     if (!current) return NO;
     for (NSString *part in backup.parts) {
         if ([current[part] isEqualToString:captured[part]]) continue;
@@ -340,7 +357,7 @@ static BOOL WQMRestoreBackupMetadataUnchanged(WQMBackupRecord *backup,
         return NO;
     }
     NSDictionary<NSString *, NSString *> *current =
-        WQMRestoreCaptureMetadata(backup.path, backup.parts, reason);
+        WQMRestoreCaptureMetadata(backup.path, backup.parts, backup.excludedPaths, reason);
     if (!current) return NO;
     for (NSString *part in backup.parts) {
         if ([current[part] isEqualToString:captured[part]]) continue;
@@ -400,9 +417,9 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
         NSString *target = [container stringByAppendingPathComponent:part];
         if ([source.parts containsObject:part]) {
             BOOL exists = NO;
-            NSString *hash = WQAppsSupportTreeContentSignaturePaced(
-                target, &exists,
-                ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, reason);
+            NSString *hash = WQAppsSupportTreeContentSignatureExcluding(
+                target, WQMRestoreExcludedNames(source.excludedPaths, part), &exists,
+                ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, nil, reason);
             if (!hash || !exists || ![hash isEqualToString:source.partHashes[part]]) {
                 if (reason && !*reason) *reason = [NSString stringWithFormat:
                                                    WQML(@"RESTORE_ERROR_VERIFY_TARGET",
@@ -440,7 +457,8 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
         NSString *target = [container stringByAppendingPathComponent:part];
         if ([backup.parts containsObject:part]) {
             BOOL exists = NO;
-            NSString *hash = WQAppsSupportTreeContentSignature(target, &exists, reason);
+            NSString *hash = WQAppsSupportTreeContentSignatureExcluding(
+                target, WQMRestoreExcludedNames(backup.excludedPaths, part), &exists, nil, nil, reason);
             if (!hash || !exists || ![hash isEqualToString:backup.partHashes[part]]) {
                 if (reason && !*reason) {
                     *reason = [NSString stringWithFormat:
@@ -535,8 +553,14 @@ static WQMEncryptedBackup *WQMRestoreOpenEncrypted(WQMBackupRecord *backup, NSSt
 
 /// Parts and PartHashes out of a decrypted summary, checked for shape.
 static BOOL WQMRestoreSummaryParts(NSDictionary *summary, NSString *bundleID,
-                                   NSArray<NSString *> **parts, NSDictionary<NSString *, NSString *> **hashes)
+                                   NSArray<NSString *> **parts, NSDictionary<NSString *, NSString *> **hashes,
+                                   NSArray<NSString *> **excludedPaths)
 {
+    NSMutableArray<NSString *> *excluded = [NSMutableArray new];
+    for (id item in [summary[@"ExcludedPaths"] isKindOfClass:NSArray.class] ? summary[@"ExcludedPaths"] : @[]) {
+        if ([item isKindOfClass:NSString.class]) [excluded addObject:item];
+    }
+    *excludedPaths = excluded;
     NSArray *list = summary[@"Parts"];
     NSDictionary *map = summary[@"PartHashes"];
     if (![summary[@"BundleID"] isEqual:bundleID] || ![list isKindOfClass:NSArray.class] || ![map isKindOfClass:NSDictionary.class]) return NO;
@@ -596,7 +620,7 @@ static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSStrin
 /// writing it out and returns the parts and hashes its summary lists.
 static BOOL WQMRestoreInspectEncrypted(WQMBackupRecord *backup, WQMLoadController *load, NSProgress *inspection,
                                        NSArray<NSString *> **parts, NSDictionary<NSString *, NSString *> **hashes,
-                                       NSString **reason)
+                                       NSArray<NSString *> **excludedPaths, NSString **reason)
 {
     WQMEncryptedBackup *container = WQMRestoreOpenEncrypted(backup, reason);
     if (!container) return NO;
@@ -608,7 +632,7 @@ static BOOL WQMRestoreInspectEncrypted(WQMBackupRecord *backup, WQMLoadControlle
         if (reason) *reason = inspection.cancelled ? nil : WQMRestoreEncryptedFailure(error);
         return NO;
     }
-    if (!WQMRestoreSummaryParts(container.summary, backup.bundleIdentifier, parts, hashes)) {
+    if (!WQMRestoreSummaryParts(container.summary, backup.bundleIdentifier, parts, hashes, excludedPaths)) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效");
         return NO;
     }
@@ -807,8 +831,9 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
         // An encrypted backup lists its parts and hashes only once it is opened.
         NSArray<NSString *> *parts = backup.parts;
         NSDictionary<NSString *, NSString *> *hashes = backup.partHashes;
+        NSArray<NSString *> *excluded = backup.excludedPaths;
         BOOL verified = backup.encrypted
-            ? WQMRestoreInspectEncrypted(backup, load, inspection, &parts, &hashes, &reason)
+            ? WQMRestoreInspectEncrypted(backup, load, inspection, &parts, &hashes, &excluded, &reason)
             : WQMRestoreVerifyBackup(backup, load, inspection, &reason);
         if (inspection.cancelled) return;
         NSMutableDictionary<NSString *, NSNumber *> *impacts = [NSMutableDictionary new];
@@ -828,7 +853,8 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                 BOOL hasBackup = [parts containsObject:part];
                 if (hasBackup) {
                     BOOL exists = NO;
-                    NSString *hash = WQAppsSupportTreeContentSignatureCancellable(target, &exists,
+                    NSString *hash = WQAppsSupportTreeContentSignatureExcluding(target,
+                        WQMRestoreExcludedNames(excluded, part), &exists,
                         ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, inspection, NULL);
                     if (hash) {
                         if (!exists) impact = WQMRestorePartImpactAdd;
@@ -856,6 +882,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                 // The confirmation lists which parts the backup has.
                 backup.parts = parts;
                 backup.partHashes = hashes;
+                backup.excludedPaths = excluded;
             }
             inspection.completedUnitCount = 1;
             completion(verified, result, message);
@@ -974,8 +1001,8 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         NSDictionary<NSString *, NSString *> *sourceMetadata = nil;
         NSDictionary<NSString *, NSString *> *targetMetadata = nil;
         if (reducePasses) {
-            sourceMetadata = WQMRestoreCaptureMetadata(source.path, source.parts, &reason);
-            targetMetadata = WQMRestoreCaptureMetadata(app.containerPath, requestedParts, &reason);
+            sourceMetadata = WQMRestoreCaptureMetadata(source.path, source.parts, source.excludedPaths, &reason);
+            targetMetadata = WQMRestoreCaptureMetadata(app.containerPath, requestedParts, source.excludedPaths, &reason);
             if (!sourceMetadata || !targetMetadata) {
                 finish(NO, reason ?: WQML(@"RESTORE_ERROR_BACKUP_VALIDATION", @"备份校验失败。"), nil);
                 return;

@@ -106,9 +106,11 @@ static inline void WQAppsSupportHashBlob(CC_SHA256_CTX *ctx, const void * _Nulla
 // Unlike enumeratorAtPath:, reports directories that could not be enumerated.
 // Sockets, pipes and device nodes are left out; `skipped`, when given, counts them per
 // containing folder ("" for the root) so a folder's size can be read without them.
+// `excludedTop`: names directly under `path` left out with everything in them (a quick
+// backup's Library/Caches, as WQMBackupRecord.excludedPaths says).
 static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkipping(
-    NSString *path, NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut,
-    NSDictionary<NSString *, NSNumber *> * _Nullable * _Nullable skipped)
+    NSString *path, NSSet<NSString *> * _Nullable excludedTop, NSProgress * _Nullable progress,
+    NSString * _Nullable * _Nullable errorOut, NSDictionary<NSString *, NSNumber *> * _Nullable * _Nullable skipped)
 {
     NSMutableDictionary<NSString *, NSNumber *> *skippedCounts = [NSMutableDictionary new];
     if (skipped) *skipped = skippedCounts;
@@ -135,6 +137,10 @@ static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkip
         [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
         NSRange relative = NSMakeRange(components.count - depth, depth);
         NSString *relativePath = [[components subarrayWithRange:relative] componentsJoinedByString:@"/"];
+        if (depth == 1 && [excludedTop containsObject:relativePath]) {
+            [enumerator skipDescendants];
+            continue;
+        }
         if ([type isEqualToString:NSURLFileResourceTypeSocket] || [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
             [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] || [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) {
             NSString *parent = relativePath.stringByDeletingLastPathComponent;
@@ -154,7 +160,7 @@ static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkip
 static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePaths(
     NSString *path, NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
 {
-    return WQAppsSupportCompleteTreePathsSkipping(path, progress, errorOut, NULL);
+    return WQAppsSupportCompleteTreePathsSkipping(path, nil, progress, errorOut, NULL);
 }
 
 // APFS gives a folder 32 bytes per entry (64 for an empty one). A folder holding
@@ -254,11 +260,12 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
 // WQAppsSupportTreeSignature(path, YES) and WQAppsSupportTreeSignature(path, NO)
 // back to back, and to summing WQMBackupTreeSize over the same tree. Callers
 // that need all three should use this instead of walking the tree repeatedly.
-static inline BOOL WQAppsSupportTreeDigests(NSString *path, BOOL * _Nullable exists,
-                                            NSString * _Nullable * _Nullable identityOut,
-                                            NSString * _Nullable * _Nullable shapeOut,
-                                            unsigned long long * _Nullable totalBytesOut,
-                                            NSString * _Nullable * _Nullable errorOut)
+static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSString *> * _Nullable excludedTop,
+                                                     BOOL * _Nullable exists,
+                                                     NSString * _Nullable * _Nullable identityOut,
+                                                     NSString * _Nullable * _Nullable shapeOut,
+                                                     unsigned long long * _Nullable totalBytesOut,
+                                                     NSString * _Nullable * _Nullable errorOut)
 {
     struct stat rootStat;
     if (lstat(path.fileSystemRepresentation, &rootStat) != 0) {
@@ -283,7 +290,7 @@ static inline BOOL WQAppsSupportTreeDigests(NSString *path, BOOL * _Nullable exi
     }
     if (exists) *exists = YES;
 
-    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePaths(path, nil, errorOut);
+    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePathsSkipping(path, excludedTop, nil, errorOut, NULL);
     if (!relativePaths) return NO;
 
     CC_SHA256_CTX identityCtx, shapeCtx;
@@ -352,6 +359,15 @@ static inline BOOL WQAppsSupportTreeDigests(NSString *path, BOOL * _Nullable exi
     return YES;
 }
 
+static inline BOOL WQAppsSupportTreeDigests(NSString *path, BOOL * _Nullable exists,
+                                            NSString * _Nullable * _Nullable identityOut,
+                                            NSString * _Nullable * _Nullable shapeOut,
+                                            unsigned long long * _Nullable totalBytesOut,
+                                            NSString * _Nullable * _Nullable errorOut)
+{
+    return WQAppsSupportTreeDigestsExcluding(path, nil, exists, identityOut, shapeOut, totalBytesOut, errorOut);
+}
+
 // Stable identity for a small regular file (the backup manifest): size, mtime,
 // inode and the SHA-256 of its bytes. Comparing two fingerprints detects a
 // manifest that was replaced between "verified" and "trusted".
@@ -378,8 +394,9 @@ static inline NSString * _Nullable WQAppsSupportFileFingerprint(NSString *path)
 // fails with an error rather than producing a torn digest.
 // Content digest with an optional pacing hook: `consumeBytes` is called after
 // each chunk is read, before the next read starts.
-static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
-    NSString *path, BOOL * _Nullable exists, void (^ _Nullable consumeBytes)(unsigned long long bytes),
+static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
+    NSString *path, NSSet<NSString *> * _Nullable excludedTop, BOOL * _Nullable exists,
+    void (^ _Nullable consumeBytes)(unsigned long long bytes),
     NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
 {
     if (progress.cancelled) return nil;
@@ -404,7 +421,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
     if (exists) *exists = YES;
 
     NSDictionary<NSString *, NSNumber *> *skipped = nil;
-    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePathsSkipping(path, progress, errorOut, &skipped);
+    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePathsSkipping(path, excludedTop, progress, errorOut, &skipped);
     if (!relativePaths) return nil;
 
     CC_SHA256_CTX ctx;
@@ -486,6 +503,13 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
     NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
     for (NSUInteger i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
     return hex;
+}
+
+static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
+    NSString *path, BOOL * _Nullable exists, void (^ _Nullable consumeBytes)(unsigned long long bytes),
+    NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
+{
+    return WQAppsSupportTreeContentSignatureExcluding(path, nil, exists, consumeBytes, progress, errorOut);
 }
 
 static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(
