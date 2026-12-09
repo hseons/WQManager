@@ -71,6 +71,8 @@ static const unsigned long long kWQMAppSizeThresholdMedium = 100ULL * 1024 * 102
 static NSString * const kWQMAppSizeFilterKey = @"WQMAppSizeFilter";
 static NSString * const kWQMAppSourceFilterKey = @"WQMAppSourceFilter";
 static NSString * const kWQMAppSortOrderKey = @"WQMAppSortOrder";
+/// The "recently grew" notice the tools menu was last opened on: "bundle|bytes".
+static NSString * const kWQMSeenGrowthKey = @"WQMAppsSeenGrowth";
 
 static WQMAppSizeFilter WQMAppStoredSizeFilter(void)
 {
@@ -181,6 +183,9 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     UIBarButtonItem *_toolsItem;
     WQMAppModel *_growthApp;
     long long _growthAmount;
+    /// The growth the tools menu was last opened on (-growthBadgeKey); its dot
+    /// stays off, across launches too.
+    NSString *_seenGrowthKey;
     /// Bundle identifier → bytes gained since the last comparable scan (> 0 only).
     NSDictionary<NSString *, NSNumber *> *_growthByApp;
     NSUInteger _growthGeneration;
@@ -1141,6 +1146,20 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                           options:UIMenuOptionsDisplayInline children:@[growth]]];
     }
     [children addObject:tools];
+    // Opening the menu shows the growth, so the dot has done its job: an empty
+    // element that loads as the menu opens takes it off and remembers which
+    // growth that was.
+    NSString *growthKey = [self growthBadgeKey];
+    [children addObject:[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && growthKey) {
+            self->_seenGrowthKey = growthKey;
+            [NSUserDefaults.standardUserDefaults setObject:growthKey forKey:kWQMSeenGrowthKey];
+            self->_toolsItem.badge = nil;
+            self->_toolsItem.accessibilityValue = nil;
+        }
+        completion(@[]);
+    }]];
     UIMenu *menu = [UIMenu menuWithTitle:WQML(@"APP_TOOLS_MENU", @"工具") children:children];
     if (!_toolsItem) {
         _toolsItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"] menu:menu];
@@ -1149,7 +1168,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     } else {
         _toolsItem.menu = menu;
     }
-    BOOL grew = _growthApp && _growthAmount > 0;
+    // The dot comes back only for a growth not seen yet.
+    if (!_seenGrowthKey) _seenGrowthKey = [NSUserDefaults.standardUserDefaults stringForKey:kWQMSeenGrowthKey] ?: @"";
+    BOOL grew = growthKey && ![growthKey isEqualToString:_seenGrowthKey];
     if (grew) {
         UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
         dot.backgroundColor = UIColor.systemRedColor;
@@ -1158,6 +1179,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         _toolsItem.badge = nil;
     }
     _toolsItem.accessibilityValue = grew ? WQML(@"APP_RECENT_GROWTH", @"最近变大") : nil;
+}
+
+/// Which app grew and by how much; nil when nothing grew.
+- (nullable NSString *)growthBadgeKey
+{
+    if (!_growthApp || _growthAmount <= 0) return nil;
+    return [NSString stringWithFormat:@"%@|%lld", _growthApp.bundleIdentifier ?: @"", _growthAmount];
 }
 
 - (BOOL)hasActiveFilter
