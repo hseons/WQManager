@@ -363,35 +363,15 @@ static void S0OwnFiles(void)
 
 #pragma mark - G. Device key (S2)
 
-static NSString *S0Hex(NSData *data)
-{
-    NSMutableString *hex = [NSMutableString new];
-    for (NSUInteger index = 0; index < data.length; index++) [hex appendFormat:@"%02x", ((const uint8_t *)data.bytes)[index]];
-    return hex;
-}
-
-/// WQMKeyStore on this signature: made once, then the same key on every launch.
-/// Only the key ID is logged, never the key.
+/// The key's state on this signature, only looked at: the probe never makes or opens the key,
+/// so the first encrypted backup still asks about protection (S5), and no launch asks for
+/// Face ID when verification is on.
 static void S0DeviceKey(void)
 {
-    WQMKeyStoreState before = WQMKeyStore.state;
-    NSError *error = nil;
-    NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error];
-    if (!key) {
-        S0(@"G device key FAILED (state before %ld): %@", (long)before, error);
-        return;
-    }
-    NSString *keyID = S0Hex([WQMKeyStore keyIDForDeviceKey:key]);
-    [key resetBytesInRange:NSMakeRange(0, key.length)];
-    NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:@"WQMS2KeyID"];
-    // State before: 0 none, 1 ready, 2 lost (after a reinstall: the keychain half outlived the
-    // app and was replaced, as there was no encrypted backup), 3 unavailable (locked).
-    S0(@"G device key %@ (state before %ld): version %lu, enclave %@, key ID %@%@",
-       before == WQMKeyStoreStateNone ? @"CREATED" : before == WQMKeyStoreStateLost ? @"RECREATED after lost" : @"read",
-       (long)before, (unsigned long)WQMKeyStore.keyVersion,
-       WQMKeyStore.enclaveProtected ? @"yes" : @"NO", [keyID substringToIndex:16],
-       previous ? ([previous isEqualToString:keyID] ? @" (same as last launch)" : @" (DIFFERENT from last launch)") : @"");
-    [NSUserDefaults.standardUserDefaults setObject:keyID forKey:@"WQMS2KeyID"];
+    WQMKeyStoreState state = WQMKeyStore.state;
+    S0(@"G device key state %ld (0 none, 1 ready, 2 lost, 3 unavailable): version %lu, enclave %@, verification %@",
+       (long)state, (unsigned long)WQMKeyStore.keyVersion, WQMKeyStore.enclaveProtected ? @"yes" : @"NO",
+       WQMKeyStore.verificationEnabled ? @"on" : @"off");
 }
 
 #pragma mark - H. Keychain isolation test items (S2)
