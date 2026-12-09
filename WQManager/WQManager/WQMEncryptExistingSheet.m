@@ -15,6 +15,7 @@
     BOOL _running;
     NSArray<UIView *> *_steps;
     WQMFlowBar *_bar;
+    NSInteger _shownStep;
 #if DEBUG
     NSString *_debugPage;
 #endif
@@ -153,6 +154,7 @@
     _bar = [WQMFlowBar new];
     _bar.fillColor = UIColor.systemBlueColor;
     UILabel *note = [self note:WQML(@"ENCRYPT_EXISTING_SAFE", @"中途被打断不会丢数据：原来那份要等加密完成、核对通过后才删除。")];
+    _shownStep = 0;
     UIStackView *page = [self column:@[header, [self stepsAt:0], _bar, note]];
     page.accessibilityIdentifier = @"encryptExisting.running";
     [self showPage:page];
@@ -163,7 +165,9 @@
 {
     NSInteger step = fraction < 0.3 ? 0 : fraction < 0.95 ? 1 : 2;
     UIStackView *card = (UIStackView *)_steps.firstObject.superview;
-    if (card && step > 0 && [card isKindOfClass:UIStackView.class]) {
+    // The rows change only when the step does; between, only the bar moves.
+    if (card && step != _shownStep && [card isKindOfClass:UIStackView.class]) {
+        _shownStep = step;
         NSArray<NSString *> *texts = @[WQML(@"ENCRYPT_EXISTING_STEP_1", @"先核对内容和清单一致"),
                                        WQML(@"ENCRYPT_EXISTING_STEP_2", @"加密，再读回核对一遍"),
                                        WQML(@"ENCRYPT_EXISTING_STEP_3", @"删除原来未加密的这份")];

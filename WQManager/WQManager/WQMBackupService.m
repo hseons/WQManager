@@ -175,13 +175,28 @@ static BOOL WQMSyncDirectory(NSString *path)
     return ok;
 }
 
-@implementation WQMBackupService
+@implementation WQMBackupService {
+    WQMBackupPhase _reportedPhase;
+    double _reportedFraction;
+    CFAbsoluteTime _reportedTime;
+}
 
+/// At most every 0.1 s or 0.5 % within a phase (a new phase and the end always go through):
+/// the encryption reports every block from several threads, which would flood the main queue.
 - (void)reportPhase:(WQMBackupPhase)phase fraction:(double)fraction
 {
     void (^handler)(WQMBackupPhase, double) = self.phaseHandler;
     if (!handler) return;
-    dispatch_async(dispatch_get_main_queue(), ^{ handler(phase, MAX(0, MIN(1, fraction))); });
+    fraction = MAX(0, MIN(1, fraction));
+    @synchronized (self) {
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        BOOL samePhase = _reportedPhase == phase && _reportedTime > 0;
+        if (samePhase && fraction < 1 && fraction - _reportedFraction < 0.005 && now - _reportedTime < 0.1) return;
+        _reportedPhase = phase;
+        _reportedFraction = fraction;
+        _reportedTime = now;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{ handler(phase, fraction); });
 }
 
 - (instancetype)init
@@ -290,8 +305,21 @@ static NSError *WQMEncryptExistingError(NSString *message)
                      progress:(void (^)(double))progress
                    completion:(void (^)(WQMBackupRecord *, NSError *))completion
 {
+    // Reported at most every 0.1 s or 0.5 %: the writer calls back for every block from several
+    // threads, and a report per block floods the main queue (the sheet froze on a phone).
+    NSObject *reportLock = [NSObject new];
+    __block double lastFraction = -1;
+    __block CFAbsoluteTime lastTime = 0;
     void (^report)(double) = ^(double fraction) {
-        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(MAX(0, MIN(1, fraction))); });
+        if (!progress) return;
+        fraction = MAX(0, MIN(1, fraction));
+        @synchronized (reportLock) {
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            if (fraction < 1 && fraction - lastFraction < 0.005 && now - lastTime < 0.1) return;
+            lastFraction = fraction;
+            lastTime = now;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ progress(fraction); });
     };
     void (^finish)(WQMBackupRecord *, NSError *) = ^(WQMBackupRecord *record, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{ completion(record, error); });
@@ -323,6 +351,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
         }
         // The content first: encrypting a backup that no longer matches its manifest would
         // seal the damage in (the hashes go into the encrypted summary as they are).
+        CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
         unsigned long long total = MAX(fresh.totalBytes, 1ULL);
         __block unsigned long long read = 0;
         for (NSString *part in fresh.parts) {
@@ -339,6 +368,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
                 return;
             }
         }
+        CFAbsoluteTime checked = CFAbsoluteTimeGetCurrent();
         unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(path);
         if (freeBytes < fresh.totalBytes + WQM_MIN_FREE_SPACE) {
             finish(nil, WQMEncryptExistingError([NSString stringWithFormat:
@@ -362,10 +392,11 @@ static NSError *WQMEncryptExistingError(NSString *message)
         NSString *safetyFor = origin == WQMBackupOriginSafety ? entry.safetyFor : nil;
         __block unsigned long long sealed = 0;
         NSError *writeError = nil;
+        WQMEncryptedBackupStats *stats = [WQMEncryptedBackupStats new];
         NSString *container = [WQMEncryptedBackup writeFromDirectory:path parts:fresh.parts summary:manifest
                                                            deviceKey:deviceKey keyVersion:WQMKeyStore.keyVersion
                                                              library:WQMBackupStore.backupRoot
-                                                             staging:WQMBackupStorage.stagingPath stats:nil
+                                                             staging:WQMBackupStorage.stagingPath stats:stats
                                                             progress:^BOOL(int64_t bytes) {
             [load consumeBytes:(unsigned long long)bytes];
             @synchronized (manifest) {
@@ -401,7 +432,17 @@ static NSError *WQMEncryptExistingError(NSString *message)
         }
         (void)WQMSyncDirectory(path.stringByDeletingLastPathComponent);
         [WQMBackupRegistry removeEntryForPath:path];
+        CFAbsoluteTime encryptedAt = CFAbsoluteTimeGetCurrent();
         [NSFileManager.defaultManager removeItemAtPath:discarded error:nil];
+        // Where the time went, for tuning: the check, the encryption (with its read-back), the clean-up.
+        NSString *timing = [NSString stringWithFormat:
+            @"backup.encryptExisting %@: %llu bytes, %lu files; check %.2fs, encrypt %.2fs (verify %.2fs, pacing %.2fs), delete %.2fs; profile %ld",
+            fresh.bundleIdentifier, fresh.totalBytes, (unsigned long)stats.files, checked - started, stats.wallSeconds, stats.verifySeconds,
+            stats.progressSeconds, CFAbsoluteTimeGetCurrent() - encryptedAt, (long)load.plan.profile];
+        wq_log(@"%@", timing);
+#if defined(WQM_PERF) && WQM_PERF
+        WQMPerfNote(@"%@", timing);
+#endif
         wq_log(@"backup %@: encrypted the existing %@ into %@", fresh.bundleIdentifier, relative, container.lastPathComponent);
         [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         report(1);
