@@ -585,6 +585,40 @@ int main(void) { @autoreleasepool {
             Check(![NSFileManager.defaultManager fileExistsAtPath:stagedSafety],
                   @"after the rollback the safety backup moves out of staging");
         }
+
+        // Stopped after a restore was committed but before its safety backup moved: the next
+        // repair (or restore) finishes the move first.
+        NSString *committedID = NSUUID.UUID.UUIDString;
+        NSString *committedSafety = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:[@"Safety-" stringByAppendingString:committedID]];
+        WQMBackupService *safetyService = [WQMBackupService new];
+        safetyService.origin = WQMBackupOriginSafety;
+        safetyService.safetyFor = committedID;
+        safetyService.destinationPath = committedSafety;
+        finished = NO;
+        [safetyService backupApp:sealedApp selection:selection reason:@"恢复前自动安全备份" progress:nil
+            completion:^(WQMBackupRecord *record, NSError *error) { finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && [NSFileManager.defaultManager fileExistsAtPath:committedSafety],
+              @"a staged safety backup is written where it is asked to go");
+        NSString *committedJournal = [recoveryRoot stringByAppendingPathComponent:@"committed.plist"];
+        [@{@"Format": @"WQMRestoreJournal", @"State": @"Committed", @"RestoreID": committedID, @"BundleID": @"com.fixture.sealed"}
+            writeToFile:committedJournal atomically:YES];
+        recover();
+        Check(Wait(^BOOL{ return finished; }) && !recovered, @"with nothing interrupted, repair has nothing to roll back");
+        BOOL promoted = NO;
+        for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
+            if (record.origin == WQMBackupOriginSafety && [[WQMBackupRegistry entryForPath:record.path].safetyFor isEqual:committedID]) promoted = YES;
+        }
+        Check(promoted && ![NSFileManager.defaultManager fileExistsAtPath:committedSafety] &&
+              ![NSFileManager.defaultManager fileExistsAtPath:committedJournal],
+              @"a committed journal's staged safety backup is moved into the library and the journal removed");
+
+        // Only the newest safety backup of an app is kept, counted from the registry.
+        [WQMStorageService pruneSafetyBackupsKeeping:1 excluding:[NSSet set] deletedBytes:NULL];
+        NSUInteger sealedSafeties = 0;
+        for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
+            if (record.origin == WQMBackupOriginSafety && [record.bundleIdentifier isEqual:@"com.fixture.sealed"]) sealedSafeties++;
+        }
+        Check(sealedSafeties == 1, @"encrypted safety backups are pruned to the newest one");
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];

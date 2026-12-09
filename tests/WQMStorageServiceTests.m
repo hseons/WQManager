@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "WQMStorageService.h"
+#import "WQMBackupStore.h"
+#import "WQMBackupRegistry.h"
 
 static NSUInteger gFailures = 0;
 
@@ -8,6 +10,13 @@ static void WQMAssert(BOOL condition, NSString *message)
     if (condition) return;
     gFailures++;
     fprintf(stderr, "FAIL: %s\n", message.UTF8String);
+}
+
+/// Registers a backup as this device's safety backup, as a restore does (§9.3).
+static void WQMRegisterSafety(NSString *path)
+{
+    WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
+    if (record) [WQMBackupStore registerBackup:record origin:WQMBackupOriginSafety safetyFor:NSUUID.UUID.UUIDString];
 }
 
 static NSString *WQMMakeBackup(NSString *root, NSString *bundle, NSString *name,
@@ -56,6 +65,12 @@ int main(void)
                                             @"Automatic safety backup before restore", newer, 4096);
         NSString *normal = WQMMakeBackup(backupRoot, @"com.example.app", @"20260103-000000",
                                          @"manual", newer, 2048);
+        [WQMBackupRegistry setPathForTesting:[root stringByAppendingPathComponent:@"BackupRegistry.plist"]];
+        WQMRegisterSafety(safetyOld);
+        WQMRegisterSafety(safetyNew);
+        // Imported (not registered), worded as a safety backup and dated later than any.
+        NSString *forged = WQMMakeBackup(backupRoot, @"com.example.app", @"20260105-000000",
+                                         @"恢复前自动安全备份", [NSDate dateWithTimeIntervalSince1970:9000], 1024);
         NSString *invalid = [[backupRoot stringByAppendingPathComponent:@"com.example.app"]
                              stringByAppendingPathComponent:@"20251231-000000"];
         NSString *invalidDocuments = [invalid stringByAppendingPathComponent:@"Documents"];
@@ -84,8 +99,8 @@ int main(void)
         [fm createDirectoryAtPath:encrypted withIntermediateDirectories:YES attributes:nil error:nil];
 
         WQMStorageBreakdown *breakdown = [WQMStorageService breakdown];
-        WQMAssert(breakdown.backupCount == 3, @"three valid backups should be counted");
-        WQMAssert(breakdown.safetyCount == 2, @"two safety backups should be counted");
+        WQMAssert(breakdown.backupCount == 4, @"four valid backups should be counted");
+        WQMAssert(breakdown.safetyCount == 2, @"only the two registered safety backups are counted as such");
         WQMAssert(breakdown.invalidCount == 1, @"one invalid backup should be counted");
         WQMAssert(breakdown.incompleteCount == 1, @"one incomplete directory should be counted");
         WQMAssert(breakdown.temporaryCount == 2, @"temp and shared import should be counted");
@@ -128,10 +143,12 @@ int main(void)
         WQMAssert(![fm fileExistsAtPath:safetyOld], @"older safety backup should be removed");
         WQMAssert([fm fileExistsAtPath:safetyNew], @"newer safety backup should be kept");
         WQMAssert([fm fileExistsAtPath:normal], @"regular backup should never be pruned");
+        WQMAssert([fm fileExistsAtPath:forged], @"an imported backup worded as a safety backup is not pruned as one");
 
         NSString *safetyProtected = WQMMakeBackup(backupRoot, @"com.example.app",
                                                    @"20260104-000000", @"恢复前自动安全备份",
                                                    [NSDate dateWithTimeIntervalSince1970:500], 2048);
+        WQMRegisterSafety(safetyProtected);
         removed = [WQMStorageService pruneSafetyBackupsKeeping:1
                                                       excluding:[NSSet setWithObject:safetyProtected]
                                                     deletedBytes:NULL];

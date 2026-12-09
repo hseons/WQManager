@@ -91,7 +91,8 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
             }
             breakdown.backupBytes += bytes;
             breakdown.backupCount += 1;
-            if (WQMStorageReasonIsSafetyBackup(record.reason)) {
+            // The registry says which are safety backups, not the manifest's wording (§9.3).
+            if (record.origin == WQMBackupOriginSafety) {
                 breakdown.safetyBytes += bytes;
                 breakdown.safetyCount += 1;
             }
@@ -106,8 +107,13 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
         NSString *path = [encrypted stringByAppendingPathComponent:name];
         if ([name hasPrefix:@"."] || ![WQMBackupStore isEncryptedBackupAtPath:path]) continue;
-        breakdown.backupBytes += WQMAppsSupportTreeSize(path);
+        unsigned long long bytes = WQMAppsSupportTreeSize(path);
+        breakdown.backupBytes += bytes;
         breakdown.backupCount += 1;
+        if ([WQMBackupRecord encryptedRecordAtPath:path].origin == WQMBackupOriginSafety) {
+            breakdown.safetyBytes += bytes;
+            breakdown.safetyCount += 1;
+        }
     }
 
     NSString *temporaryRoot = [self temporaryRoot];
@@ -256,7 +262,9 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
         NSMutableDictionary<NSString *, NSMutableArray<WQMBackupRecord *> *> *groups = [NSMutableDictionary new];
         for (WQMBackupRecord *record in [self recordsInBackupRoot]) {
-            if (!WQMStorageReasonIsSafetyBackup(record.reason) || record.protectedBackup) continue;
+            // Only what the registry holds as this device's safety backups: an imported backup
+            // carrying the same wording (and a future date) neither counts nor pushes one out.
+            if (record.origin != WQMBackupOriginSafety || record.protectedBackup) continue;
             NSMutableArray *group = groups[record.bundleIdentifier];
             if (!group) {
                 group = [NSMutableArray new];
@@ -303,7 +311,9 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
         NSMutableDictionary<NSString *, NSMutableArray<WQMBackupRecord *> *> *groups = [NSMutableDictionary new];
         for (WQMBackupRecord *record in [self recordsInBackupRoot]) {
-            if (WQMStorageReasonIsSafetyBackup(record.reason) || record.protectedBackup) continue;
+            // Safety backups have their own limit; anything worded as one is left alone here too.
+            if (record.origin == WQMBackupOriginSafety || WQMStorageReasonIsSafetyBackup(record.reason) ||
+                record.protectedBackup) continue;
             NSData *selection = [NSPropertyListSerialization dataWithPropertyList:record.requestedParts
                 format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
             NSString *key = [NSString stringWithFormat:@"%@|%@|%@", record.bundleIdentifier ?: @"",

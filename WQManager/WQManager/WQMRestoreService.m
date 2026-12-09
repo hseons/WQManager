@@ -762,6 +762,31 @@ static WQMBackupRecord *WQMRestoreCloseJournal(NSDictionary *journal, NSString *
     return kept;
 }
 
+/// A restore that finished, but stopped before its safety backup moved into the library,
+/// left a Committed journal (WQMRestoreCloseJournal): the move is finished here, before the
+/// next restore or repair. A staged backup that is not registered as this restore's safety
+/// backup is not promoted; launch housekeeping removes it once its journal is gone.
+static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^report)(NSString *))
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSDictionary *journal in WQMRestoreJournals()) {
+        if (![journal[@"State"] isEqualToString:@"Committed"]) continue;
+        id restoreID = journal[@"RestoreID"];
+        if (WQMRestoreIDValid(restoreID)) {
+            NSString *staged = WQMRestoreSafetyPath(restoreID);
+            WQMBackupRecord *safety = [WQMBackupRecord recordAtPath:staged error:nil];
+            BOOL registered = safety && [safety.safetyFor isEqualToString:restoreID] &&
+                [WQMBackupRegistry originForPath:staged fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:safety.manifestFingerprint]]
+                    == WQMBackupOriginSafety;
+            if (registered && !WQMRestoreKeepSafety(safety, restoreID, load, report, NULL)) continue;   // still needed: keep the journal
+            [fm removeItemAtPath:[WQMBackupStorage.stagingPath stringByAppendingPathComponent:
+                [kWQMRestoreStagingPrefix stringByAppendingString:restoreID]] error:nil];
+            wq_log(@"restore %@: finished committed journal (%@)", restoreID, registered ? @"safety kept" : @"nothing to keep");
+        }
+        (void)WQMRestoreRemoveJournal(journal[@"JournalPath"]);
+    }
+}
+
 @implementation WQMRestoreService
 
 + (NSProgress *)inspectBackup:(WQMBackupRecord *)backup
@@ -880,6 +905,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
 
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
+        WQMRestoreFinishCommittedJournals(load, report);
         for (NSDictionary *journal in WQMRestoreJournals()) {
             NSString *state = journal[@"State"];
             if ([state isEqualToString:@"Active"]) {
@@ -1190,6 +1216,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
     };
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
+        WQMRestoreFinishCommittedJournals(load, report);
         NSDictionary *active = nil;
         for (NSDictionary *journal in WQMRestoreJournals()) {
             if ([journal[@"State"] isEqualToString:@"Active"]) {
