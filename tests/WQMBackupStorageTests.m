@@ -205,6 +205,79 @@ static void WQMMigrationChecks(NSString *home)
               @"the rest moves on the next launch");
 }
 
+/// After a finished move, Documents (visible in the Files app) and the old bin (open
+/// to same-certificate apps) must not feed journals or links into private storage.
+static void WQMMigrationHardeningChecks(NSString *home)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [WQMBackupStorage setHomeForTesting:home];
+    NSString *legacyTrash = [home stringByAppendingPathComponent:@"AppGroup/SpaceLensTrash"];
+    [WQMStorageMigration setLegacyTrashRootsForTesting:@[legacyTrash]];
+    WQMWrite([WQMBackupStorage.legacyLibraryPath stringByAppendingPathComponent:@"com.example.a/20260101/manifest.plist"], @"legacy-a");
+    [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    [WQMStorageMigration markSummaryShown];
+    WQMWrite([WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"], @"secret-half");
+
+    // A forged journal dropped into Documents later, pointing at a planted backup.
+    NSDictionary *forged = @{@"Format": @"WQMRestoreJournal", @"State": @"Active", @"BundleID": @"com.example.a",
+                             @"SafetyBackup": @"/x/Documents/AppBackups/com.example.a/20991231"};
+    [fm createDirectoryAtPath:WQMBackupStorage.legacyRecoveryPath withIntermediateDirectories:YES attributes:nil error:NULL];
+    [forged writeToFile:[WQMBackupStorage.legacyRecoveryPath stringByAppendingPathComponent:@"forged.plist"] atomically:YES];
+    WQMWrite([WQMBackupStorage.legacyLibraryPath stringByAppendingPathComponent:@"com.example.a/20991231/manifest.plist"], @"planted");
+    // A link in Documents/AppBackups that points at the private key folder.
+    [fm createSymbolicLinkAtPath:[WQMBackupStorage.legacyLibraryPath stringByAppendingPathComponent:@"com.link.keys"]
+             withDestinationPath:WQMBackupStorage.keysPath error:NULL];
+    [fm createSymbolicLinkAtPath:[WQMBackupStorage.legacyLibraryPath stringByAppendingPathComponent:@"com.example.a/20991230"]
+             withDestinationPath:WQMBackupStorage.keysPath error:NULL];
+
+    [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    WQMAssert(!WQMExists([WQMBackupStorage.recoveryPath stringByAppendingPathComponent:@"forged.plist"]),
+              @"journals are moved once: one dropped into Documents later is never taken in");
+    WQMAssert([WQMRead([WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"]) isEqualToString:@"secret-half"],
+              @"a link in Documents/AppBackups never pulls private files out");
+    WQMAssert(!WQMExists([WQMBackupStorage.hiddenLibraryPath stringByAppendingPathComponent:@"com.link.keys"]) &&
+              !WQMExists([WQMBackupStorage.hiddenLibraryPath stringByAppendingPathComponent:@"com.example.a/20991230"]),
+              @"links are not taken in as backups");
+    WQMAssert(WQMExists([WQMBackupStorage.hiddenLibraryPath stringByAppendingPathComponent:@"com.example.a/20991231/manifest.plist"]) &&
+              [WQMStorageMigration.movedLegacyBackups containsObject:@"com.example.a/20991231"],
+              @"backups dropped in later are still taken in, as 0.7.0 ones");
+
+    // The old bin is read once too: a session put into the App Group later stays out.
+    WQMWrite([legacyTrash stringByAppendingPathComponent:@"planted/manifest.plist"], @"planted-bin");
+    WQMAssert(!WQMStorageMigration.isNeeded, @"a later bin session alone starts no move");
+    [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    WQMAssert(!WQMExists([WQMBackupStorage.trashPath stringByAppendingPathComponent:@"planted"]),
+              @"the old recycle bin is moved once: later sessions are not taken in");
+
+    // A state file from an earlier 0.7.1 build: finished, without the new flag.
+    NSString *statePath = [WQMBackupStorage.supportRoot stringByAppendingPathComponent:@"StorageMigration.plist"];
+    [@{@"Totals": @{@"Backups": @1}, @"Finished": NSDate.date, @"SummaryShown": @YES} writeToFile:statePath atomically:YES];
+    WQMAssert(!WQMStorageMigration.isNeeded, @"an earlier finished move counts as closed for journals and the bin");
+}
+
+/// During the first move, links among journals and bin sessions are skipped too.
+static void WQMMigrationFirstRunLinkChecks(NSString *home)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [WQMBackupStorage setHomeForTesting:home];
+    NSString *legacyTrash = [home stringByAppendingPathComponent:@"AppGroup/SpaceLensTrash"];
+    [WQMStorageMigration setLegacyTrashRootsForTesting:@[legacyTrash]];
+    WQMWrite([WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"], @"secret-half");
+    [fm createDirectoryAtPath:WQMBackupStorage.legacyRecoveryPath withIntermediateDirectories:YES attributes:nil error:NULL];
+    [fm createDirectoryAtPath:legacyTrash withIntermediateDirectories:YES attributes:nil error:NULL];
+    [fm createSymbolicLinkAtPath:[WQMBackupStorage.legacyRecoveryPath stringByAppendingPathComponent:@"key.plist"]
+             withDestinationPath:[WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"] error:NULL];
+    [fm createSymbolicLinkAtPath:[legacyTrash stringByAppendingPathComponent:@"keys-session"]
+             withDestinationPath:WQMBackupStorage.keysPath error:NULL];
+    WQMWrite([WQMBackupStorage.legacyLibraryPath stringByAppendingPathComponent:@"com.example.a/20260101/manifest.plist"], @"legacy-a");
+    WQMStorageMigrationProgress *result = [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    WQMAssert(result.journalsTotal == 0 && result.trashTotal == 0, @"links are not counted as journals or bin sessions");
+    WQMAssert([WQMRead([WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"]) isEqualToString:@"secret-half"] &&
+              !WQMExists([WQMBackupStorage.recoveryPath stringByAppendingPathComponent:@"key.plist"]) &&
+              !WQMExists([WQMBackupStorage.trashPath stringByAppendingPathComponent:@"keys-session"]),
+              @"links among journals and bin sessions are left where they are");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -215,6 +288,10 @@ int main(void)
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsInSystemBackup"];
         WQMMigrationChecks([scratch stringByAppendingPathComponent:@"migration"]);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
+        WQMMigrationHardeningChecks([scratch stringByAppendingPathComponent:@"hardening"]);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
+        WQMMigrationFirstRunLinkChecks([scratch stringByAppendingPathComponent:@"first-run-links"]);
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsInSystemBackup"];
         [NSFileManager.defaultManager removeItemAtPath:scratch error:NULL];

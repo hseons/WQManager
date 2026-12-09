@@ -11,6 +11,10 @@ static NSString *const kWQMMovedKey = @"Moved";          // "bundle/name" in the
 static NSString *const kWQMRenamedKey = @"Renamed";      // legacy "bundle/name" → library "bundle/name"
 static NSString *const kWQMFinishedKey = @"Finished";
 static NSString *const kWQMSummaryShownKey = @"SummaryShown";
+/// Set once the first move finished. From then on the old journal folder and the old
+/// recycle bin are never read again: Documents is open to the Files app and the App
+/// Group to same-certificate apps, so anything there later is not ours to take in.
+static NSString *const kWQMLegacyClosedKey = @"LegacyClosed";
 static NSString *const kWQMVerificationFolder = @".verification";
 static NSString *const kWQMRestoreFormat = @"WQMRestoreJournal";
 
@@ -61,6 +65,25 @@ static BOOL gWQMMigrationRunning;
 
 #pragma mark - What is left
 
+/// A folder itself, never a link to one: a link in Documents could point at Keys.
+static BOOL WQMIsRealDirectory(NSString *path)
+{
+    struct stat info;
+    return lstat(path.fileSystemRepresentation, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+static BOOL WQMIsLink(NSString *path)
+{
+    struct stat info;
+    return lstat(path.fileSystemRepresentation, &info) == 0 && S_ISLNK(info.st_mode);
+}
+
++ (BOOL)legacyClosed:(NSDictionary *)state
+{
+    // A state written by an earlier 0.7.1 build that finished counts as closed too.
+    return [state[kWQMLegacyClosedKey] boolValue] || state[kWQMFinishedKey] != nil;
+}
+
 + (NSArray<NSString *> *)visibleNamesIn:(NSString *)directory
 {
     NSMutableArray<NSString *> *names = [NSMutableArray new];
@@ -75,11 +98,12 @@ static BOOL gWQMMigrationRunning;
 {
     NSString *root = WQMBackupStorage.legacyLibraryPath;
     NSMutableArray<NSString *> *backups = [NSMutableArray new];
+    if (!WQMIsRealDirectory(root)) return backups;
     for (NSString *bundle in [self visibleNamesIn:root]) {
-        BOOL directory = NO;
         NSString *bundlePath = [root stringByAppendingPathComponent:bundle];
-        if (![NSFileManager.defaultManager fileExistsAtPath:bundlePath isDirectory:&directory] || !directory) continue;
+        if (!WQMIsRealDirectory(bundlePath)) continue;
         for (NSString *name in [self visibleNamesIn:bundlePath]) {
+            if (WQMIsLink([bundlePath stringByAppendingPathComponent:name])) continue;
             [backups addObject:[bundle stringByAppendingPathComponent:name]];
         }
     }
@@ -89,8 +113,12 @@ static BOOL gWQMMigrationRunning;
 + (NSArray<NSString *> *)legacyJournals
 {
     NSMutableArray<NSString *> *journals = [NSMutableArray new];
-    for (NSString *name in [self visibleNamesIn:WQMBackupStorage.legacyRecoveryPath]) {
-        if ([name.pathExtension isEqualToString:@"plist"]) [journals addObject:name];
+    NSString *root = WQMBackupStorage.legacyRecoveryPath;
+    if ([self legacyClosed:self.loadState] || !WQMIsRealDirectory(root)) return journals;
+    for (NSString *name in [self visibleNamesIn:root]) {
+        if ([name.pathExtension isEqualToString:@"plist"] && !WQMIsLink([root stringByAppendingPathComponent:name])) {
+            [journals addObject:name];
+        }
     }
     return journals;
 }
@@ -98,9 +126,14 @@ static BOOL gWQMMigrationRunning;
 + (NSArray<NSString *> *)legacyTrashSessions
 {
     NSMutableArray<NSString *> *sessions = [NSMutableArray new];
+    if ([self legacyClosed:self.loadState]) return sessions;
     for (NSString *root in self.legacyTrashRoots) {
-        if ([root.stringByStandardizingPath isEqualToString:WQMBackupStorage.trashPath.stringByStandardizingPath]) continue;
-        for (NSString *name in [self visibleNamesIn:root]) [sessions addObject:[root stringByAppendingPathComponent:name]];
+        if ([root.stringByStandardizingPath isEqualToString:WQMBackupStorage.trashPath.stringByStandardizingPath] ||
+            !WQMIsRealDirectory(root)) continue;
+        for (NSString *name in [self visibleNamesIn:root]) {
+            NSString *session = [root stringByAppendingPathComponent:name];
+            if (!WQMIsLink(session)) [sessions addObject:session];
+        }
     }
     return sessions;
 }
@@ -158,14 +191,15 @@ static BOOL gWQMMigrationRunning;
     NSMutableArray<NSString *> *moved = [state[kWQMMovedKey] mutableCopy] ?: [NSMutableArray new];
     NSMutableDictionary<NSString *, NSString *> *renamed = [state[kWQMRenamedKey] mutableCopy] ?: [NSMutableDictionary new];
 
+    if (!WQMIsRealDirectory(legacy)) return;
     for (NSString *bundle in [self visibleNamesIn:legacy]) {
         NSString *bundlePath = [legacy stringByAppendingPathComponent:bundle];
-        BOOL directory = NO;
-        if (![manager fileExistsAtPath:bundlePath isDirectory:&directory] || !directory) continue;
+        if (!WQMIsRealDirectory(bundlePath)) continue;
         NSString *targetBundle = [library stringByAppendingPathComponent:bundle];
         [manager createDirectoryAtPath:targetBundle withIntermediateDirectories:YES attributes:nil error:NULL];
         for (NSString *name in [manager contentsOfDirectoryAtPath:bundlePath error:NULL] ?: @[]) {
             NSString *source = [bundlePath stringByAppendingPathComponent:name];
+            if (WQMIsLink(source)) continue;
             if ([name hasPrefix:@"."]) {
                 // An interrupted backup's staging folder: housekeeping clears it
                 // from the staging area later.
@@ -192,9 +226,11 @@ static BOOL gWQMMigrationRunning;
                 continue;
             }
             // When this device last verified it, kept beside the library.
-            NSString *record = [[legacyVerification stringByAppendingPathComponent:bundle]
-                                stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"plist"]];
-            if ([manager fileExistsAtPath:record]) {
+            NSString *recordFolder0 = [legacyVerification stringByAppendingPathComponent:bundle];
+            NSString *record = [recordFolder0 stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"plist"]];
+            struct stat recordInfo;
+            if (WQMIsRealDirectory(legacyVerification) && WQMIsRealDirectory(recordFolder0) &&
+                lstat(record.fileSystemRepresentation, &recordInfo) == 0 && S_ISREG(recordInfo.st_mode)) {
                 NSString *recordFolder = [[library stringByAppendingPathComponent:kWQMVerificationFolder]
                                           stringByAppendingPathComponent:bundle];
                 [manager createDirectoryAtPath:recordFolder withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -210,7 +246,8 @@ static BOOL gWQMMigrationRunning;
     // Verification records of backups that no longer exist, and the folder itself.
     [manager removeItemAtPath:legacyVerification error:NULL];
     for (NSString *name in [manager contentsOfDirectoryAtPath:legacy error:NULL] ?: @[]) {
-        if (![name hasPrefix:@"."] || [name isEqualToString:@".DS_Store"]) continue;
+        if (![name hasPrefix:@"."] || [name isEqualToString:@".DS_Store"] ||
+            WQMIsLink([legacy stringByAppendingPathComponent:name])) continue;
         (void)[self moveItem:[legacy stringByAppendingPathComponent:name]
                           to:[staging stringByAppendingPathComponent:[self freeNameFor:name inDirectory:staging]]];
     }
@@ -238,8 +275,10 @@ static BOOL gWQMMigrationRunning;
     NSString *legacy = WQMBackupStorage.legacyRecoveryPath;
     NSString *recovery = WQMBackupStorage.recoveryPath;
     NSDictionary *renamed = state[kWQMRenamedKey] ?: @{};
+    if ([self legacyClosed:state] || !WQMIsRealDirectory(legacy)) return;
     for (NSString *name in [manager contentsOfDirectoryAtPath:legacy error:NULL] ?: @[]) {
         NSString *source = [legacy stringByAppendingPathComponent:name];
+        if (WQMIsLink(source)) continue;
         NSString *target = [recovery stringByAppendingPathComponent:[self freeNameFor:name inDirectory:recovery]];
         BOOL journal = ![name hasPrefix:@"."] && [name.pathExtension isEqualToString:@"plist"];
         NSDictionary *contents = journal ? [NSDictionary dictionaryWithContentsOfFile:source] : nil;
@@ -314,6 +353,7 @@ static BOOL gWQMMigrationRunning;
         progress.resumed = YES;
     } else {
         totals = @{@"Backups": @(backupsLeft), @"Journals": @(journalsLeft), @"Trash": @(trashLeft)};
+        if ([self legacyClosed:state]) state[kWQMLegacyClosedKey] = @YES;
         [state removeObjectForKey:kWQMFinishedKey];
         [state removeObjectForKey:kWQMSummaryShownKey];
         state[kWQMTotalsKey] = totals;
@@ -335,6 +375,7 @@ static BOOL gWQMMigrationRunning;
     [self moveTrashWithProgress:progress report:report failures:failures];
     progress.failures = failures;
     state[kWQMFinishedKey] = NSDate.date;
+    state[kWQMLegacyClosedKey] = @YES;
     [self saveState:state];
     @synchronized (self) { gWQMMigrationRunning = NO; }
     return progress;
