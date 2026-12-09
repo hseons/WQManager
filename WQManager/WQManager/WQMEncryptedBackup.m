@@ -930,6 +930,12 @@ static double WQMSeconds(uint64_t start)
     return YES;
 }
 
+- (NSArray<NSDictionary *> *)keyWraps
+{
+    NSArray *wraps = self.header[@"KeyWraps"];
+    return [wraps isKindOfClass:NSArray.class] ? wraps : @[];
+}
+
 - (NSData *)fingerprint
 {
     NSMutableData *both = [[NSData dataWithContentsOfFile:[self.path stringByAppendingPathComponent:kWQMHeaderFile]] mutableCopy];

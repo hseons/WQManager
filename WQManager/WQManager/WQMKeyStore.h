@@ -82,6 +82,40 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 /// without revealing M (§5.7).
 + (NSData *)keyIDForDeviceKey:(NSData *)deviceKey;
 
+#pragma mark Verification (docs/BACKUP_ENCRYPTION_PLAN.md §5.4)
+
+/// Whether opening the key needs Face ID, Touch ID or the passcode (the enclave key carries
+/// user presence).
+@property (class, nonatomic, readonly) BOOL verificationEnabled;
+/// Turns verification on or off: Sk is opened with `context` (already evaluated when
+/// verification is on), sealed to a new enclave key with or without user presence, read
+/// back, and only then the old enclave key goes. M does not change.
++ (BOOL)setVerificationEnabled:(BOOL)enabled context:(nullable LAContext *)context
+                         error:(NSError *_Nullable *_Nullable)error;
+/// The context one operation was verified with (a backup, a restore, a browse): every key
+/// read during it uses this instead of asking again. Nil ends it.
++ (void)setOperationContext:(nullable LAContext *)context;
+
+/// The first device key, with or without verification (the first-time question, §5.4).
++ (nullable NSMutableData *)createDeviceKeyWithVerification:(BOOL)verification context:(nullable LAContext *)context
+                                                     error:(NSError *_Nullable *_Nullable)error;
+/// The key was lost: what is left goes and a new key is made, whatever encrypted backups
+/// remain (the person was told they will not open again, §5.6).
++ (nullable NSMutableData *)replaceLostDeviceKeyWithVerification:(BOOL)verification context:(nullable LAContext *)context
+                                                          error:(NSError *_Nullable *_Nullable)error;
+
+#pragma mark Changing the key (§5.6)
+
+/// A new key is being switched to: made, not yet in use (WQMKeyChange finishes it).
+@property (class, nonatomic, readonly) BOOL hasPendingKeyChange;
+/// The key being switched to: made now (with the current verification setting) or, after an
+/// interruption, read back. The current key stays in use until -commitKeyChange.
++ (nullable NSMutableData *)nextDeviceKeyWithContext:(nullable LAContext *)context error:(NSError *_Nullable *_Nullable)error;
+/// The new key becomes the key; the old halves and enclave key go.
++ (BOOL)commitKeyChangeWithError:(NSError *_Nullable *_Nullable)error;
+/// The version of the key being switched to; 0 when none is.
+@property (class, nonatomic, readonly) NSUInteger pendingKeyVersion;
+
 + (void)setBackendForTesting:(nullable id<WQMKeyStoreBackend>)backend;
 
 @end

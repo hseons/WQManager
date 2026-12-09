@@ -15,6 +15,7 @@
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
+#import "WQMKeyChange.h"
 #import <stdarg.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
@@ -907,6 +908,19 @@ int main(int argc, char **argv) { @autoreleasepool {
             Check(Wait(^BOOL{ return finished; }) && !nowSealed && [NSFileManager.defaultManager fileExistsAtPath:damagedPlain.path],
                   @"a backup that does not match its manifest is not encrypted and is kept");
         }
+        // Resetting the key (§5.6): every encrypted backup is handed over to the new key.
+        NSData *oldKeyID = [WQMEncryptedBackup deviceKeyIDAtPath:listed.path];
+        __block BOOL keyChanged = NO;
+        __block NSUInteger notHandedOver = 99;
+        finished = NO;
+        [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+            keyChanged = changed; notHandedOver = skipped; finished = YES;
+        }];
+        Check(Wait(^BOOL{ return finished; }) && keyChanged && notHandedOver == 0 && oldKeyID &&
+              ![[WQMEncryptedBackup deviceKeyIDAtPath:listed.path] isEqualToData:oldKeyID], @"the key reset hands every encrypted backup to a new key");
+        WQMBackupRecord *afterReset = [WQMBackupRecord encryptedRecordAtPath:listed.path];
+        Check(afterReset.origin == WQMBackupOriginLocal && [WQMEncryptedBackupReader readerForBackup:afterReset error:nil] &&
+              !WQMKeyStore.hasPendingKeyChange, @"after the reset it still opens and is still registered as made here");
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];

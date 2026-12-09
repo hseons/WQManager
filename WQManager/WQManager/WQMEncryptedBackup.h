@@ -141,6 +141,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 
 /// New summary (note, protected flag), under a new random identifier (§6.3).
 - (BOOL)replaceSummary:(NSDictionary *)summary error:(NSError *_Nullable *_Nullable)error;
+/// The header's key wraps as they are (the device wrap, later password wraps).
+@property (nonatomic, readonly) NSArray<NSDictionary *> *keyWraps;
 /// New key wraps (export, key reset), made with +wrapContentKey:… for this backup.
 - (BOOL)replaceKeyWraps:(NSArray<NSDictionary *> *)wraps error:(NSError *_Nullable *_Nullable)error;
 

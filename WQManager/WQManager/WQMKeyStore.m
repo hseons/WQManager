@@ -14,6 +14,19 @@ static NSString *const kWQMBlobVersion = @"Version";
 static NSString *const kWQMBlobKeyVersion = @"KeyVersion";
 static NSString *const kWQMBlobWrapped = @"Wrapped";
 static NSString *const kWQMBlobHalf = @"Half";
+/// The keychain half's enclave key carries user presence (verification on).
+static NSString *const kWQMBlobPresence = @"Presence";
+/// Which enclave key seals it: turning verification on or off makes a new one (§5.4).
+static NSString *const kWQMBlobGeneration = @"Gen";
+static NSString *const kWQMNextKeyFile = @"device.next.key";
+static LAContext *gWQMOperationContext;
+
+/// The backend names enclave keys by a number: the key version for the first one (as
+/// before), version + 10000 × generation after verification was switched.
+static NSUInteger WQMEnclaveSlot(NSUInteger version, NSDictionary *blob)
+{
+    return version + 10000 * [blob[kWQMBlobGeneration] unsignedIntegerValue];
+}
 static const NSUInteger kWQMHalfLength = 32;
 
 static id<WQMKeyStoreBackend> gWQMKeyStoreBackend;
@@ -215,7 +228,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
         NSError *blobError = nil;
         NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:&blobError];
         if (!blob && blobError) return WQMKeyStoreStateUnavailable;
-        if ([blob[kWQMBlobWrapped] boolValue] && ![self.backend enclaveKeyForVersion:version context:nil]) {
+        if ([blob[kWQMBlobWrapped] boolValue] && ![self.backend enclaveKeyForVersion:WQMEnclaveSlot(version, blob) context:nil]) {
             return WQMKeyStoreStateLost;
         }
         return WQMKeyStoreStateReady;
@@ -258,7 +271,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     NSData *stored = blob[kWQMBlobHalf];
     if (![blob[kWQMBlobWrapped] boolValue]) return stored.length == kWQMHalfLength ? stored : nil;
-    id key = [self.backend enclaveKeyForVersion:version context:context];
+    id key = [self.backend enclaveKeyForVersion:WQMEnclaveSlot(version, blob) context:context];
     if (!key) {
         if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
         return nil;
@@ -274,7 +287,22 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 
 + (NSMutableData *)readDeviceKeyWithContext:(LAContext *)context error:(NSError **)error
 {
-    NSDictionary *file = self.fileHalf;
+    return [self readDeviceKeyFromFile:self.filePath context:context error:error];
+}
+
++ (NSDictionary *)fileHalfAtPath:(NSString *)path
+{
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSDictionary *plist = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+    if (![plist isKindOfClass:NSDictionary.class] || ![plist[kWQMBlobHalf] isKindOfClass:NSData.class] ||
+        [plist[kWQMBlobHalf] length] != kWQMHalfLength || [plist[kWQMBlobKeyVersion] integerValue] <= 0) return nil;
+    return plist;
+}
+
++ (NSMutableData *)readDeviceKeyFromFile:(NSString *)path context:(LAContext *)context error:(NSError **)error
+{
+    context = context ?: gWQMOperationContext;
+    NSDictionary *file = [path isEqualToString:self.filePath] ? self.fileHalf : [self fileHalfAtPath:path];
     NSUInteger version = [file[kWQMBlobKeyVersion] unsignedIntegerValue];
     NSError *readError = nil;
     NSDictionary *blob = version ? [self keychainBlobForVersion:version context:context error:&readError] : nil;
@@ -291,6 +319,11 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 }
 
 + (BOOL)writeFileHalf:(NSData *)half version:(NSUInteger)version error:(NSError **)error
+{
+    return [self writeFileHalf:half version:version toPath:self.filePath error:error];
+}
+
++ (BOOL)writeFileHalf:(NSData *)half version:(NSUInteger)version toPath:(NSString *)destination error:(NSError **)error
 {
     NSString *directory = WQMBackupStorage.keysPath;
     NSFileManager *manager = NSFileManager.defaultManager;
@@ -311,7 +344,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     if (fd >= 0) close(fd);
     if (written) {
         [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionComplete} ofItemAtPath:temporary error:NULL];
-        written = rename(temporary.fileSystemRepresentation, self.filePath.fileSystemRepresentation) == 0;
+        written = rename(temporary.fileSystemRepresentation, destination.fileSystemRepresentation) == 0;
     }
     if (!written) {
         unlink(temporary.fileSystemRepresentation);
@@ -319,13 +352,19 @@ static NSString *WQMKeychainAccount(NSUInteger version)
                                         [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil]);
         return NO;
     }
-    [[NSURL fileURLWithPath:self.filePath] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    [[NSURL fileURLWithPath:destination] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
     return YES;
 }
 
 /// Makes Sk, Sf and (where possible) the enclave key, stores them, reads both back,
 /// and only then hands out M. On any failure everything made here is removed.
 + (NSMutableData *)createDeviceKeyWithContext:(LAContext *)context error:(NSError **)error
+{
+    return [self createDeviceKeyWithPresence:NO filePath:self.filePath context:context error:error];
+}
+
++ (NSMutableData *)createDeviceKeyWithPresence:(BOOL)presence filePath:(NSString *)filePath
+                                       context:(LAContext *)context error:(NSError **)error
 {
     id<WQMKeyStoreBackend> backend = self.backend;
     NSUInteger version = 1;
@@ -340,14 +379,14 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     void (^undo)(void) = ^{
         [backend deleteKeychainHalfForVersion:version];
         [backend deleteEnclaveKeyForVersion:version];
-        [NSFileManager.defaultManager removeItemAtPath:self.filePath error:NULL];
+        [NSFileManager.defaultManager removeItemAtPath:filePath error:NULL];
     };
     NSData *stored = keychainHalf;
     BOOL wrapped = NO;
     if (backend.enclaveAvailable) {
         // One left by a creation that stopped halfway would make this one fail.
         [backend deleteEnclaveKeyForVersion:version];
-        id key = [backend createEnclaveKeyForVersion:version userPresence:NO error:&failure];
+        id key = [backend createEnclaveKeyForVersion:version userPresence:presence error:&failure];
         stored = key ? [backend enclaveEncrypt:keychainHalf key:key error:&failure] : nil;
         if (!stored) {
             undo();
@@ -357,16 +396,17 @@ static NSString *WQMKeychainAccount(NSUInteger version)
         wrapped = YES;
     }
     NSData *blob = [NSPropertyListSerialization dataWithPropertyList:@{kWQMBlobVersion: @1, kWQMBlobWrapped: @(wrapped),
-                                                                       kWQMBlobHalf: stored}
+                                                                       kWQMBlobHalf: stored, kWQMBlobPresence: @(presence && wrapped),
+                                                                       kWQMBlobGeneration: @0}
                                                               format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     if (![backend storeKeychainHalf:blob version:version error:&failure] ||
-        ![self writeFileHalf:fileHalf version:version error:&failure]) {
+        ![self writeFileHalf:fileHalf version:version toPath:filePath error:&failure]) {
         undo();
         if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed, failure);
         return nil;
     }
     NSMutableData *expected = [self combineKeychainHalf:keychainHalf fileHalf:fileHalf];
-    NSMutableData *readBack = [self readDeviceKeyWithContext:context error:&failure];
+    NSMutableData *readBack = [self readDeviceKeyFromFile:filePath context:context error:&failure];
     if (!readBack || ![readBack isEqualToData:expected]) {
         undo();
         [expected resetBytesInRange:NSMakeRange(0, expected.length)];
@@ -400,10 +440,175 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     id<WQMKeyStoreBackend> backend = self.backend;
     for (NSNumber *version in backend.keychainHalfVersions ?: @[]) {
-        [backend deleteKeychainHalfForVersion:version.unsignedIntegerValue];
+        NSDictionary *blob = [self keychainBlobForVersion:version.unsignedIntegerValue context:nil error:NULL];
+        [backend deleteEnclaveKeyForVersion:WQMEnclaveSlot(version.unsignedIntegerValue, blob)];
         [backend deleteEnclaveKeyForVersion:version.unsignedIntegerValue];
+        [backend deleteKeychainHalfForVersion:version.unsignedIntegerValue];
     }
     [NSFileManager.defaultManager removeItemAtPath:self.filePath error:NULL];
+}
+
+#pragma mark Verification
+
++ (void)setOperationContext:(LAContext *)context
+{
+    @synchronized (self) { gWQMOperationContext = context; }
+}
+
++ (BOOL)verificationEnabled
+{
+    NSUInteger version = self.keyVersion;
+    if (!version) return NO;
+    NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:NULL];
+    return [blob[kWQMBlobWrapped] boolValue] && [blob[kWQMBlobPresence] boolValue];
+}
+
++ (BOOL)setVerificationEnabled:(BOOL)enabled context:(LAContext *)context error:(NSError **)error
+{
+    @synchronized (self) {
+        id<WQMKeyStoreBackend> backend = self.backend;
+        NSUInteger version = self.keyVersion;
+        NSData *raw = version ? [backend keychainHalfForVersion:version context:nil error:NULL] : nil;
+        NSDictionary *blob = version ? [self keychainBlobForVersion:version context:nil error:NULL] : nil;
+        if (!blob || !raw) {
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
+            return NO;
+        }
+        if (![blob[kWQMBlobWrapped] boolValue]) {
+            // Without a Secure Enclave there is nothing to carry user presence.
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorEnclaveFailed, nil);
+            return NO;
+        }
+        if ([blob[kWQMBlobPresence] boolValue] == enabled) return YES;
+        NSError *failure = nil;
+        NSMutableData *keychainHalf = [[self keychainHalfFromBlob:blob version:version context:context ?: gWQMOperationContext
+                                                            error:&failure] mutableCopy];
+        if (!keychainHalf) {
+            if (error) *error = failure;
+            return NO;
+        }
+        NSUInteger generation = [blob[kWQMBlobGeneration] unsignedIntegerValue] + 1;
+        NSUInteger oldSlot = WQMEnclaveSlot(version, blob), newSlot = version + 10000 * generation;
+        [backend deleteEnclaveKeyForVersion:newSlot];
+        id key = [backend createEnclaveKeyForVersion:newSlot userPresence:enabled error:&failure];
+        NSData *sealed = key ? [backend enclaveEncrypt:keychainHalf key:key error:&failure] : nil;
+        NSData *newBlob = sealed ? [NSPropertyListSerialization dataWithPropertyList:@{kWQMBlobVersion: @1, kWQMBlobWrapped: @YES,
+            kWQMBlobHalf: sealed, kWQMBlobPresence: @(enabled), kWQMBlobGeneration: @(generation)}
+                                                                             format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL] : nil;
+        BOOL stored = newBlob && [backend storeKeychainHalf:newBlob version:version error:&failure];
+        // Read back through the new enclave key before the old one goes.
+        NSDictionary *file = self.fileHalf;
+        NSMutableData *expected = [self combineKeychainHalf:keychainHalf fileHalf:file[kWQMBlobHalf]];
+        NSMutableData *readBack = stored ? [self readDeviceKeyWithContext:context error:&failure] : nil;
+        BOOL same = readBack && [readBack isEqualToData:expected];
+        [keychainHalf resetBytesInRange:NSMakeRange(0, keychainHalf.length)];
+        [expected resetBytesInRange:NSMakeRange(0, expected.length)];
+        [readBack resetBytesInRange:NSMakeRange(0, readBack.length)];
+        if (!same) {
+            if (stored) [backend storeKeychainHalf:raw version:version error:NULL];   // the old blob back
+            [backend deleteEnclaveKeyForVersion:newSlot];
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorReadBackFailed, failure);
+            return NO;
+        }
+        [backend deleteEnclaveKeyForVersion:oldSlot];
+        return YES;
+    }
+}
+
++ (NSMutableData *)createDeviceKeyWithVerification:(BOOL)verification context:(LAContext *)context error:(NSError **)error
+{
+    @synchronized (self) {
+        WQMKeyStoreState state = self.state;
+        if (state == WQMKeyStoreStateReady) return [self readDeviceKeyWithContext:context error:error];
+        if (state == WQMKeyStoreStateUnavailable) {
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+            return nil;
+        }
+        if (state == WQMKeyStoreStateLost) {
+            if (self.libraryHasEncryptedBackups) {
+                if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
+                return nil;
+            }
+            [self removeLeftovers];
+        }
+        return [self createDeviceKeyWithPresence:verification && self.backend.enclaveAvailable filePath:self.filePath
+                                         context:context error:error];
+    }
+}
+
++ (NSMutableData *)replaceLostDeviceKeyWithVerification:(BOOL)verification context:(LAContext *)context error:(NSError **)error
+{
+    @synchronized (self) {
+        if (self.state == WQMKeyStoreStateUnavailable) {
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+            return nil;
+        }
+        [self removeLeftovers];
+        [NSFileManager.defaultManager removeItemAtPath:self.nextFilePath error:NULL];
+        return [self createDeviceKeyWithPresence:verification && self.backend.enclaveAvailable filePath:self.filePath
+                                         context:context error:error];
+    }
+}
+
+#pragma mark Changing the key
+
++ (NSString *)nextFilePath
+{
+    return [WQMBackupStorage.keysPath stringByAppendingPathComponent:kWQMNextKeyFile];
+}
+
++ (NSUInteger)pendingKeyVersion
+{
+    return [[self fileHalfAtPath:self.nextFilePath][kWQMBlobKeyVersion] unsignedIntegerValue];
+}
+
++ (BOOL)hasPendingKeyChange
+{
+    return [NSFileManager.defaultManager fileExistsAtPath:self.nextFilePath];
+}
+
++ (NSMutableData *)nextDeviceKeyWithContext:(LAContext *)context error:(NSError **)error
+{
+    @synchronized (self) {
+        if (self.hasPendingKeyChange) {
+            NSMutableData *pending = [self readDeviceKeyFromFile:self.nextFilePath context:context error:error];
+            if (pending) return pending;
+            // Made only halfway before: start that over.
+            NSUInteger version = [[self fileHalfAtPath:self.nextFilePath][kWQMBlobKeyVersion] unsignedIntegerValue];
+            if (version && version != self.keyVersion) {
+                [self.backend deleteKeychainHalfForVersion:version];
+                [self.backend deleteEnclaveKeyForVersion:version];
+            }
+            [NSFileManager.defaultManager removeItemAtPath:self.nextFilePath error:NULL];
+        }
+        return [self createDeviceKeyWithPresence:self.verificationEnabled filePath:self.nextFilePath context:context error:error];
+    }
+}
+
++ (BOOL)commitKeyChangeWithError:(NSError **)error
+{
+    @synchronized (self) {
+        NSDictionary *next = [self fileHalfAtPath:self.nextFilePath];
+        NSUInteger version = [next[kWQMBlobKeyVersion] unsignedIntegerValue];
+        if (!version) {
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorNotCreated, nil);
+            return NO;
+        }
+        if (rename(self.nextFilePath.fileSystemRepresentation, self.filePath.fileSystemRepresentation) != 0) {
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed, [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil]);
+            return NO;
+        }
+        int directory = open(WQMBackupStorage.keysPath.fileSystemRepresentation, O_RDONLY);
+        if (directory >= 0) { fsync(directory); close(directory); }
+        // Every other version goes, with its enclave key.
+        for (NSNumber *old in self.backend.keychainHalfVersions ?: @[]) {
+            if (old.unsignedIntegerValue == version) continue;
+            NSDictionary *blob = [self keychainBlobForVersion:old.unsignedIntegerValue context:nil error:NULL];
+            [self.backend deleteEnclaveKeyForVersion:WQMEnclaveSlot(old.unsignedIntegerValue, blob)];
+            [self.backend deleteKeychainHalfForVersion:old.unsignedIntegerValue];
+        }
+        return YES;
+    }
 }
 
 + (NSMutableData *)deviceKeyCreatingIfNeeded:(BOOL)create context:(LAContext *)context error:(NSError **)error
