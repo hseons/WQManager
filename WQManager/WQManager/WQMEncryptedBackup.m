@@ -2,6 +2,7 @@
 #import "WQMKeyStore.h"
 #import "WQManager-Swift.h"
 #import <CommonCrypto/CommonDigest.h>
+#include <TargetConditionals.h>
 #include <dirent.h>
 #include <mach/mach_time.h>
 #import <Security/Security.h>
@@ -18,6 +19,7 @@ static NSString *const kWQMIndexFile = @"index.enc";
 static NSString *const kWQMDataFolder = @"data";
 static NSString *const kWQMCipher = @"AES-256-GCM-STREAM-1MiB";
 static NSString *const kWQMWrapContext = @"WQManager backup key c1|";
+static void (^gWQMBeforeVerifyHook)(NSString *);
 static const NSUInteger kWQMMetadataIDLength = 16;
 
 #pragma mark - Small helpers
@@ -76,13 +78,34 @@ static BOOL WQMWriteAll(int fd, NSData *data)
     return YES;
 }
 
+/// A new file in protection class C (until first unlock). What goes into a container is
+/// already our own AES-GCM ciphertext; class B, which a CompleteUnlessOpen folder would
+/// hand down, costs about 40 ms per new file on a device (docs/BACKUP_ENCRYPTION_PLAN.md
+/// §12.5). Where classes are not supported (macOS tests), a plain open.
+static int WQMCreateClassC(NSString *path)
+{
+#if TARGET_OS_IPHONE
+    const int classC = 3;   // NSFileProtectionCompleteUntilFirstUserAuthentication
+    int fd = open_dprotected_np(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                                classC, 0, 0600);
+    if (fd >= 0 || errno == EEXIST) return fd;
+#endif
+    return open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+}
+
+/// Flushed to the storage itself, not only to the drive's cache, where supported.
+static BOOL WQMFullSync(int fd)
+{
+    return fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0;
+}
+
 /// Writes `data` next to `path`, flushes it, and renames it over `path`.
 static BOOL WQMReplaceFile(NSString *path, NSData *data, NSError **error)
 {
     NSString *temporary = [path.stringByDeletingLastPathComponent stringByAppendingPathComponent:
                            [NSString stringWithFormat:@".%@.tmp", NSUUID.UUID.UUIDString]];
-    int fd = open(temporary.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    BOOL ok = fd >= 0 && WQMWriteAll(fd, data) && fsync(fd) == 0;
+    int fd = WQMCreateClassC(temporary);
+    BOOL ok = fd >= 0 && WQMWriteAll(fd, data) && WQMFullSync(fd);
     if (fd >= 0) close(fd);
     if (ok) ok = rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation) == 0;
     if (!ok) {
@@ -273,6 +296,11 @@ static NSString *const kWQMEntryDigest = @"SHA256";
 + (NSString *)libraryFolderName
 {
     return @"_encrypted";
+}
+
++ (void)setBeforeVerifyHookForTesting:(void (^)(NSString *))hook
+{
+    gWQMBeforeVerifyHook = [hook copy];
 }
 
 + (BOOL)isSafeRelativePath:(NSString *)path
@@ -489,7 +517,7 @@ static double WQMSeconds(uint64_t start)
     double opened = WQMSeconds(start);
     start = mach_absolute_time();
     NSString *blockPath = [[data stringByAppendingPathComponent:[blockID substringToIndex:2]] stringByAppendingPathComponent:blockID];
-    int out = open(blockPath.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int out = WQMCreateClassC(blockPath);
     if (out < 0) {
         close(fd);
         if (error) *error = WQMEBPosix(file.relative);
@@ -502,7 +530,9 @@ static double WQMSeconds(uint64_t start)
     NSNumber *length = [WQMCrypto encryptStreamFrom:fd to:out key:WQMDerive(contentKey, @"file:", WQMUTF8(blockID))
                                              digest:&digest progress:progress error:&cryptoError];
     close(fd);
-    BOOL closed = close(out) == 0;
+    // On the storage before the plaintext copy can go (§12.5); the metadata written
+    // last is fully flushed, which takes these with it.
+    BOOL closed = (!length || fsync(out) == 0) && close(out) == 0;
     double encrypted = WQMSeconds(start);
     if (!length || !closed) {
         BOOL cancelled = [cryptoError.userInfo[NSDebugDescriptionErrorKey] isEqual:@"cancelled"];
@@ -611,6 +641,16 @@ static double WQMSeconds(uint64_t start)
         WQMReplaceFile([container stringByAppendingPathComponent:kWQMIndexFile], index, error) &&
         WQMReplaceFile([container stringByAppendingPathComponent:kWQMSummaryFile], sealedSummary, error) &&
         WQMReplaceFile([container stringByAppendingPathComponent:kWQMHeaderFile], WQMPlist(header), error);
+    stats.metadataSeconds = WQMSeconds(metadataStart);
+    // Read back before publishing: only a container that decrypts and matches its file
+    // table ever reaches the library, and only then is the plaintext copy removed (§12.5).
+    if (ok && gWQMBeforeVerifyHook) gWQMBeforeVerifyHook(container);
+    if (ok) {
+        uint64_t verifyStart = mach_absolute_time();
+        WQMEncryptedBackup *written = [self openAtPath:container contentKey:contentKey error:error];
+        ok = written && [written verifyWithProgress:progress error:error];
+        stats.verifySeconds = WQMSeconds(verifyStart);
+    }
     if (contentKey) [contentKey resetBytesInRange:NSMakeRange(0, contentKey.length)];
     NSString *folder = [library stringByAppendingPathComponent:self.libraryFolderName];
     NSString *final = [folder stringByAppendingPathComponent:backupID];
@@ -619,7 +659,6 @@ static double WQMSeconds(uint64_t start)
         if (error) *error = WQMEBPosix(final);
         ok = NO;
     }
-    stats.metadataSeconds = WQMSeconds(metadataStart);
     stats.wallSeconds = WQMSeconds(wallStart);
     if (!ok) {
         [manager removeItemAtPath:container error:NULL];

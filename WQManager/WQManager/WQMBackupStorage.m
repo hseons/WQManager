@@ -181,8 +181,11 @@ static NSString *WQMStandardized(NSString *path)
     }
 }
 
-/// Creates `path` if missing. New files inside inherit the folder's protection
-/// class; files cloned in keep their own (docs/BACKUP_ENCRYPTION_PLAN.md §12.1).
+/// Creates `path` if missing, in protection class C (until first unlock), which new
+/// files inside inherit; files cloned in keep their own (§12.1). Not class B: creating
+/// each file there costs about 40 ms on a device (docs/BACKUP_ENCRYPTION_PLAN.md §12.5),
+/// and backups pause when the phone locks anyway (§12.2). Folders made B by an earlier
+/// 0.7.1 build are set back to C here.
 + (BOOL)ensureDirectory:(NSString *)path excluded:(BOOL)excluded
 {
     NSFileManager *manager = NSFileManager.defaultManager;
@@ -190,7 +193,7 @@ static NSString *WQMStandardized(NSString *path)
         ![manager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL]) {
         return NO;
     }
-    [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionCompleteUnlessOpen} ofItemAtPath:path error:NULL];
+    [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication} ofItemAtPath:path error:NULL];
     if (excluded) {
         [[NSURL fileURLWithPath:path isDirectory:YES] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
     }

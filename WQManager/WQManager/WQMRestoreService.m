@@ -117,7 +117,8 @@ static BOOL WQMRestoreWriteJournal(NSDictionary *journal, NSString *path, NSErro
         if (count <= 0) { written = NO; failureErrno = errno; break; }
         offset += (NSUInteger)count;
     }
-    if (written && fsync(fd) != 0) { written = NO; failureErrno = errno; }
+    // Past the drive's cache too: the journal is what a rollback relies on.
+    if (written && fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0) { written = NO; failureErrno = errno; }
     close(fd);
     if (written && rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
         written = NO;

@@ -59,6 +59,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 /// Time spent in the caller's progress block (load pacing), across workers.
 @property (nonatomic) double progressSeconds;
 @property (nonatomic) double metadataSeconds;
+/// Reading the written container back and checking it before it is published.
+@property (nonatomic) double verifySeconds;
 @end
 
 /// An encrypted backup (§6): header.plist in the clear, summary.enc and index.enc,
@@ -81,7 +83,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 + (nullable NSData *)deviceKeyIDAtPath:(NSString *)path;
 
 /// Encrypts the `parts` of `source` (a staging tree) into a new container built in
-/// `staging`, then moves it to <library>/_encrypted/<BackupID>. Returns that path.
+/// `staging`, flushes it, reads it all back and checks it, and only then moves it to
+/// <library>/_encrypted/<BackupID>. Returns that path; nil when any step fails.
 /// `summary` is stored as given; the caller puts PartHashes and the rest in it.
 /// Files are encrypted in parallel. `progress` gets plaintext bytes done, from one
 /// worker at a time; returning NO cancels. `stats`, when given, is filled in.
@@ -134,6 +137,9 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 
 /// A file-table path that stays inside the backup.
 + (BOOL)isSafeRelativePath:(NSString *)path;
+
+/// Tests: called with the finished container, before it is read back and published.
++ (void)setBeforeVerifyHookForTesting:(nullable void (^)(NSString *container))hook;
 
 @end
 

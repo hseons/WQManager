@@ -281,7 +281,8 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     NSString *temporary = [directory stringByAppendingPathComponent:
                            [NSString stringWithFormat:@".%@.tmp", NSUUID.UUID.UUIDString]];
     int fd = open(temporary.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    BOOL written = fd >= 0 && write(fd, data.bytes, data.length) == (ssize_t)data.length && fsync(fd) == 0;
+    BOOL written = fd >= 0 && write(fd, data.bytes, data.length) == (ssize_t)data.length &&
+        (fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0);   // past the drive's cache too
     if (fd >= 0) close(fd);
     if (written) {
         [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionComplete} ofItemAtPath:temporary error:NULL];

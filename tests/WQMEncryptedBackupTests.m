@@ -270,6 +270,35 @@ int main(void)
                   [fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count == before,
                   @"and leaves nothing behind");
 
+        // A container that does not read back is never published.
+        __block NSString *broken = nil;
+        [WQMEncryptedBackup setBeforeVerifyHookForTesting:^(NSString *container) {
+            NSString *data = [container stringByAppendingPathComponent:@"data"];
+            for (NSString *folder in [fm contentsOfDirectoryAtPath:data error:NULL]) {
+                for (NSString *name in [fm contentsOfDirectoryAtPath:[data stringByAppendingPathComponent:folder] error:NULL]) {
+                    if (broken) return;
+                    broken = [[data stringByAppendingPathComponent:folder] stringByAppendingPathComponent:name];
+                    NSMutableData *bytes = [[NSData dataWithContentsOfFile:broken] mutableCopy];
+                    ((uint8_t *)bytes.mutableBytes)[bytes.length - 1] ^= 1;
+                    [bytes writeToFile:broken atomically:NO];
+                }
+            }
+        }];
+        before = [fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count;
+        error = nil;
+        WQMAssert(![WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                  library:library staging:staging stats:nil progress:nil error:&error] &&
+                  broken && error.code == WQMEncryptedBackupErrorDamaged,
+                  @"a container that fails its read-back is refused");
+        WQMAssert([fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count == before &&
+                  [fm contentsOfDirectoryAtPath:staging error:NULL].count == 0,
+                  @"nothing is published and the half-written container is removed");
+        [WQMEncryptedBackup setBeforeVerifyHookForTesting:nil];
+        WQMEncryptedBackupStats *verified = [WQMEncryptedBackupStats new];
+        WQMAssert([WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                 library:library staging:staging stats:verified progress:nil error:NULL] &&
+                  verified.verifySeconds > 0, @"a good container is read back before it is published");
+
         // Paths in the file table.
         for (NSString *bad in @[@"", @"/etc", @"../x", @"a/../b", @"a//b", @"a/./b", @"a/"]) {
             WQMAssert(![WQMEncryptedBackup isSafeRelativePath:bad], [@"refused path: " stringByAppendingString:bad]);

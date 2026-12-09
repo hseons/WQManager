@@ -153,7 +153,8 @@ static BOOL WQMSyncFile(NSString *path)
 {
     int fd = open(path.fileSystemRepresentation, O_RDONLY);
     if (fd < 0) return NO;
-    BOOL ok = (fsync(fd) == 0);
+    // The manifest is small: flush it past the drive's cache too.
+    BOOL ok = fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0;
     close(fd);
     return ok;
 }
@@ -226,10 +227,10 @@ static BOOL WQMSyncDirectory(NSString *path)
     [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
     // Where the encryption time went, for tuning (timing builds only).
     NSString *timing = [NSString stringWithFormat:
-        @"backup.encrypt %@: %lu files, %llu bytes, width %lu; wall %.2fs = walk %.2fs + files %.2fs + metadata %.2fs; "
+        @"backup.encrypt %@: %lu files, %llu bytes, width %lu; wall %.2fs = walk %.2fs + files %.2fs + metadata %.2fs + verify %.2fs; "
         @"summed per file: open %.2fs, create %.2fs, encrypt+write %.2fs, pacing %.2fs",
         app.bundleIdentifier, (unsigned long)stats.files, stats.bytes, (unsigned long)stats.width, stats.wallSeconds,
-        stats.walkSeconds, stats.encryptWallSeconds, stats.metadataSeconds, stats.openSeconds, stats.createSeconds,
+        stats.walkSeconds, stats.encryptWallSeconds, stats.metadataSeconds, stats.verifySeconds, stats.openSeconds, stats.createSeconds,
         stats.encryptSeconds, stats.progressSeconds];
     wq_log(@"%@", timing);
 #if defined(WQM_PERF) && WQM_PERF
