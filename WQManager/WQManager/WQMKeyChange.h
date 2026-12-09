@@ -17,6 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
                     progress:(nullable void (^)(NSUInteger done, NSUInteger total))progress
                   completion:(void (^)(BOOL changed, NSUInteger skipped, NSError *_Nullable error))completion;
 
+/// A reset interrupted earlier can carry on without asking: one is pending and the key opens
+/// without verification (the app does it at launch; otherwise Settings offers to finish it).
+@property (class, nonatomic, readonly) BOOL canResumeWithoutAsking;
+
 @end
 
 NS_ASSUME_NONNULL_END

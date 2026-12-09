@@ -49,6 +49,7 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
     badge.clipsToBounds = YES;
     UILabel *line = WQMFlowLabel(title, 14, UIFontWeightSemibold, UIColor.labelColor);
     UILabel *small = WQMFlowLabel(detail, 12.5, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    small.hidden = detail.length == 0;   // a title alone
     UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[line, small]];
     texts.axis = UILayoutConstraintAxisVertical;
     texts.spacing = 1;

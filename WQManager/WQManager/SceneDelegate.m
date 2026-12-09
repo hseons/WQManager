@@ -6,6 +6,9 @@
 //
 
 #import "SceneDelegate.h"
+#import "WQMBackupStorageViewController.h"
+#import "WQMKeyResetViewController.h"
+#import "WQMKeyChange.h"
 #import "WQMConsentStore.h"
 #import "WQMLegalViewController.h"
 #import "WQMLanguageManager.h"
@@ -91,6 +94,12 @@
         }
         [WQMHousekeeping runAtLaunch];
         [WQMRestoreService finishCompletedRestoresAtLaunch];
+        // A key reset interrupted earlier carries on, while nothing else runs.
+        if (WQMKeyChange.canResumeWithoutAsking && [WQMLongOperationBanner tryClaimQuietOperation]) {
+            [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+                [WQMLongOperationBanner.shared releaseQuietOperation];
+            }];
+        }
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];
@@ -121,6 +130,22 @@
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;
             [root presentViewController:flow animated:YES completion:nil];
+        });
+    }
+    if (getenv("WQM_UI_KEY_SETTINGS")) {
+        // UI checks of Settings › Backup Storage (state from WQM_UI_KEY_STATE), or of the reset
+        // sheet: WQM_UI_KEY_SETTINGS=page | ok | lost | running | done | lost-done.
+        NSString *page = @(getenv("WQM_UI_KEY_SETTINGS"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            if ([page isEqualToString:@"page"]) {
+                UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[WQMBackupStorageViewController new]];
+                navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+                [root presentViewController:navigation animated:NO completion:nil];
+            } else {
+                [root presentViewController:[[WQMKeyResetViewController alloc] initForDebugPage:page] animated:YES completion:nil];
+            }
         });
     }
     if (getenv("WQM_UI_RESTORE_FLOW")) {
