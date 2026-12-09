@@ -6,6 +6,11 @@
 
 @implementation WQMKeyChange
 
++ (BOOL)canResumeWithoutAsking
+{
+    return WQMKeyStore.hasPendingKeyChange && WQMKeyStore.state == WQMKeyStoreStateReady && !WQMKeyStore.verificationEnabled;
+}
+
 + (void)changeKeyWithContext:(LAContext *)context
                     progress:(void (^)(NSUInteger, NSUInteger))progress
                   completion:(void (^)(BOOL, NSUInteger, NSError *))completion

@@ -1,5 +1,6 @@
 #import "WQMRestoreFlowViewController.h"
 #import "WQMKeyAuthenticator.h"
+#import "WQMKeySetup.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
 #import "WQMRestoreService.h"
@@ -367,6 +368,21 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
 - (void)verifyThen:(SEL)action
 {
     __weak typeof(self) weakSelf = self;
+    // What is there now is kept encrypted afterwards: with no key yet, this is the first thing
+    // encrypted, so the protection question comes first, as for a first encrypted backup.
+    if (WQMKeySetup.needsKey && WQMKeyAuthenticator.deviceProof != WQMDeviceProofNone) {
+        [self showPage:[WQMKeySetup protectionPageInSheet:self proof:WQMKeyAuthenticator.deviceProof name:WQMKeyAuthenticator.proofName
+                                                   choice:^(BOOL verification) {
+            [WQMKeySetup makeKeyWithVerification:verification replacingLost:NO completion:^(BOOL made, NSError *error) {
+                typeof(self) self = weakSelf;
+                if (!self) return;
+                if (made) [self verifyThen:action];
+                else if (error) [WQMAlertPresenter presentAlertWithTitle:WQML(@"KEY_CREATE_FAILED_TITLE", @"没能创建加密密钥")
+                                                                 message:[WQMKeySetup messageForKeyError:error]];
+            }];
+        }]];
+        return;
+    }
     [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_RESTORE", @"恢复加密的备份")
                                        completion:^(BOOL allowed, NSError *error) {
         typeof(self) self = weakSelf;

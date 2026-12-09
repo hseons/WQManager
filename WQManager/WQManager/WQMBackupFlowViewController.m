@@ -12,9 +12,8 @@
 #import "WQAccess.h"
 #import "WQMFlowKit.h"
 #import "WQMKeyAuthenticator.h"
-#import "WQMKeyProtectionArtView.h"
+#import "WQMKeySetup.h"
 #import "WQMKeyStore.h"
-#import <LocalAuthentication/LocalAuthentication.h>
 
 static NSString *const kWQMCloseGuideSeenKey = @"WQMBackupCloseGuideSeen";
 
@@ -260,10 +259,16 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
 /// verification covers the whole backup.
 - (void)prepareKeyThenRun
 {
-    WQMKeyStoreState state = WQMKeyStore.state;
-    BOOL firstKey = state == WQMKeyStoreStateNone || state == WQMKeyStoreStateLost;
-    if (firstKey && WQMKeyAuthenticator.deviceProof != WQMDeviceProofNone) {
-        [self showProtectionQuestion];
+    if (WQMKeySetup.keyLostWithBackups) {
+        [WQMAlertPresenter presentAlertWithTitle:WQML(@"KEY_CREATE_FAILED_TITLE", @"没能创建加密密钥")
+                                         message:[WQMKeySetup messageForKeyError:[NSError errorWithDomain:WQMKeyStoreErrorDomain
+                                                                                                    code:WQMKeyStoreErrorLost userInfo:nil]]];
+        return;
+    }
+    if (WQMKeySetup.needsKey) {
+        // Without a passcode there is nothing to verify with: no question (§5.5).
+        if (WQMKeyAuthenticator.deviceProof == WQMDeviceProofNone) [self makeKeyWithVerification:NO];
+        else [self showProtectionQuestion];
         return;
     }
     __weak typeof(self) weakSelf = self;
@@ -274,23 +279,6 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     }];
 }
 
-- (UIView *)protectionRow:(NSString *)symbol tint:(UIColor *)tint title:(NSString *)title detail:(NSString *)detail
-{
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]]];
-    icon.tintColor = tint;
-    icon.contentMode = UIViewContentModeCenter;
-    [icon.widthAnchor constraintEqualToConstant:26].active = YES;
-    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[WQMFlowLabel(title, 14.5, UIFontWeightSemibold, UIColor.labelColor),
-                                                                         WQMFlowLabel(detail, 12.5, UIFontWeightRegular, UIColor.secondaryLabelColor)]];
-    texts.axis = UILayoutConstraintAxisVertical;
-    texts.spacing = 1;
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, texts]];
-    row.spacing = 11;
-    row.alignment = UIStackViewAlignmentCenter;
-    return row;
-}
-
 - (void)showProtectionQuestion
 {
     [self showProtectionQuestionFor:WQMKeyAuthenticator.deviceProof name:WQMKeyAuthenticator.proofName];
@@ -298,82 +286,19 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
 
 - (void)showProtectionQuestionFor:(WQMDeviceProof)proof name:(NSString *)proofName
 {
-    NSString *symbol = proof == WQMDeviceProofFaceID ? @"faceid" : proof == WQMDeviceProofTouchID ? @"touchid"
-                     : proof == WQMDeviceProofOpticID ? @"opticid" : @"lock.rectangle";
-    UIView *header = [self headerWithTitle:WQML(@"PROTECT_TITLE", @"保护加密的备份")
-                                  subtitle:WQML(@"PROTECT_SUBTITLE", @"第一次加密前，选一下要不要多一道验证") closable:YES];
-    WQMKeyProtectionArtView *art = [[WQMKeyProtectionArtView alloc] initWithProof:proof];
-    UIStackView *card = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self protectionRow:symbol tint:UIColor.systemIndigoColor
-                      title:[NSString stringWithFormat:WQML(@"PROTECT_ROW_1", @"查看或恢复前，先验证%@"), proofName]
-                     detail:proof == WQMDeviceProofPasscode ? WQML(@"PROTECT_ROW_1_PASSCODE", @"每次操作验证一次")
-                                                            : WQML(@"PROTECT_ROW_1_DETAIL", @"也可以用锁屏密码")],
-        [self protectionRow:@"checkmark.shield.fill" tint:UIColor.systemGreenColor title:WQML(@"PROTECT_ROW_2", @"别人拿到你解锁的手机，也打不开")
-                     detail:WQML(@"PROTECT_ROW_2_DETAIL", @"只有你本人能打开加密的备份")],
-        [self protectionRow:@"list.bullet" tint:UIColor.secondaryLabelColor title:WQML(@"PROTECT_ROW_3", @"平时看列表不用验证")
-                     detail:WQML(@"PROTECT_ROW_3_DETAIL", @"随时可以在设置里更改")]]];
-    card.axis = UILayoutConstraintAxisVertical;
-    card.spacing = 11;
-    card.layoutMargins = UIEdgeInsetsMake(12, 14, 12, 14);
-    card.layoutMarginsRelativeArrangement = YES;
-    card.backgroundColor = UIColor.tertiarySystemFillColor;
-    card.layer.cornerRadius = 18;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
     __weak typeof(self) weakSelf = self;
-    UIButton *on = WQMFlowButton(WQML(@"PROTECT_ON", @"开启（推荐）"), YES, ^{ [weakSelf makeFirstKeyWithVerification:YES]; });
-    on.accessibilityIdentifier = @"backupFlow.protect.on";
-    UIButton *off = WQMFlowButton(WQML(@"PROTECT_LATER", @"暂不使用"), NO, ^{ [weakSelf confirmNoProtection]; });
-    off.accessibilityIdentifier = @"backupFlow.protect.off";
-    UIStackView *page = [self column:@[header, art, card, self.spacer, on, off]];
-    page.accessibilityIdentifier = @"backupFlow.protect";
-    [self showPage:page];
-    [art startAnimating];
-}
-
-- (void)confirmNoProtection
-{
-    NSString *proofName = WQMKeyAuthenticator.proofName;
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"PROTECT_OFF_TITLE", @"不使用%@保护？"), proofName]
-                         message:WQML(@"PROTECT_OFF_MESSAGE", @"别人拿到你解锁的手机时，可以直接打开加密的备份。")
-                  preferredStyle:UIAlertControllerStyleAlert];
-    UIAlertAction *cancel = [UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil];
-    [alert addAction:cancel];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"PROTECT_OFF_CONFIRM", @"不使用") style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf makeFirstKeyWithVerification:NO]; }]];
-    alert.preferredAction = cancel;
-    [self presentViewController:alert animated:YES completion:nil];
+    [self showPage:[WQMKeySetup protectionPageInSheet:self proof:proof name:proofName
+                                               choice:^(BOOL verification) { [weakSelf makeKeyWithVerification:verification]; }]];
 }
 
 /// Verified first when verification is wanted; the same verification then covers the backup.
-- (void)makeFirstKeyWithVerification:(BOOL)verification
+- (void)makeKeyWithVerification:(BOOL)verification
 {
     __weak typeof(self) weakSelf = self;
-    void (^make)(LAContext *) = ^(LAContext *context) {
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSError *error = nil;
-            NSMutableData *key = [WQMKeyStore createDeviceKeyWithVerification:verification context:context error:&error];
-            BOOL made = key != nil;
-            [key resetBytesInRange:NSMakeRange(0, key.length)];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!made) {
-                    [WQMAlertPresenter presentAlertWithTitle:WQML(@"KEY_CREATE_FAILED_TITLE", @"没能创建加密密钥")
-                                                     message:error.localizedDescription ?: WQML(@"UNKNOWN_ERROR", @"未知错误")];
-                    return;
-                }
-                if (context) [WQMKeyAuthenticator adoptOperationContext:context];
-                [weakSelf run];
-            });
-        });
-    };
-    if (!verification) { make(nil); return; }
-    [WQMKeyAuthenticator verifyWithReason:WQML(@"VERIFY_REASON_TURN_ON", @"开启加密备份的验证")
-                               completion:^(LAContext *context, NSError *error) {
-        if (context) make(context);
-        else if (error.code != LAErrorUserCancel) {
-            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
-        }
+    [WQMKeySetup makeKeyWithVerification:verification replacingLost:NO completion:^(BOOL made, NSError *error) {
+        if (made) [weakSelf run];
+        else if (error) [WQMAlertPresenter presentAlertWithTitle:WQML(@"KEY_CREATE_FAILED_TITLE", @"没能创建加密密钥")
+                                                         message:[WQMKeySetup messageForKeyError:error]];
     }];
 }
 
