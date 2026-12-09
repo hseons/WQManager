@@ -366,9 +366,8 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
 - (void)installOverview
 {
     _overview = [[WQMCleanerOverviewView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 400)];
-    [_overview.allButton addTarget:self action:@selector(selectAll) forControlEvents:UIControlEventTouchUpInside];
+    [_overview.allButton addTarget:self action:@selector(toggleAll) forControlEvents:UIControlEventTouchUpInside];
     [_overview.largeButton addTarget:self action:@selector(selectLarge) forControlEvents:UIControlEventTouchUpInside];
-    [_overview.noneButton addTarget:self action:@selector(selectNone) forControlEvents:UIControlEventTouchUpInside];
     _overview.animatesChanges = _hasResults;
     self.tableView.tableHeaderView = _overview;
     _dockProgress = -1;
@@ -671,21 +670,21 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     if (changed) [_cleanBar.button nudge];
 }
 
-- (void)selectAll
+/// Select All is a switch: with every app picked it drops them all, otherwise
+/// (none or some picked) it picks them all.
+- (void)toggleAll
 {
-    for (WQMCleanItem *item in _eligible) item.selected = YES;
+    BOOL all = _eligible.count > 0;
+    for (WQMCleanItem *item in _eligible) {
+        if (WQMCleanItemCheckState(item) != WQMCleanCheckOn) { all = NO; break; }
+    }
+    for (WQMCleanItem *item in _eligible) item.selected = !all;
     [self selectionDidChange];
 }
 
 - (void)selectLarge
 {
     for (WQMCleanItem *item in _eligible) item.selected = item.bytes >= kWQMCleanLargeBytes;
-    [self selectionDidChange];
-}
-
-- (void)selectNone
-{
-    for (WQMCleanItem *item in _eligible) item.selected = NO;
     [self selectionDidChange];
 }
 

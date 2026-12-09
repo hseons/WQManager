@@ -956,10 +956,14 @@
     XCTAssertTrue(clean.isEnabled);
     [self attachScreenshot:app name:@"cleaner-ring"];
 
-    [app.buttons[@"cleaner.select.none"] tap];
+    // Select All is one switch: on while every app is picked, a tap drops them all.
+    XCUIElement *selectAll = app.buttons[@"cleaner.select.all"];
+    XCTAssertFalse(app.buttons[@"cleaner.select.none"].exists, @"there is no separate button to clear the selection");
+    XCTAssertEqualObjects(selectAll.value, @"已选择", @"everything is picked");
+    [selectAll tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 0 个"], @"%@", selection.label);
     XCTAssertFalse(clean.isEnabled, @"nothing picked, nothing to clean");
-    [app.buttons[@"cleaner.select.all"] tap];
+    [selectAll tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 5 个"], @"%@", selection.label);
     [[app.buttons matchingIdentifier:@"cleaner.item"].firstMatch tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 4 个"], @"a tap on the row drops the app: %@", selection.label);
