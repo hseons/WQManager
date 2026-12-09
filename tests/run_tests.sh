@@ -62,7 +62,7 @@ clang \
   -I"$SOURCE_DIR" \
   -framework Foundation \
   -framework CoreFoundation \
-  "$ROOT/tests/WQMSupportDigestTests.m" \
+  "$ROOT/tests/WQMSupportDigestTests.m" "$SOURCE_DIR/WQMFileCopy.m" \
   -o "$OUTPUT_DIR/WQMSupportDigestTests"
 
 "$OUTPUT_DIR/WQMSupportDigestTests"

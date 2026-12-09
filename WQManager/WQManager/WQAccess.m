@@ -15,6 +15,7 @@
 #import "WQAccess.h"
 #import <UIKit/UIKit.h>
 #import "WQMBackupStorage.h"
+#import "WQMFileCopy.h"
 #import "WQGrantTable.h"
 #import "WQBulkListing.h"
 #import "WQMPerf.h"
@@ -1887,8 +1888,11 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
     }
     BOOL allOk = YES;
     NSString *firstFailure = nil;
+    // Copies leave out sockets, pipes and device nodes (WQMFileCopy.h), at any depth.
+    NSFileManager *copier = WQMCopyingFileManager();
     for (NSString *name in children) {
         if ([excludedNames containsObject:name]) continue;
+        if (WQMIsSpecialFileAtPath([srcDir stringByAppendingPathComponent:name])) continue;
         if (!wq_directory_current(srcDir, source) || !wq_directory_current(dstDir, destination)) {
             allOk = NO; firstFailure = firstFailure ?: @"A copy root changed during copying"; break;
         }
@@ -1904,11 +1908,11 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
         NSString *newPath = [stagePath stringByAppendingPathComponent:@"New"];
         WQ_TREE_HOOK(@"copyReady", src);
         NSError *copyError = nil;
-        BOOL ok = wq_directory_current(stagePath, stage) && [fm copyItemAtPath:src toPath:newPath error:&copyError];
+        BOOL ok = wq_directory_current(stagePath, stage) && [copier copyItemAtPath:src toPath:newPath error:&copyError];
         if (!ok && wq_grant(src) && wq_directory_current(srcDir, source) && wq_directory_current(stagePath, stage)) {
             if (wq_remove_entry(stage, @"New", newPath, NULL, nil)) {
                 NSError *retryError = nil;
-                ok = [fm copyItemAtPath:src toPath:newPath error:&retryError];
+                ok = [copier copyItemAtPath:src toPath:newPath error:&retryError];
                 if (!ok) copyError = retryError ?: copyError;
             }
         }
@@ -1961,15 +1965,16 @@ BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir, NSSet<
 BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
 {
     NSFileManager *fm = NSFileManager.defaultManager;
+    NSFileManager *copier = WQMCopyingFileManager();
     NSString *parent = dst.stringByDeletingLastPathComponent;
     NSString *staged = [parent stringByAppendingPathComponent:
                         [@".wq-recopy-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     NSError *error = nil;
-    BOOL copied = [fm copyItemAtPath:src toPath:staged error:&error];
+    BOOL copied = [copier copyItemAtPath:src toPath:staged error:&error];
     if (!copied && wq_grant(src)) {
         [fm removeItemAtPath:staged error:nil];
         error = nil;
-        copied = [fm copyItemAtPath:src toPath:staged error:&error];
+        copied = [copier copyItemAtPath:src toPath:staged error:&error];
     }
     if (!copied) {
         [fm removeItemAtPath:staged error:nil];

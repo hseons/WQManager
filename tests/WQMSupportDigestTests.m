@@ -1,6 +1,10 @@
 #import <Foundation/Foundation.h>
 #import "WQAppsSupport.h"
+#import "WQMFileCopy.h"
 #import <unistd.h>
+#import <sys/socket.h>
+#import <sys/stat.h>
+#import <sys/un.h>
 
 static NSUInteger gFailures = 0;
 
@@ -106,6 +110,53 @@ int main(void)
                   @"a missing file has no fingerprint");
 
         [fm removeItemAtPath:root error:nil];
+
+        // Sockets and named pipes are left out of listings, digests, signatures and
+        // copies alike (WQMFileCopy.h): a tree with them reads as the tree without.
+        // A short folder: a socket path must fit in 104 bytes.
+        NSString *special = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                             [NSString stringWithFormat:@"wqs-%d", getpid()]];
+        NSString *plain = [special stringByAppendingPathComponent:@"plain"];
+        NSString *mixed = [special stringByAppendingPathComponent:@"mixed"];
+        for (NSString *tree in @[plain, mixed]) {
+            [fm createDirectoryAtPath:[tree stringByAppendingPathComponent:@"d"] withIntermediateDirectories:YES attributes:nil error:nil];
+            [@"same" writeToFile:[tree stringByAppendingPathComponent:@"d/f.txt"] atomically:NO encoding:NSUTF8StringEncoding error:nil];
+            NSDate *when = [NSDate dateWithTimeIntervalSince1970:1700000000];
+            [fm setAttributes:@{NSFileModificationDate: when} ofItemAtPath:[tree stringByAppendingPathComponent:@"d/f.txt"] error:nil];
+        }
+        NSString *pipePath = [mixed stringByAppendingPathComponent:@"d/p"];
+        NSString *socketPath = [mixed stringByAppendingPathComponent:@"s"];
+        WQMAssert(mkfifo(pipePath.fileSystemRepresentation, 0600) == 0, @"a named pipe is made");
+        int unixSocket = socket(AF_UNIX, SOCK_STREAM, 0);
+        struct sockaddr_un address = {0};
+        address.sun_family = AF_UNIX;
+        strlcpy(address.sun_path, socketPath.fileSystemRepresentation, sizeof(address.sun_path));
+        WQMAssert(bind(unixSocket, (struct sockaddr *)&address, sizeof(address)) == 0, @"a socket file is made");
+        close(unixSocket);
+        WQMAssert(WQMIsSpecialFileAtPath(pipePath) && WQMIsSpecialFileAtPath(socketPath) &&
+                  !WQMIsSpecialFileAtPath([mixed stringByAppendingPathComponent:@"d/f.txt"]), @"special files are told apart");
+        NSArray *listed = WQAppsSupportCompleteTreePaths(mixed, nil, NULL);
+        WQMAssert([listed isEqualToArray:@[@"d", @"d/f.txt"]], [NSString stringWithFormat:@"listings leave special files out: %@", listed]);
+        BOOL plainExists = NO, mixedExists = NO;
+        NSString *plainSignature = WQAppsSupportTreeContentSignature(plain, &plainExists, NULL);
+        NSString *mixedSignature = WQAppsSupportTreeContentSignature(mixed, &mixedExists, NULL);
+        WQMAssert(plainSignature && [plainSignature isEqualToString:mixedSignature],
+                  @"content signatures leave special files out");
+        NSString *plainShape = nil, *mixedShape = nil;
+        WQAppsSupportTreeDigests(plain, NULL, NULL, &plainShape, NULL, NULL);
+        WQAppsSupportTreeDigests(mixed, NULL, NULL, &mixedShape, NULL, NULL);
+        WQMAssert(plainShape && [plainShape isEqualToString:mixedShape], @"shape digests leave special files out");
+        NSString *copied = [special stringByAppendingPathComponent:@"copied"];
+        NSError *copyError = nil;
+        WQMAssert([WQMCopyingFileManager() copyItemAtPath:mixed toPath:copied error:&copyError],
+                  [NSString stringWithFormat:@"a tree with special files copies: %@", copyError]);
+        WQMAssert([fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"d/f.txt"]] &&
+                  ![fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"d/p"]] &&
+                  ![fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"s"]],
+                  @"the copy has the files and leaves the special ones out");
+        WQMAssert(![NSFileManager.defaultManager copyItemAtPath:mixed toPath:[special stringByAppendingPathComponent:@"plain-copy"] error:NULL],
+                  @"(a plain copy fails on them, which is why backups use this one)");
+        [fm removeItemAtPath:special error:nil];
     }
 
     if (gFailures) {
