@@ -1771,6 +1771,7 @@
 "KEY_RESET_DONE_NONE" = "New encrypted backups use the new key.";
 "KEY_RESET_SKIPPED" = "%lu not switched";
 "KEY_RESET_SKIPPED_DETAIL" = "They could not be opened before either (damaged, or sealed with another key). You can delete them from the list.";
+"KEY_RESET_HANDOVER_FAILED" = "%lu encrypted backup(s) could not be given the new key, so the key was not changed. Every backup still opens as before. Make sure there is free space and try again.";
 "KEY_RESET_FAILED_TITLE" = "Reset Did Not Finish";
 "KEY_RESET_FAILED_NOTE" = "Backups were not affected and open as before.";
 "KEY_NEW_TITLE" = "Create New Encryption Key?";

@@ -1771,6 +1771,7 @@
 "KEY_RESET_DONE_NONE" = "之后的加密备份用新密钥。";
 "KEY_RESET_SKIPPED" = "%lu 份没有改用新密钥";
 "KEY_RESET_SKIPPED_DETAIL" = "它们原本就打不开（已损坏或不是这把密钥加密的），可以在备份列表里删除。";
+"KEY_RESET_HANDOVER_FAILED" = "有 %lu 份加密备份没能改用新密钥，所以没有更换密钥，所有备份仍照常能打开。请确认存储空间充足后再试一次。";
 "KEY_RESET_FAILED_TITLE" = "没有完成重置";
 "KEY_RESET_FAILED_NOTE" = "备份没有受影响，照常能打开。";
 "KEY_NEW_TITLE" = "生成新的加密密钥？";

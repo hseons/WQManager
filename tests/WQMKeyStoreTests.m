@@ -282,6 +282,22 @@ int main(void)
         WQMAssert(next.length == 32 && ![next isEqualToData:before] && WQMKeyStore.hasPendingKeyChange &&
                   [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:before],
                   @"the next key exists while the current one is still the key");
+        // A next key that cannot be read just now (a locked phone, an enclave key that cannot be
+        // looked up) is kept: backups may already be sealed with it. Only one that is gone is made again.
+        NSUInteger nextVersion = WQMKeyStore.pendingKeyVersion;
+        NSData *nextBlob = backend.halves[@(nextVersion)];
+        backend.enclaveLookupFails = YES;
+        error = nil;
+        WQMAssert(![WQMKeyStore nextDeviceKeyWithContext:nil error:&error] && error.code == WQMKeyStoreErrorUnavailable &&
+                  WQMKeyStore.pendingKeyVersion == nextVersion && [backend.halves[@(nextVersion)] isEqualToData:nextBlob],
+                  @"a next key that cannot be read right now is reported and kept");
+        backend.enclaveLookupFails = NO;
+        WQMAssert([[WQMKeyStore nextDeviceKeyWithContext:nil error:NULL] isEqualToData:next], @"once it can be read it is the same next key");
+        [backend.halves removeObjectForKey:@(nextVersion)];
+        NSMutableData *remade = [WQMKeyStore nextDeviceKeyWithContext:nil error:NULL];
+        WQMAssert(remade.length == 32 && ![remade isEqualToData:next] && WQMKeyStore.hasPendingKeyChange,
+                  @"a next key whose keychain half is gone is made again");
+        next = remade;
         WQMAssert([[WQMKeyStore nextDeviceKeyWithContext:nil error:NULL] isEqualToData:next], @"after an interruption the same next key comes back");
         WQMAssert([WQMKeyStore commitKeyChangeWithError:&error] && !WQMKeyStore.hasPendingKeyChange &&
                   [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:next] &&

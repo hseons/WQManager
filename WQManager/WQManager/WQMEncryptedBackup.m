@@ -405,18 +405,40 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
     return [self headerAtPath:path] != nil;
 }
 
-+ (NSDictionary *)deviceWrapIn:(NSDictionary *)header
+/// The device wrap sealed with the key `keyID` names; the first device wrap when it is nil.
+/// There are two while the key is being switched (-handOverContainerAtPath:…).
++ (NSDictionary *)deviceWrapIn:(NSDictionary *)header keyID:(NSData *)keyID
 {
     for (NSDictionary *wrap in header[@"KeyWraps"]) {
-        if ([wrap isKindOfClass:NSDictionary.class] && [wrap[@"Kind"] isEqual:@"device"]) return wrap;
+        if (![wrap isKindOfClass:NSDictionary.class] || ![wrap[@"Kind"] isEqual:@"device"]) continue;
+        if (!keyID || [wrap[@"KeyID"] isEqual:keyID]) return wrap;
     }
     return nil;
 }
 
 + (NSData *)deviceKeyIDAtPath:(NSString *)path
 {
-    NSData *keyID = [self deviceWrapIn:[self headerAtPath:path]][@"KeyID"];
-    return [keyID isKindOfClass:NSData.class] ? keyID : nil;
+    return [self deviceKeyIDsAtPath:path].firstObject;
+}
+
++ (NSArray<NSData *> *)deviceKeyIDsAtPath:(NSString *)path
+{
+    NSMutableArray<NSData *> *identifiers = [NSMutableArray new];
+    for (NSDictionary *wrap in [self headerAtPath:path][@"KeyWraps"]) {
+        if (![wrap isKindOfClass:NSDictionary.class] || ![wrap[@"Kind"] isEqual:@"device"]) continue;
+        if ([wrap[@"KeyID"] isKindOfClass:NSData.class]) [identifiers addObject:wrap[@"KeyID"]];
+    }
+    return identifiers;
+}
+
++ (NSArray<NSNumber *> *)deviceKeyVersionsAtPath:(NSString *)path
+{
+    NSMutableArray<NSNumber *> *versions = [NSMutableArray new];
+    for (NSDictionary *wrap in [self headerAtPath:path][@"KeyWraps"]) {
+        if (![wrap isKindOfClass:NSDictionary.class] || ![wrap[@"Kind"] isEqual:@"device"]) continue;
+        [versions addObject:[wrap[@"KeyVersion"] isKindOfClass:NSNumber.class] ? wrap[@"KeyVersion"] : @0];
+    }
+    return versions;
 }
 
 + (NSData *)wrapContext:(NSString *)backupID kind:(NSString *)kind
@@ -460,13 +482,10 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
 + (instancetype)openAtPath:(NSString *)path deviceKey:(NSData *)deviceKey error:(NSError **)error
 {
     NSDictionary *header = [self headerAtPath:path];
-    NSDictionary *wrap = [self deviceWrapIn:header];
+    // The wrap of this very key: while the key is being switched there is one of each.
+    NSDictionary *wrap = header ? [self deviceWrapIn:header keyID:[WQMKeyStore keyIDForDeviceKey:deviceKey]] : nil;
     if (!wrap) {
         if (error) *error = WQMEBError(header ? WQMEncryptedBackupErrorOtherKey : WQMEncryptedBackupErrorFormat, path, nil);
-        return nil;
-    }
-    if (![wrap[@"KeyID"] isEqual:[WQMKeyStore keyIDForDeviceKey:deviceKey]]) {
-        if (error) *error = WQMEBError(WQMEncryptedBackupErrorOtherKey, path, nil);
         return nil;
     }
     NSData *contentKey = [self unwrapContentKey:wrap backupID:header[@"BackupID"] wrappingKey:deviceKey error:error];
@@ -497,6 +516,62 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
     backup.summary = summary;
     backup.contentKey = contentKey;
     return backup;
+}
+
+#pragma mark Switching the device key
+
++ (WQMKeyHandover)handOverContainerAtPath:(NSString *)path fromDeviceKey:(NSData *)oldKey toDeviceKey:(NSData *)newKey
+                               keyVersion:(NSUInteger)keyVersion error:(NSError **)error
+{
+    NSDictionary *header = [self headerAtPath:path];
+    if (!header) {
+        // It was a container when it was listed: unreadable now is not "nothing to hand over".
+        if (error) *error = WQMEBError(WQMEncryptedBackupErrorIO, path, nil);
+        return WQMKeyHandoverFailed;
+    }
+    NSData *newID = [WQMKeyStore keyIDForDeviceKey:newKey];
+    if ([self deviceWrapIn:header keyID:newID]) return WQMKeyHandoverAlreadyThere;
+    NSDictionary *old = [self deviceWrapIn:header keyID:[WQMKeyStore keyIDForDeviceKey:oldKey]];
+    NSData *contentKey = old ? [self unwrapContentKey:old backupID:header[@"BackupID"] wrappingKey:oldKey error:NULL] : nil;
+    // Another key's, or a wrap that does not authenticate: the old key never opened this one.
+    if (!contentKey) return WQMKeyHandoverNotOpened;
+    NSDictionary *wrap = [self wrapContentKey:contentKey backupID:header[@"BackupID"] kind:@"device" wrappingKey:newKey
+                                       fields:@{@"KeyVersion": @(keyVersion), @"KeyID": newID} error:error];
+    if (!wrap) return WQMKeyHandoverFailed;
+    // The new one first (it is "the" device wrap to whoever asks for one); the old one stays.
+    NSMutableArray *wraps = [NSMutableArray arrayWithObject:wrap];
+    [wraps addObjectsFromArray:header[@"KeyWraps"]];
+    NSMutableDictionary *rewritten = [header mutableCopy];
+    rewritten[@"KeyWraps"] = wraps;
+    return WQMReplaceFile([path stringByAppendingPathComponent:kWQMHeaderFile], WQMPlist(rewritten), error)
+        ? WQMKeyHandoverAdded : WQMKeyHandoverFailed;
+}
+
++ (BOOL)removeDeviceWrapsAtPath:(NSString *)path where:(BOOL (^)(NSDictionary *))superseded
+                        changed:(BOOL *)changed error:(NSError **)error
+{
+    if (changed) *changed = NO;
+    NSDictionary *header = [self headerAtPath:path];
+    if (!header) {
+        if (error) *error = WQMEBError(WQMEncryptedBackupErrorFormat, path, nil);
+        return NO;
+    }
+    NSArray *wraps = header[@"KeyWraps"];
+    NSMutableArray *kept = [NSMutableArray new];
+    BOOL deviceKept = NO;
+    for (NSDictionary *wrap in wraps) {
+        BOOL device = [wrap isKindOfClass:NSDictionary.class] && [wrap[@"Kind"] isEqual:@"device"];
+        if (device && superseded(wrap)) continue;
+        deviceKept = deviceKept || device;
+        [kept addObject:wrap];
+    }
+    // Never the last device wrap, and nothing to write when nothing goes.
+    if (!deviceKept || kept.count == wraps.count) return YES;
+    NSMutableDictionary *rewritten = [header mutableCopy];
+    rewritten[@"KeyWraps"] = kept;
+    if (!WQMReplaceFile([path stringByAppendingPathComponent:kWQMHeaderFile], WQMPlist(rewritten), error)) return NO;
+    if (changed) *changed = YES;
+    return YES;
 }
 
 #pragma mark Writing

@@ -34,6 +34,8 @@ extern char **environ;
 /// (the app relaunched) read the same key.
 @property (nonatomic, copy) NSString *file;
 @end
+/// One read of this version's keychain half fails as on a locked phone; reads work again after.
+static NSUInteger failKeychainReadOnce;
 @implementation TestKeyBackend
 - (instancetype)init { self = [super init]; _halves = [NSMutableDictionary new]; return self; }
 - (instancetype)initWithFile:(NSString *)file
@@ -46,7 +48,15 @@ extern char **environ;
     return self;
 }
 - (void)persist { if (self.file) [[NSKeyedArchiver archivedDataWithRootObject:self.halves requiringSecureCoding:YES error:NULL] writeToFile:self.file atomically:YES]; }
-- (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error { return self.halves[@(version)]; }
+- (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
+{
+    if (failKeychainReadOnce && failKeychainReadOnce == version) {
+        failKeychainReadOnce = 0;
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-25308 userInfo:nil];
+        return nil;
+    }
+    return self.halves[@(version)];
+}
 - (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error { self.halves[@(version)] = blob; [self persist]; return YES; }
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; [self persist]; }
 - (NSArray<NSNumber *> *)keychainHalfVersions { return self.halves.allKeys; }
@@ -1198,8 +1208,46 @@ int main(int argc, char **argv) { @autoreleasepool {
             Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:sealedFolder error:nil] count] == containersBefore,
                   @"what was encrypted alongside the failed check is not kept");
         }
-        // Resetting the key (§5.6): every encrypted backup is handed over to the new key.
+        // Resetting the key (§5.6). First what must not cost a backup: one whose header cannot
+        // be rewritten just now (a full disk), and a next key that cannot be read just now.
+        NSArray<NSString *> *(^opening)(void) = ^NSArray<NSString *> *{
+            NSMutableArray<NSString *> *paths = [NSMutableArray new];
+            for (WQMBackupRecord *record in WQMBackupStore.allBackups) {
+                if (record.encrypted && [WQMEncryptedBackupReader readerForBackup:record error:nil]) [paths addObject:record.path];
+            }
+            return [paths sortedArrayUsingSelector:@selector(compare:)];
+        };
+        NSArray<NSString *> *openedBefore = opening();
+        NSUInteger versionBefore = WQMKeyStore.keyVersion;
+        Check([openedBefore containsObject:listed.path], @"the backup to reset the key under opens with the key in use");
+        __block BOOL resetAnswered = NO, resetChanged = YES;
+        __block NSError *resetError = nil;
+        chmod(listed.path.fileSystemRepresentation, 0555);
+        [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+            resetChanged = changed; resetError = error; resetAnswered = YES;
+        }];
+        Wait(^BOOL{ return resetAnswered; });
+        chmod(listed.path.fileSystemRepresentation, 0755);
+        Check(!resetChanged && [resetError.domain isEqualToString:WQMKeyChangeErrorDomain] && resetError.code == WQMKeyChangeErrorHandover,
+              @"a reset is not completed while a backup the key opens cannot be given the new key");
+        Check(WQMKeyStore.keyVersion == versionBefore && WQMKeyStore.hasPendingKeyChange && [opening() isEqualToArray:openedBefore],
+              @"and nothing is lost by it: the key in use stays the key, and every backup it opened still opens");
+        // Carrying on, the next key cannot be read once (a locked phone): it is not thrown away.
+        NSUInteger pendingVersion = WQMKeyStore.pendingKeyVersion;
+        failKeychainReadOnce = pendingVersion;
+        resetAnswered = NO; resetChanged = YES; resetError = nil;
+        [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+            resetChanged = changed; resetError = error; resetAnswered = YES;
+        }];
+        Wait(^BOOL{ return resetAnswered; });
+        Check(!resetChanged && resetError.code == WQMKeyStoreErrorUnavailable && failKeychainReadOnce == 0,
+              @"a next key that cannot be read right now stops the reset");
+        Check(WQMKeyStore.pendingKeyVersion == pendingVersion && WQMKeyStore.keyVersion == versionBefore && [opening() isEqualToArray:openedBefore],
+              @"and is kept, with every backup still opening");
+        // Now the reset itself: every encrypted backup is handed over to the new key.
         NSData *oldKeyID = [WQMEncryptedBackup deviceKeyIDAtPath:listed.path];
+        Check([WQMEncryptedBackup deviceKeyIDsAtPath:listed.path].count == 1, @"the backup that could not be rewritten still holds only its old wrap");
+        oldKeyID = [WQMEncryptedBackup deviceKeyIDsAtPath:listed.path].lastObject;
         __block BOOL keyChanged = NO;
         __block NSUInteger notHandedOver = 99;
         // What the interface hears of it arrives on the main thread only (a refresh from the
@@ -1224,6 +1272,11 @@ int main(int argc, char **argv) { @autoreleasepool {
               [NSString stringWithFormat:@"the key reset is announced on the main thread only (key %lu, library %lu, off the main thread %lu)",
                (unsigned long)keyNotes, (unsigned long)storeNotes, (unsigned long)offMain]);
         for (id observer in observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+        Check(WQMKeyStore.keyVersion == pendingVersion && [opening() isEqualToArray:openedBefore],
+              @"the reset that then goes through uses the next key that was kept, and every backup still opens");
+        BOOL oneWrapEach = YES;
+        for (NSString *path in openedBefore) oneWrapEach = oneWrapEach && [WQMEncryptedBackup deviceKeyIDsAtPath:path].count == 1;
+        Check(oneWrapEach, @"with the old key's wraps gone from every backup");
         WQMBackupRecord *afterReset = [WQMBackupRecord encryptedRecordAtPath:listed.path];
         Check(afterReset.origin == WQMBackupOriginLocal && [WQMEncryptedBackupReader readerForBackup:afterReset error:nil] &&
               !WQMKeyStore.hasPendingKeyChange, @"after the reset it still opens and is still registered as made here");

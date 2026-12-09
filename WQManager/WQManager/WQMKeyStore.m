@@ -659,9 +659,18 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     @synchronized (self) {
         if (self.hasPendingKeyChange) {
-            NSMutableData *pending = [self readDeviceKeyFromFile:self.nextFilePath context:context error:error];
+            NSError *readError = nil;
+            NSMutableData *pending = [self readDeviceKeyFromFile:self.nextFilePath context:context error:&readError];
             if (pending) return pending;
-            // Made only halfway before: start that over.
+            // Only a next key that is really gone (no half of it left) is made again. One that
+            // cannot be read right now (a locked phone, a verification not given, a keychain
+            // that does not answer) may already seal backups: it stays, and so does everything
+            // else, until it can be read.
+            BOOL gone = [readError.domain isEqualToString:WQMKeyStoreErrorDomain] && readError.code == WQMKeyStoreErrorLost;
+            if (!gone) {
+                if (error) *error = readError ?: WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+                return nil;
+            }
             NSUInteger version = [[self fileHalfAtPath:self.nextFilePath][kWQMBlobKeyVersion] unsignedIntegerValue];
             if (version && version != self.keyVersion) {
                 [self.backend deleteKeychainHalfForVersion:version];

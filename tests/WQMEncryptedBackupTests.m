@@ -428,6 +428,55 @@ int main(void)
                       [fm contentsOfDirectoryAtPath:staging error:NULL].count == 0, @"and nothing is published or left in staging");
         }
 
+        // Switching the device key: the new wrap goes in beside the old one, which stays until it
+        // is dropped; the backup opens with either meanwhile, and a header that cannot be
+        // written leaves it as it was.
+        {
+            NSString *switched = [WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                                library:library staging:staging stats:nil progress:nil error:NULL];
+            NSData *newKey = [WQMCrypto randomBytes:32 error:NULL], *stranger = [WQMCrypto randomBytes:32 error:NULL];
+            NSData *oldID = [WQMKeyStore keyIDForDeviceKey:deviceKey], *newID = [WQMKeyStore keyIDForDeviceKey:newKey];
+            NSData *(^headerBytes)(void) = ^NSData *{ return [NSData dataWithContentsOfFile:[switched stringByAppendingPathComponent:@"header.plist"]]; };
+            NSData *untouched = headerBytes();
+            WQMAssert([WQMEncryptedBackup handOverContainerAtPath:switched fromDeviceKey:stranger toDeviceKey:newKey keyVersion:2 error:NULL] == WQMKeyHandoverNotOpened &&
+                      [headerBytes() isEqualToData:untouched], @"a key that does not open the backup hands nothing over and changes nothing");
+            chmod(switched.fileSystemRepresentation, 0555);
+            error = nil;
+            WQMAssert([WQMEncryptedBackup handOverContainerAtPath:switched fromDeviceKey:deviceKey toDeviceKey:newKey keyVersion:2 error:&error] == WQMKeyHandoverFailed &&
+                      error && [headerBytes() isEqualToData:untouched], @"a header that cannot be written is reported, and the backup is as it was");
+            chmod(switched.fileSystemRepresentation, 0755);
+            WQMAssert([WQMEncryptedBackup openAtPath:switched deviceKey:deviceKey error:NULL] != nil, @"it still opens with the key in use");
+            WQMAssert([WQMEncryptedBackup handOverContainerAtPath:switched fromDeviceKey:deviceKey toDeviceKey:newKey keyVersion:2 error:NULL] == WQMKeyHandoverAdded,
+                      @"the new key's wrap is added");
+            WQMAssert([WQMEncryptedBackup openAtPath:switched deviceKey:deviceKey error:NULL] && [WQMEncryptedBackup openAtPath:switched deviceKey:newKey error:NULL],
+                      @"with both wraps the backup opens with either key");
+            WQMAssert([[WQMEncryptedBackup deviceKeyIDsAtPath:switched] isEqualToArray:@[newID, oldID]] &&
+                      [[WQMEncryptedBackup deviceKeyVersionsAtPath:switched] isEqualToArray:@[@2, @1]] &&
+                      [[WQMEncryptedBackup deviceKeyIDAtPath:switched] isEqualToData:newID], @"the new wrap is listed first, the old one after it");
+            WQMAssert([WQMEncryptedBackup handOverContainerAtPath:switched fromDeviceKey:deviceKey toDeviceKey:newKey keyVersion:2 error:NULL] == WQMKeyHandoverAlreadyThere,
+                      @"handing over twice adds nothing");
+            BOOL changed = NO;
+            WQMAssert([WQMEncryptedBackup removeDeviceWrapsAtPath:switched where:^BOOL(NSDictionary *wrap) { return ![wrap[@"KeyID"] isEqual:newID]; } changed:&changed error:NULL] && changed,
+                      @"the old key's wrap is dropped");
+            error = nil;
+            WQMAssert([WQMEncryptedBackup openAtPath:switched deviceKey:newKey error:NULL] &&
+                      ![WQMEncryptedBackup openAtPath:switched deviceKey:deviceKey error:&error] && error.code == WQMEncryptedBackupErrorOtherKey,
+                      @"after that only the new key opens it");
+            WQMAssert([WQMEncryptedBackup removeDeviceWrapsAtPath:switched where:^BOOL(NSDictionary *wrap) { return YES; } changed:&changed error:NULL] && !changed &&
+                      [WQMEncryptedBackup openAtPath:switched deviceKey:newKey error:NULL], @"the last device wrap is never dropped");
+            // A wrap of the key in use that does not authenticate: that backup was not openable.
+            NSMutableDictionary *header = [[NSPropertyListSerialization propertyListWithData:headerBytes() options:NSPropertyListMutableContainers format:NULL error:NULL] mutableCopy];
+            NSMutableDictionary *wrap = [header[@"KeyWraps"][0] mutableCopy];
+            NSMutableData *sealed = [wrap[@"Ciphertext"] mutableCopy];
+            ((uint8_t *)sealed.mutableBytes)[0] ^= 1;
+            wrap[@"Ciphertext"] = sealed;
+            header[@"KeyWraps"] = @[wrap];
+            [[NSPropertyListSerialization dataWithPropertyList:header format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL]
+                writeToFile:[switched stringByAppendingPathComponent:@"header.plist"] atomically:YES];
+            WQMAssert([WQMEncryptedBackup handOverContainerAtPath:switched fromDeviceKey:newKey toDeviceKey:stranger keyVersion:3 error:NULL] == WQMKeyHandoverNotOpened,
+                      @"a wrap that does not authenticate is not handed over");
+        }
+
         // K is handed out as a copy; the one the backup works with goes with it.
         {
             NSString *any = [WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1

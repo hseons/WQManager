@@ -146,6 +146,8 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
                 [WQMLongOperationBanner.shared releaseQuietOperation];
             }];
         }
+        // A reset that was committed but stopped before the old key's wraps were dropped.
+        [WQMKeyChange removeSupersededWraps];
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];

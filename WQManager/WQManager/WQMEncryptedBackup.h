@@ -69,6 +69,20 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic) double verifySeconds;
 @end
 
+/// What -handOverContainerAtPath:… did with one backup.
+typedef NS_ENUM(NSInteger, WQMKeyHandover) {
+    /// The header now also holds K sealed with the new key.
+    WQMKeyHandoverAdded = 1,
+    /// It already did.
+    WQMKeyHandoverAlreadyThere,
+    /// The old key does not open this backup (it is sealed with another key, or its wrap does
+    /// not authenticate): there is nothing to hand over, and nothing is lost by switching.
+    WQMKeyHandoverNotOpened,
+    /// The old key opens it, but the new wrap could not be written. The backup is as it was;
+    /// switching now would leave it without a key.
+    WQMKeyHandoverFailed,
+};
+
 /// An encrypted backup (§6): header.plist in the clear, summary.enc and index.enc,
 /// and one data block per regular file under data/. Each piece has its own key derived
 /// from the backup's content key K, which only the header's key wraps give out.
@@ -86,8 +100,24 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (class, nonatomic, readonly) NSString *libraryFolderName;
 
 + (BOOL)isContainerAtPath:(NSString *)path;
-/// The KeyID of the device wrap, read without any key; nil without one.
+/// The KeyID of the device wrap, read without any key; nil without one. While the key is
+/// being switched a backup holds two (-handOverContainerAtPath:…): this is the newer one.
 + (nullable NSData *)deviceKeyIDAtPath:(NSString *)path;
+/// The KeyIDs of every device wrap, newest first.
++ (NSArray<NSData *> *)deviceKeyIDsAtPath:(NSString *)path;
+/// The key versions of every device wrap, in the same order (0 where none is recorded).
++ (NSArray<NSNumber *> *)deviceKeyVersionsAtPath:(NSString *)path;
+
+/// Switching the device key (§5.6): K is sealed with the new key *beside* the wrap of the old
+/// one, which stays until the new key is the key. At every moment the backup opens with
+/// whichever of the two is in use; an interruption, or a header that cannot be written,
+/// costs nothing. Only the header is read and rewritten (in one rename).
++ (WQMKeyHandover)handOverContainerAtPath:(NSString *)path fromDeviceKey:(NSData *)oldKey toDeviceKey:(NSData *)newKey
+                               keyVersion:(NSUInteger)keyVersion error:(NSError *_Nullable *_Nullable)error;
+/// Removes the device wraps `superseded` answers YES for, unless that would leave no device
+/// wrap at all (never the last way in). `changed`: the header was rewritten.
++ (BOOL)removeDeviceWrapsAtPath:(NSString *)path where:(BOOL (^)(NSDictionary *wrap))superseded
+                        changed:(nullable BOOL *)changed error:(NSError *_Nullable *_Nullable)error;
 
 /// Encrypts the `parts` of `source` (a staging tree) into a new container built in
 /// `staging`, flushes it, reads it all back and checks it, and only then moves it to
