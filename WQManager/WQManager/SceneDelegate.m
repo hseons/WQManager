@@ -19,6 +19,7 @@
 #import "WQMStorageMigrationViewController.h"
 #import "WQMBackupFlowViewController.h"
 #import "WQMRestoreFlowViewController.h"
+#import "WQMRestoreWorkbenchViewController.h"
 #import "WQMAppModel.h"
 #import "WQMStorageViewController.h"
 #import "WQMPreferences.h"
@@ -130,6 +131,42 @@
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;
             [root presentViewController:flow animated:YES completion:nil];
+        });
+    }
+    if (getenv("WQM_UI_WORKBENCH")) {
+        // UI checks of the restore timeline: three made-up backups of 示例 App (latest,
+        // saved before a restore, from another device), opened as the workbench.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSString *root = [WQMBackupStore.backupRoot stringByAppendingPathComponent:@"com.example.app"];
+            NSArray *made = @[@[@"20261209-101000", @(-600), @"", @(WQMBackupOriginLocal), @"quick", @(98370000)],
+                              @[@"20261209-084000", @(-6000), @"恢复前自动安全备份", @(WQMBackupOriginSafety), @"quick", @(97900000)],
+                              @[@"20261202-211500", @(-7 * 86400), @"", @(WQMBackupOriginImported), @"full", @(1210000000)]];
+            NSMutableArray<WQMBackupRecord *> *records = [NSMutableArray new];
+            for (NSArray *one in made) {
+                NSString *path = [root stringByAppendingPathComponent:one[0]];
+                [NSFileManager.defaultManager createDirectoryAtPath:[path stringByAppendingPathComponent:@"Documents"]
+                                        withIntermediateDirectories:YES attributes:nil error:nil];
+                [@"x" writeToFile:[path stringByAppendingPathComponent:@"Documents/f.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                BOOL full = [one[4] isEqual:@"full"];
+                [@{@"Complete": @YES, @"Format": @2, @"BundleID": @"com.example.app", @"DisplayName": @"示例 App",
+                   @"Scope": full ? @"完整备份" : @"快速备份", @"ScopeCode": one[4], @"Reason": one[2],
+                   @"Created": [NSDate dateWithTimeIntervalSinceNow:[one[1] doubleValue]], @"Parts": @[@"Documents"],
+                   @"PartHashes": @{@"Documents": @"x"}, @"TotalBytes": one[5], @"SystemVersion": @"26.0"}
+                    writeToFile:[path stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+                WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
+                if (!record) continue;
+                if ([one[3] integerValue] != WQMBackupOriginImported) [WQMBackupStore registerBackup:record origin:[one[3] integerValue] safetyFor:nil];
+                record = [WQMBackupRecord recordAtPath:path error:nil];
+                if ([one[0] hasPrefix:@"20261209-1010"]) record.encrypted = YES;   // shows the mark
+                [records addObject:record];
+            }
+            UIViewController *root2 = self.window.rootViewController;
+            UINavigationController *navigation = [root2 isKindOfClass:UITabBarController.class]
+                ? (UINavigationController *)((UITabBarController *)root2).selectedViewController : (UINavigationController *)root2;
+            if (![navigation isKindOfClass:UINavigationController.class]) return;
+            [navigation pushViewController:[[WQMRestoreWorkbenchViewController alloc] initWithBackups:records targetApp:nil
+                                                                                              restore:^(WQMBackupRecord *backup) {}]
+                                  animated:NO];
         });
     }
     if (getenv("WQM_UI_BACKUP_STORAGE")) {

@@ -396,6 +396,7 @@ static UILabel *WQMWorkbenchSection(NSString *text)
     if (!_finished) {
         UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
         [spinner startAnimating];
+        [spinner.widthAnchor constraintEqualToConstant:26].active = YES;
         _checkBar = [WQMFlowBar new];
         [_checkBar.heightAnchor constraintEqualToConstant:4].active = YES;
         UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[
@@ -411,6 +412,9 @@ static UILabel *WQMWorkbenchSection(NSString *text)
         UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:_verified ? @"checkmark.circle.fill" : @"exclamationmark.circle.fill"
             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightRegular]]];
         mark.tintColor = _verified ? UIColor.systemGreenColor : UIColor.systemRedColor;
+        mark.contentMode = UIViewContentModeScaleAspectFit;
+        [mark.widthAnchor constraintEqualToConstant:26].active = YES;   // not stretched by the row
+        [mark.heightAnchor constraintEqualToConstant:26].active = YES;
         NSString *title = _verified ? WQML(@"WORKBENCH_OK", @"完整，可以恢复") : WQML(@"WORKBENCH_NOT_OK", @"校验没有通过");
         NSString *detail = _verified ? (_backup.encrypted ? WQML(@"WORKBENCH_OK_ENCRYPTED", @"每一段都解密核对过")
                                                           : WQML(@"WORKBENCH_OK_PLAIN", @"内容与备份时一致"))
