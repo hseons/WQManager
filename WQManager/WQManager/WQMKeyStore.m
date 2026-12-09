@@ -1,0 +1,371 @@
+#import "WQMKeyStore.h"
+#import "WQMBackupStorage.h"
+#import "WQManager-Swift.h"
+#import <LocalAuthentication/LocalAuthentication.h>
+#import <Security/Security.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+NSErrorDomain const WQMKeyStoreErrorDomain = @"WQMKeyStore";
+
+static NSString *const kWQMKeyService = @"mumu.wqmanager.device-key";
+static NSString *const kWQMKeyFile = @"device.key";
+static NSString *const kWQMBlobVersion = @"Version";
+static NSString *const kWQMBlobKeyVersion = @"KeyVersion";
+static NSString *const kWQMBlobWrapped = @"Wrapped";
+static NSString *const kWQMBlobHalf = @"Half";
+static const NSUInteger kWQMHalfLength = 32;
+
+static id<WQMKeyStoreBackend> gWQMKeyStoreBackend;
+
+static NSError *WQMKeyError(WQMKeyStoreError code, NSError *underlying)
+{
+    return [NSError errorWithDomain:WQMKeyStoreErrorDomain code:code
+                           userInfo:underlying ? @{NSUnderlyingErrorKey: underlying} : nil];
+}
+
+static NSData *WQMEnclaveTag(NSUInteger version)
+{
+    return [[NSString stringWithFormat:@"mumu.wqmanager.device-key.se.v%lu", (unsigned long)version]
+            dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+static NSString *WQMKeychainAccount(NSUInteger version)
+{
+    return [NSString stringWithFormat:@"sk.v%lu", (unsigned long)version];
+}
+
+#pragma mark - Keychain backend
+
+@implementation WQMKeychainKeyStoreBackend
+
+- (NSMutableDictionary *)queryForVersion:(NSUInteger)version
+{
+    NSMutableDictionary *query = [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                                    (__bridge id)kSecAttrService: kWQMKeyService,
+                                    (__bridge id)kSecAttrAccount: WQMKeychainAccount(version)} mutableCopy];
+    if (self.accessGroup.length) query[(__bridge id)kSecAttrAccessGroup] = self.accessGroup;
+    return query;
+}
+
+- (NSData *)keychainHalfForVersion:(NSUInteger)version context:(LAContext *)context error:(NSError **)error
+{
+    NSMutableDictionary *query = [self queryForVersion:version];
+    query[(__bridge id)kSecReturnData] = @YES;
+    if (context) query[(__bridge id)kSecUseAuthenticationContext] = context;
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status == errSecItemNotFound) return nil;
+    if (status != errSecSuccess) {
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+        return nil;
+    }
+    return CFBridgingRelease(result);
+}
+
+- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error
+{
+    NSMutableDictionary *item = [self queryForVersion:version];
+    SecItemDelete((__bridge CFDictionaryRef)item);
+    item[(__bridge id)kSecValueData] = blob;
+    item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+    item[(__bridge id)kSecAttrSynchronizable] = @NO;
+    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+    if (status != errSecSuccess && error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+    return status == errSecSuccess;
+}
+
+- (void)deleteKeychainHalfForVersion:(NSUInteger)version
+{
+    SecItemDelete((__bridge CFDictionaryRef)[self queryForVersion:version]);
+}
+
+- (NSArray<NSNumber *> *)keychainHalfVersions
+{
+    NSMutableDictionary *query = [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                                    (__bridge id)kSecAttrService: kWQMKeyService,
+                                    (__bridge id)kSecReturnAttributes: @YES,
+                                    (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll} mutableCopy];
+    if (self.accessGroup.length) query[(__bridge id)kSecAttrAccessGroup] = self.accessGroup;
+    CFTypeRef result = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess) return @[];
+    NSMutableArray<NSNumber *> *versions = [NSMutableArray new];
+    for (NSDictionary *item in (NSArray *)CFBridgingRelease(result)) {
+        NSString *account = item[(__bridge id)kSecAttrAccount];
+        if ([account hasPrefix:@"sk.v"]) {
+            NSInteger version = [account substringFromIndex:4].integerValue;
+            if (version > 0) [versions addObject:@(version)];
+        }
+    }
+    return versions;
+}
+
+- (BOOL)enclaveAvailable
+{
+    return WQMCrypto.secureEnclaveAvailable;
+}
+
+- (id)enclaveKeyForVersion:(NSUInteger)version context:(LAContext *)context
+{
+    return (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(version) context:context];
+}
+
+- (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
+{
+    SecKeyRef key = [WQMCrypto createEnclaveKeyWithTag:WQMEnclaveTag(version) userPresence:userPresence
+                                           accessGroup:self.accessGroup error:error];
+    return (__bridge id)key;
+}
+
+- (void)deleteEnclaveKeyForVersion:(NSUInteger)version
+{
+    [WQMCrypto deleteEnclaveKeyWithTag:WQMEnclaveTag(version)];
+}
+
+- (NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError **)error
+{
+    return [WQMCrypto enclaveEncrypt:plaintext key:(__bridge SecKeyRef)key error:error];
+}
+
+- (NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError **)error
+{
+    return [WQMCrypto enclaveDecrypt:sealed key:(__bridge SecKeyRef)key error:error];
+}
+
+@end
+
+#pragma mark - Key store
+
+@implementation WQMKeyStore
+
++ (void)setBackendForTesting:(id<WQMKeyStoreBackend>)backend
+{
+    gWQMKeyStoreBackend = backend;
+}
+
++ (id<WQMKeyStoreBackend>)backend
+{
+    @synchronized (self) {
+        if (!gWQMKeyStoreBackend) gWQMKeyStoreBackend = [WQMKeychainKeyStoreBackend new];
+        return gWQMKeyStoreBackend;
+    }
+}
+
++ (NSString *)filePath
+{
+    return [WQMBackupStorage.keysPath stringByAppendingPathComponent:kWQMKeyFile];
+}
+
+/// The file half and its key version, or nil when the file is missing or unreadable.
++ (NSDictionary *)fileHalf
+{
+    NSData *data = [NSData dataWithContentsOfFile:self.filePath];
+    if (!data) return nil;
+    NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+    if (![plist isKindOfClass:NSDictionary.class]) return nil;
+    NSData *half = plist[kWQMBlobHalf];
+    NSNumber *version = plist[kWQMBlobKeyVersion];
+    if (![half isKindOfClass:NSData.class] || half.length != kWQMHalfLength ||
+        ![version isKindOfClass:NSNumber.class] || version.integerValue <= 0) return nil;
+    return plist;
+}
+
+/// The keychain half as stored: {Version, Wrapped, Half}.
++ (NSDictionary *)keychainBlobForVersion:(NSUInteger)version context:(LAContext *)context error:(NSError **)error
+{
+    NSData *data = [self.backend keychainHalfForVersion:version context:context error:error];
+    if (!data) return nil;
+    NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+    if (![plist isKindOfClass:NSDictionary.class] || ![plist[kWQMBlobHalf] isKindOfClass:NSData.class]) return nil;
+    return plist;
+}
+
++ (WQMKeyStoreState)state
+{
+    @synchronized (self) {
+        NSDictionary *file = self.fileHalf;
+        if (!file) {
+            BOOL fileThere = [NSFileManager.defaultManager fileExistsAtPath:self.filePath];
+            return (fileThere || self.backend.keychainHalfVersions.count) ? WQMKeyStoreStateLost : WQMKeyStoreStateNone;
+        }
+        NSUInteger version = [file[kWQMBlobKeyVersion] unsignedIntegerValue];
+        if (![self.backend.keychainHalfVersions containsObject:@(version)]) return WQMKeyStoreStateLost;
+        // A sealed half whose enclave key is gone can never be opened again.
+        NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:NULL];
+        if ([blob[kWQMBlobWrapped] boolValue] && ![self.backend enclaveKeyForVersion:version context:nil]) {
+            return WQMKeyStoreStateLost;
+        }
+        return WQMKeyStoreStateReady;
+    }
+}
+
++ (NSUInteger)keyVersion
+{
+    return [self.fileHalf[kWQMBlobKeyVersion] unsignedIntegerValue];
+}
+
++ (BOOL)enclaveProtected
+{
+    NSUInteger version = self.keyVersion;
+    if (!version) return NO;
+    // Attributes only: reading the flag needs no Face ID even when the key does.
+    NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:NULL];
+    return [blob[kWQMBlobWrapped] boolValue];
+}
+
++ (NSMutableData *)combineKeychainHalf:(NSData *)keychainHalf fileHalf:(NSData *)fileHalf
+{
+    NSMutableData *material = [NSMutableData dataWithData:keychainHalf];
+    [material appendData:fileHalf];
+    NSData *derived = [WQMCrypto hkdfWithKey:material salt:[@"WQManager device key" dataUsingEncoding:NSUTF8StringEncoding]
+                                        info:[@"M v1" dataUsingEncoding:NSUTF8StringEncoding] length:32];
+    [material resetBytesInRange:NSMakeRange(0, material.length)];
+    return [derived mutableCopy];
+}
+
++ (NSData *)keyIDForDeviceKey:(NSData *)deviceKey
+{
+    return [WQMCrypto hkdfWithKey:deviceKey salt:NSData.data
+                             info:[@"key id" dataUsingEncoding:NSUTF8StringEncoding] length:16];
+}
+
+/// Sk out of its keychain blob, through the Secure Enclave when sealed.
++ (NSData *)keychainHalfFromBlob:(NSDictionary *)blob version:(NSUInteger)version
+                         context:(LAContext *)context error:(NSError **)error
+{
+    NSData *stored = blob[kWQMBlobHalf];
+    if (![blob[kWQMBlobWrapped] boolValue]) return stored.length == kWQMHalfLength ? stored : nil;
+    id key = [self.backend enclaveKeyForVersion:version context:context];
+    if (!key) {
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
+        return nil;
+    }
+    NSError *enclaveError = nil;
+    NSData *half = [self.backend enclaveDecrypt:stored key:key error:&enclaveError];
+    if (half.length != kWQMHalfLength) {
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorEnclaveFailed, enclaveError);
+        return nil;
+    }
+    return half;
+}
+
++ (NSMutableData *)readDeviceKeyWithContext:(LAContext *)context error:(NSError **)error
+{
+    NSDictionary *file = self.fileHalf;
+    NSUInteger version = [file[kWQMBlobKeyVersion] unsignedIntegerValue];
+    NSError *readError = nil;
+    NSDictionary *blob = version ? [self keychainBlobForVersion:version context:context error:&readError] : nil;
+    if (!blob) {
+        if (error) *error = readError ? WQMKeyError(WQMKeyStoreErrorReadBackFailed, readError)
+                                      : WQMKeyError(WQMKeyStoreErrorLost, nil);
+        return nil;
+    }
+    NSData *keychainHalf = [self keychainHalfFromBlob:blob version:version context:context error:error];
+    if (!keychainHalf) return nil;
+    return [self combineKeychainHalf:keychainHalf fileHalf:file[kWQMBlobHalf]];
+}
+
++ (BOOL)writeFileHalf:(NSData *)half version:(NSUInteger)version error:(NSError **)error
+{
+    NSString *directory = WQMBackupStorage.keysPath;
+    NSFileManager *manager = NSFileManager.defaultManager;
+    if (![manager createDirectoryAtPath:directory withIntermediateDirectories:YES
+                             attributes:@{NSFilePosixPermissions: @0700} error:error]) return NO;
+    [[NSURL fileURLWithPath:directory isDirectory:YES] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{kWQMBlobVersion: @1,
+                                                                       kWQMBlobKeyVersion: @(version),
+                                                                       kWQMBlobHalf: half}
+                                                              format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
+    if (!data) return NO;
+    // Unreadable while the phone is locked, owner only, never in system backups.
+    NSString *temporary = [directory stringByAppendingPathComponent:
+                           [NSString stringWithFormat:@".%@.tmp", NSUUID.UUID.UUIDString]];
+    int fd = open(temporary.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    BOOL written = fd >= 0 && write(fd, data.bytes, data.length) == (ssize_t)data.length && fsync(fd) == 0;
+    if (fd >= 0) close(fd);
+    if (written) {
+        [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionComplete} ofItemAtPath:temporary error:NULL];
+        written = rename(temporary.fileSystemRepresentation, self.filePath.fileSystemRepresentation) == 0;
+    }
+    if (!written) {
+        unlink(temporary.fileSystemRepresentation);
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed,
+                                        [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil]);
+        return NO;
+    }
+    [[NSURL fileURLWithPath:self.filePath] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    return YES;
+}
+
+/// Makes Sk, Sf and (where possible) the enclave key, stores them, reads both back,
+/// and only then hands out M. On any failure everything made here is removed.
++ (NSMutableData *)createDeviceKeyWithContext:(LAContext *)context error:(NSError **)error
+{
+    id<WQMKeyStoreBackend> backend = self.backend;
+    NSUInteger version = 1;
+    for (NSNumber *existing in backend.keychainHalfVersions) version = MAX(version, existing.unsignedIntegerValue + 1);
+    NSError *failure = nil;
+    NSData *keychainHalf = [WQMCrypto randomBytes:kWQMHalfLength error:&failure];
+    NSData *fileHalf = keychainHalf ? [WQMCrypto randomBytes:kWQMHalfLength error:&failure] : nil;
+    if (!fileHalf) {
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed, failure);
+        return nil;
+    }
+    void (^undo)(void) = ^{
+        [backend deleteKeychainHalfForVersion:version];
+        [backend deleteEnclaveKeyForVersion:version];
+        [NSFileManager.defaultManager removeItemAtPath:self.filePath error:NULL];
+    };
+    NSData *stored = keychainHalf;
+    BOOL wrapped = NO;
+    if (backend.enclaveAvailable) {
+        id key = [backend createEnclaveKeyForVersion:version userPresence:NO error:&failure];
+        stored = key ? [backend enclaveEncrypt:keychainHalf key:key error:&failure] : nil;
+        if (!stored) {
+            undo();
+            if (error) *error = WQMKeyError(WQMKeyStoreErrorEnclaveFailed, failure);
+            return nil;
+        }
+        wrapped = YES;
+    }
+    NSData *blob = [NSPropertyListSerialization dataWithPropertyList:@{kWQMBlobVersion: @1, kWQMBlobWrapped: @(wrapped),
+                                                                       kWQMBlobHalf: stored}
+                                                              format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    if (![backend storeKeychainHalf:blob version:version error:&failure] ||
+        ![self writeFileHalf:fileHalf version:version error:&failure]) {
+        undo();
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed, failure);
+        return nil;
+    }
+    NSMutableData *expected = [self combineKeychainHalf:keychainHalf fileHalf:fileHalf];
+    NSMutableData *readBack = [self readDeviceKeyWithContext:context error:&failure];
+    if (!readBack || ![readBack isEqualToData:expected]) {
+        undo();
+        [expected resetBytesInRange:NSMakeRange(0, expected.length)];
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorReadBackFailed, failure);
+        return nil;
+    }
+    [expected resetBytesInRange:NSMakeRange(0, expected.length)];
+    return readBack;
+}
+
++ (NSMutableData *)deviceKeyCreatingIfNeeded:(BOOL)create context:(LAContext *)context error:(NSError **)error
+{
+    @synchronized (self) {
+        switch (self.state) {
+            case WQMKeyStoreStateReady:
+                return [self readDeviceKeyWithContext:context error:error];
+            case WQMKeyStoreStateLost:
+                if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
+                return nil;
+            case WQMKeyStoreStateNone:
+                if (!create) {
+                    if (error) *error = WQMKeyError(WQMKeyStoreErrorNotCreated, nil);
+                    return nil;
+                }
+                return [self createDeviceKeyWithContext:context error:error];
+        }
+    }
+}
+
+@end

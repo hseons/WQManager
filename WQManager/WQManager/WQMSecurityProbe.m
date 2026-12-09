@@ -17,6 +17,7 @@ void WQMSecurityProbeRunIfBuilt(void) {}
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
 #import "WQMContainerAccess.h"
+#import "WQMKeyStore.h"
 
 static NSString *const kS0Service = @"mumu.wqm.s0";
 static NSString *const kS0Account = @"probe";
@@ -354,6 +355,70 @@ static void S0OwnFiles(void)
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
 }
 
+#pragma mark - G. Device key (S2)
+
+static NSString *S0Hex(NSData *data)
+{
+    NSMutableString *hex = [NSMutableString new];
+    for (NSUInteger index = 0; index < data.length; index++) [hex appendFormat:@"%02x", ((const uint8_t *)data.bytes)[index]];
+    return hex;
+}
+
+/// WQMKeyStore on this signature: made once, then the same key on every launch.
+/// Only the key ID is logged, never the key.
+static void S0DeviceKey(void)
+{
+    WQMKeyStoreState before = WQMKeyStore.state;
+    NSError *error = nil;
+    NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error];
+    if (!key) {
+        S0(@"G device key FAILED (state before %ld): %@", (long)before, error);
+        return;
+    }
+    NSString *keyID = S0Hex([WQMKeyStore keyIDForDeviceKey:key]);
+    [key resetBytesInRange:NSMakeRange(0, key.length)];
+    NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:@"WQMS2KeyID"];
+    S0(@"G device key %@: version %lu, enclave %@, key ID %@%@",
+       before == WQMKeyStoreStateNone ? @"CREATED" : @"read", (unsigned long)WQMKeyStore.keyVersion,
+       WQMKeyStore.enclaveProtected ? @"yes" : @"NO", [keyID substringToIndex:16],
+       previous ? ([previous isEqualToString:keyID] ? @" (same as last launch)" : @" (DIFFERENT from last launch)") : @"");
+    [NSUserDefaults.standardUserDefaults setObject:keyID forKey:@"WQMS2KeyID"];
+}
+
+#pragma mark - H. Keychain isolation test items (S2)
+
+/// Two items for the same-certificate reader app: one in the default group, one
+/// in this app's own group (its application identifier).
+static void S0IsolationItems(void)
+{
+    NSString *path = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    NSData *raw = path ? [NSData dataWithContentsOfFile:path] : nil;
+    NSRange start = raw ? [raw rangeOfData:[@"<?xml" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0, raw.length)] : NSMakeRange(NSNotFound, 0);
+    NSRange end = raw ? [raw rangeOfData:[@"</plist>" dataUsingEncoding:NSUTF8StringEncoding] options:NSDataSearchBackwards range:NSMakeRange(0, raw.length)] : NSMakeRange(NSNotFound, 0);
+    NSString *appID = nil;
+    if (start.location != NSNotFound && end.location != NSNotFound) {
+        NSDictionary *profile = [NSPropertyListSerialization propertyListWithData:
+            [raw subdataWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)] options:0 format:NULL error:NULL];
+        appID = profile[@"Entitlements"][@"application-identifier"];
+    }
+    for (NSString *account in @[@"default-group", @"own-group"]) {
+        BOOL own = [account isEqualToString:@"own-group"];
+        if (own && !appID.length) { S0(@"H no application identifier: own-group item skipped"); continue; }
+        NSMutableDictionary *item = [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                                       (__bridge id)kSecAttrService: @"mumu.wqm.s2.isolation",
+                                       (__bridge id)kSecAttrAccount: account} mutableCopy];
+        if (own) item[(__bridge id)kSecAttrAccessGroup] = appID;
+        SecItemDelete((__bridge CFDictionaryRef)item);
+        item[(__bridge id)kSecValueData] = [account dataUsingEncoding:NSUTF8StringEncoding];
+        item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+        item[(__bridge id)kSecReturnAttributes] = @YES;
+        CFTypeRef added = NULL;
+        OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, &added);
+        NSDictionary *attributes = added ? CFBridgingRelease(added) : nil;
+        S0(@"H isolation item %@: %@, group %@", account, S0Status(status), attributes[(__bridge id)kSecAttrAccessGroup]);
+    }
+}
+
 #pragma mark - Run
 
 void WQMSecurityProbeRunIfBuilt(void)
@@ -376,6 +441,8 @@ void WQMSecurityProbeRunIfBuilt(void)
         S0Authentication();
         S0OtherAppFiles();
         S0OwnFiles();
+        S0DeviceKey();
+        S0IsolationItems();
         S0(@"---- S0 done");
         [gS0Log synchronizeFile];
     });

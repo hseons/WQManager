@@ -37,7 +37,7 @@ settings['targets'].each do |definition|
   target = project.new_target(type, name, :ios, '26.0')
   configure(target.build_configurations, definition['build-settings'])
   group = project.main_group.new_group(name, name)
-  Dir.glob(File.join(destination, name, '*.m')).sort.each do |path|
+  Dir.glob(File.join(destination, name, '*.{m,swift}')).sort.each do |path|
     reference = group.new_file(File.basename(path))
     target.source_build_phase.add_file_reference(reference)
     shared_source = reference if File.basename(path) == 'WQMSharedInbox.m'

@@ -1,0 +1,201 @@
+#import <Foundation/Foundation.h>
+#import "WQMKeyStore.h"
+#import "WQMBackupStorage.h"
+#include <sys/stat.h>
+
+static NSUInteger gFailures = 0;
+
+static void WQMAssert(BOOL condition, NSString *message)
+{
+    if (condition) return;
+    gFailures++;
+    fprintf(stderr, "FAIL: %s\n", message.UTF8String);
+}
+
+/// Keychain and Secure Enclave in memory. "Sealing" XORs with the key's own pad,
+/// so only the matching key opens it.
+@interface WQMMemoryBackend : NSObject <WQMKeyStoreBackend>
+@property (nonatomic) BOOL enclaveAvailable;
+@property (nonatomic) BOOL failStore;
+@property (nonatomic) BOOL corruptReads;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *enclaveKeys;
+@end
+
+@implementation WQMMemoryBackend
+
+- (instancetype)init
+{
+    self = [super init];
+    _halves = [NSMutableDictionary new];
+    _enclaveKeys = [NSMutableDictionary new];
+    _enclaveAvailable = YES;
+    return self;
+}
+
+- (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
+{
+    NSData *half = self.halves[@(version)];
+    if (half && self.corruptReads) {
+        NSMutableData *changed = [half mutableCopy];
+        ((uint8_t *)changed.mutableBytes)[changed.length - 1] ^= 1;
+        return changed;
+    }
+    return half;
+}
+
+- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error
+{
+    if (self.failStore) {
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-34018 userInfo:nil];
+        return NO;
+    }
+    self.halves[@(version)] = blob;
+    return YES;
+}
+
+- (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
+- (NSArray<NSNumber *> *)keychainHalfVersions { return self.halves.allKeys; }
+- (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return self.enclaveKeys[@(version)]; }
+
+- (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
+{
+    uint8_t pad[64];
+    arc4random_buf(pad, sizeof(pad));
+    self.enclaveKeys[@(version)] = [NSData dataWithBytes:pad length:sizeof(pad)];
+    return self.enclaveKeys[@(version)];
+}
+
+- (void)deleteEnclaveKeyForVersion:(NSUInteger)version { [self.enclaveKeys removeObjectForKey:@(version)]; }
+
+- (NSData *)xor:(NSData *)data with:(NSData *)pad
+{
+    NSMutableData *out = [data mutableCopy];
+    for (NSUInteger index = 0; index < out.length; index++) {
+        ((uint8_t *)out.mutableBytes)[index] ^= ((const uint8_t *)pad.bytes)[index % pad.length];
+    }
+    return out;
+}
+
+- (NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError **)error
+{
+    NSMutableData *sealed = [[key subdataWithRange:NSMakeRange(0, 4)] mutableCopy];
+    [sealed appendData:[self xor:plaintext with:key]];
+    return sealed;
+}
+
+- (NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError **)error
+{
+    if (sealed.length < 4 || ![[sealed subdataWithRange:NSMakeRange(0, 4)] isEqualToData:[key subdataWithRange:NSMakeRange(0, 4)]]) {
+        if (error) *error = [NSError errorWithDomain:@"memory" code:1 userInfo:nil];
+        return nil;
+    }
+    return [self xor:[sealed subdataWithRange:NSMakeRange(4, sealed.length - 4)] with:key];
+}
+
+@end
+
+static NSString *WQMKeyFile(void)
+{
+    return [WQMBackupStorage.keysPath stringByAppendingPathComponent:@"device.key"];
+}
+
+int main(void)
+{
+    @autoreleasepool {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *home = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [WQMBackupStorage setHomeForTesting:home];
+        WQMMemoryBackend *backend = [WQMMemoryBackend new];
+        [WQMKeyStore setBackendForTesting:backend];
+
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateNone, @"no device key before the first encrypted backup");
+        NSError *error = nil;
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&error] &&
+                  error.code == WQMKeyStoreErrorNotCreated, @"asking without creating makes nothing");
+        WQMAssert(!backend.halves.count && ![fm fileExistsAtPath:WQMKeyFile()], @"nothing was stored");
+
+        NSMutableData *first = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error];
+        WQMAssert(first.length == 32, @"the device key is 256 bits");
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady && WQMKeyStore.keyVersion == 1, @"key version 1 is ready");
+        WQMAssert(WQMKeyStore.enclaveProtected, @"the keychain half is sealed by the enclave when there is one");
+        NSMutableData *again = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        WQMAssert([again isEqualToData:first], @"the same halves give the same key");
+        NSData *keyID = [WQMKeyStore keyIDForDeviceKey:first];
+        WQMAssert(keyID.length == 16 && [keyID isEqualToData:[WQMKeyStore keyIDForDeviceKey:again]] &&
+                  ![keyID isEqualToData:[first subdataWithRange:NSMakeRange(0, 16)]], @"the key ID is derived, stable and not part of the key");
+
+        // The file half: owner only, out of system backups.
+        struct stat info;
+        WQMAssert(stat(WQMKeyFile().fileSystemRepresentation, &info) == 0 && (info.st_mode & 0777) == 0600,
+                  @"the file half is readable by the owner only");
+        NSNumber *excluded = nil;
+        [[NSURL fileURLWithPath:WQMKeyFile()] getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        WQMAssert(excluded.boolValue, @"the file half is left out of system backups");
+
+        // The keychain half alone is not the key, nor is the file half.
+        NSDictionary *blob = [NSPropertyListSerialization propertyListWithData:backend.halves[@1] options:0 format:NULL error:NULL];
+        NSDictionary *file = [NSPropertyListSerialization propertyListWithData:[NSData dataWithContentsOfFile:WQMKeyFile()]
+                                                                       options:0 format:NULL error:NULL];
+        WQMAssert(![blob[@"Half"] isEqualToData:first] && ![file[@"Half"] isEqualToData:first] &&
+                  [blob[@"Wrapped"] boolValue], @"neither stored half is the key; the keychain one is sealed");
+
+        // Lost halves are reported, never silently replaced.
+        NSData *savedFile = [NSData dataWithContentsOfFile:WQMKeyFile()];
+        [fm removeItemAtPath:WQMKeyFile() error:NULL];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"a missing file half is a lost key");
+        error = nil;
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] && error.code == WQMKeyStoreErrorLost,
+                  @"a lost key is not recreated");
+        WQMAssert(backend.halves.count == 1 && backend.halves[@1], @"the keychain half survives a lost file half");
+        [savedFile writeToFile:WQMKeyFile() atomically:YES];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:first],
+                  @"with the file half back, the same key opens again");
+
+        NSData *savedHalf = backend.halves[@1];
+        [backend.halves removeAllObjects];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"a missing keychain half is a lost key");
+        backend.halves[@1] = savedHalf;
+        NSData *savedEnclave = backend.enclaveKeys[@1];
+        [backend.enclaveKeys removeAllObjects];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"a sealed half without its enclave key is a lost key");
+        backend.enclaveKeys[@1] = savedEnclave;
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady, @"everything back: ready");
+
+        [@"garbage" writeToFile:WQMKeyFile() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"an unreadable file half is a lost key");
+        [savedFile writeToFile:WQMKeyFile() atomically:YES];
+
+        // A half that does not read back as written: nothing is kept.
+        [fm removeItemAtPath:WQMBackupStorage.keysPath error:NULL];
+        [backend.halves removeAllObjects];
+        [backend.enclaveKeys removeAllObjects];
+        backend.corruptReads = YES;
+        error = nil;
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] &&
+                  error.code == WQMKeyStoreErrorReadBackFailed, @"a half that reads back differently is refused");
+        WQMAssert(!backend.halves.count && !backend.enclaveKeys.count && ![fm fileExistsAtPath:WQMKeyFile()],
+                  @"a failed creation leaves nothing behind");
+        backend.corruptReads = NO;
+
+        backend.failStore = YES;
+        error = nil;
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] &&
+                  error.code == WQMKeyStoreErrorStoreFailed, @"a keychain that refuses the half fails creation");
+        WQMAssert(!backend.halves.count && !backend.enclaveKeys.count && ![fm fileExistsAtPath:WQMKeyFile()] &&
+                  WQMKeyStore.state == WQMKeyStoreStateNone, @"and leaves nothing behind");
+        backend.failStore = NO;
+
+        // Without a Secure Enclave the keychain half is stored as it is.
+        backend.enclaveAvailable = NO;
+        NSMutableData *plainKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        WQMAssert(plainKey.length == 32 && !WQMKeyStore.enclaveProtected && !backend.enclaveKeys.count,
+                  @"without an enclave the key still works, unsealed");
+        WQMAssert(![plainKey isEqualToData:first], @"a new key is a different key");
+
+        [fm removeItemAtPath:home error:NULL];
+        if (gFailures == 0) fprintf(stdout, "WQMKeyStoreTests: all checks passed\n");
+        return gFailures == 0 ? 0 : 1;
+    }
+}

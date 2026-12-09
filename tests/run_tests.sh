@@ -13,6 +13,14 @@ rm -rf "$WQM_STORAGE_HOME"
 mkdir -p "$WQM_STORAGE_HOME"
 export WQM_STORAGE_HOME
 
+# The Swift part of the app (WQMCrypto) as one object and its Objective-C header,
+# linked into the tests that use it.
+SWIFT_OUT="$OUTPUT_DIR/swift"
+mkdir -p "$SWIFT_OUT"
+xcrun swiftc -parse-as-library -wmo -module-name WQManager -emit-object \
+  -emit-objc-header-path "$SWIFT_OUT/WQManager-Swift.h" "$SOURCE_DIR"/*.swift -o "$SWIFT_OUT/WQManagerSwift.o"
+SWIFT_LIBS="$(dirname "$(xcrun -f swiftc)")/../lib/swift/macosx"
+
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMAccessDiagnostics.m" \
@@ -110,6 +118,16 @@ clang \
   "$SOURCE_DIR/WQMBackupStorage.m" -o "$OUTPUT_DIR/WQMHousekeepingTests"
 
 "$OUTPUT_DIR/WQMHousekeepingTests"
+
+clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
+  "$ROOT/tests/WQMCryptoTests.m" "$SWIFT_OUT/WQManagerSwift.o" -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMCryptoTests"
+"$OUTPUT_DIR/WQMCryptoTests"
+
+clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
+  "$SOURCE_DIR/WQMKeyStore.m" "$SOURCE_DIR/WQMBackupStorage.m" "$ROOT/tests/WQMKeyStoreTests.m" \
+  "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication -framework Security -L"$SWIFT_LIBS" \
+  -o "$OUTPUT_DIR/WQMKeyStoreTests"
+"$OUTPUT_DIR/WQMKeyStoreTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMStorageMigration.m" "$SOURCE_DIR/WQMSharedInbox.m" \

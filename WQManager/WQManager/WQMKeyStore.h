@@ -1,0 +1,79 @@
+#import <Foundation/Foundation.h>
+
+@class LAContext;
+
+NS_ASSUME_NONNULL_BEGIN
+
+FOUNDATION_EXPORT NSErrorDomain const WQMKeyStoreErrorDomain;
+
+typedef NS_ENUM(NSInteger, WQMKeyStoreError) {
+    /// One half is gone (keychain cleared, file deleted, another signature).
+    /// Never replaced silently: old encrypted backups would be lost for good (§5.6).
+    WQMKeyStoreErrorLost = 1,
+    WQMKeyStoreErrorNotCreated,
+    WQMKeyStoreErrorStoreFailed,
+    WQMKeyStoreErrorReadBackFailed,
+    WQMKeyStoreErrorEnclaveFailed,
+};
+
+typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
+    /// No device key yet: made on the first encrypted backup.
+    WQMKeyStoreStateNone = 0,
+    WQMKeyStoreStateReady,
+    WQMKeyStoreStateLost,
+};
+
+/// Where the keychain half and the Secure Enclave key live. The real one uses the
+/// keychain; tests substitute one in memory.
+@protocol WQMKeyStoreBackend <NSObject>
+/// Stored keychain half of `version`; nil and no error when there is none.
+- (nullable NSData *)keychainHalfForVersion:(NSUInteger)version context:(nullable LAContext *)context
+                                      error:(NSError *_Nullable *_Nullable)error;
+- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError *_Nullable *_Nullable)error;
+- (void)deleteKeychainHalfForVersion:(NSUInteger)version;
+/// Versions that have a keychain half, whether or not the file half is still there.
+- (NSArray<NSNumber *> *)keychainHalfVersions;
+
+@property (nonatomic, readonly) BOOL enclaveAvailable;
+- (nullable id)enclaveKeyForVersion:(NSUInteger)version context:(nullable LAContext *)context;
+- (nullable id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence
+                                    error:(NSError *_Nullable *_Nullable)error;
+- (void)deleteEnclaveKeyForVersion:(NSUInteger)version;
+- (nullable NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError *_Nullable *_Nullable)error;
+- (nullable NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError *_Nullable *_Nullable)error;
+@end
+
+/// The keychain and Secure Enclave as the app uses them.
+@interface WQMKeychainKeyStoreBackend : NSObject <WQMKeyStoreBackend>
+/// nil: the app's default keychain access group.
+@property (nonatomic, copy, nullable) NSString *accessGroup;
+@end
+
+/// The device key M (docs/BACKUP_ENCRYPTION_PLAN.md §5.1–§5.3):
+/// M = HKDF(Sk ‖ Sf). Sk is in the keychain, this device only, sealed to a Secure
+/// Enclave key where there is one; Sf is a file in the app's sandbox. A copy of the
+/// sandbox without the keychain, or the keychain without the sandbox, opens nothing.
+/// M is never stored; it is put together when needed and should be wiped after use.
+@interface WQMKeyStore : NSObject
+
++ (WQMKeyStoreState)state;
++ (NSUInteger)keyVersion;
+/// Whether the keychain half is sealed by the Secure Enclave.
++ (BOOL)enclaveProtected;
+
+/// M, created first when there is none and `create` is YES. Each new half is read
+/// back before it is used. Fails, and creates nothing, when the key was lost.
+/// `context`: an LAContext the user already passed (§5.4). The caller wipes the
+/// returned bytes (resetBytesInRange) when done.
++ (nullable NSMutableData *)deviceKeyCreatingIfNeeded:(BOOL)create context:(nullable LAContext *)context
+                                                error:(NSError *_Nullable *_Nullable)error;
+
+/// 16 bytes derived from M: tells "made with another device key" from "damaged"
+/// without revealing M (§5.7).
++ (NSData *)keyIDForDeviceKey:(NSData *)deviceKey;
+
++ (void)setBackendForTesting:(nullable id<WQMKeyStoreBackend>)backend;
+
+@end
+
+NS_ASSUME_NONNULL_END
