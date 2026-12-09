@@ -18,6 +18,18 @@ static const NSUInteger WQMRecoveryFileLimit = 60000;
 @property (nonatomic, copy) NSArray<NSArray<WQMBackupFileVersion *> *> *groups;
 @end
 
+/// Encrypted backups are read through WQMEncryptedCatalog, looked up by name so this index (and
+/// its tests) does not depend on the encryption code.
+@protocol WQMRecoveryEncryptedSource
++ (nullable WQMFileCatalog *)catalogForBackup:(WQMBackupRecord *)backup error:(NSString **)error;
++ (BOOL)copyFile:(NSString *)relativePath ofBackup:(WQMBackupRecord *)backup toURL:(NSURL *)destination error:(NSString **)error;
+@end
+
+static Class<WQMRecoveryEncryptedSource> WQMRecoveryEncrypted(void)
+{
+    return (Class<WQMRecoveryEncryptedSource>)NSClassFromString(@"WQMEncryptedCatalog");
+}
+
 static BOOL WQMRecoveryContainsFile(WQMBackupRecord *backup, NSString *path)
 {
     for (NSString *part in backup.parts) {
@@ -47,7 +59,8 @@ static BOOL WQMRecoveryContainsFile(WQMBackupRecord *backup, NSString *path)
         }
         @autoreleasepool {
             index.backupCount++;
-            WQMFileCatalog *catalog = [WQMFileCatalog scanRoot:backup.path cancellation:cancellation];
+            WQMFileCatalog *catalog = backup.encrypted ? [WQMRecoveryEncrypted() catalogForBackup:backup error:NULL]
+                                                       : [WQMFileCatalog scanRoot:backup.path cancellation:cancellation];
             index.partial = index.partial || !catalog.complete;
             for (WQMFileEntry *entry in catalog.files) {
                 if (cancellation.cancelled) break;
@@ -108,7 +121,10 @@ static BOOL WQMRecoveryContainsFile(WQMBackupRecord *backup, NSString *path)
     if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:NO
                                                 attributes:@{NSFilePosixPermissions:@0700} error:NULL]) return nil;
     NSURL *file = [folder URLByAppendingPathComponent:version.entry.relativePath.lastPathComponent isDirectory:NO];
-    if ([WQMFileCatalog copyEntry:version.entry root:version.backup.path toURL:file cancellation:cancellation]) return file;
+    BOOL copied = version.backup.encrypted
+        ? [WQMRecoveryEncrypted() copyFile:version.entry.relativePath ofBackup:version.backup toURL:file error:NULL]
+        : [WQMFileCatalog copyEntry:version.entry root:version.backup.path toURL:file cancellation:cancellation];
+    if (copied) return file;
     [self removeStagedFile:file];
     return nil;
 }

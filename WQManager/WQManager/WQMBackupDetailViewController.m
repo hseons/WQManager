@@ -6,6 +6,7 @@
 #import "WQMBackupCapability.h"
 #import "WQMBackupFileRecoveryViewController.h"
 #import "WQMBackupStore.h"
+#import "WQMEncryptExistingSheet.h"
 #import "WQMBackupTimelineView.h"
 #import "WQMFilesViewController.h"
 #import "WQMFlowKit.h"
@@ -82,8 +83,15 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
         UIPasteboard.generalPasteboard.string = self->_backup.path;
         [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
     }];
+    // "改为加密" only for an unencrypted backup, decided when the menu opens.
+    UIDeferredMenuElement *encrypt = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || ![WQMEncryptExistingSheet canOfferForBackup:self->_backup]) { completion(@[]); return; }
+        completion(@[[UIAction actionWithTitle:WQML(@"ENCRYPT_EXISTING_MENU", @"改为加密") image:[UIImage systemImageNamed:@"lock"]
+                                    identifier:nil handler:^(__unused UIAction *action) { [weakSelf encryptThisBackup]; }]]);
+    }];
     UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"]
-                                                              menu:[UIMenu menuWithChildren:@[copy]]];
+                                                              menu:[UIMenu menuWithChildren:@[encrypt, copy]]];
     more.accessibilityLabel = WQML(@"BACKUP_DETAIL_MORE", @"更多");
     more.accessibilityIdentifier = @"backup.detail.more";
     item.rightBarButtonItem = more;
@@ -312,6 +320,69 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     return chip;
 }
 
+#pragma mark Encrypting this backup
+
+/// "这份备份没有加密" with the way to change that (§5.3, S4b-3).
+- (UIView *)plainBanner
+{
+    UIView *banner = [UIView new];
+    banner.backgroundColor = [UIColor.systemOrangeColor colorWithAlphaComponent:0.12];
+    banner.layer.cornerRadius = 20;
+    banner.layer.cornerCurve = kCACornerCurveContinuous;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.open.fill"]];
+    icon.tintColor = UIColor.systemOrangeColor;
+    icon.contentMode = UIViewContentModeCenter;
+    [icon.widthAnchor constraintEqualToConstant:28].active = YES;
+    UILabel *title = WQMFlowLabel(WQML(@"ENCRYPT_EXISTING_BANNER", @"这份备份没有加密"), 15, UIFontWeightSemibold, UIColor.labelColor);
+    UILabel *detail = WQMFlowLabel(WQML(@"ENCRYPT_EXISTING_BANNER_DETAIL", @"拿到备份文件就能读。可以改为只有这台手机能打开。"),
+                                   12.5, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[title, detail]];
+    texts.axis = UILayoutConstraintAxisVertical;
+    texts.spacing = 2;
+    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
+    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    configuration.baseBackgroundColor = WQMTheme.accentColor;
+    configuration.baseForegroundColor = UIColor.systemBackgroundColor;
+    configuration.title = WQML(@"ENCRYPT_EXISTING_ACTION", @"改为加密");
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(8, 14, 8, 14);
+    configuration.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 20);
+        return attributes;
+    };
+    __weak typeof(self) weakSelf = self;
+    UIButton *go = [UIButton buttonWithConfiguration:configuration primaryAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
+        [weakSelf encryptThisBackup];
+    }]];
+    go.accessibilityIdentifier = @"backup.detail.encrypt";
+    [go setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [go setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, texts, go]];
+    row.spacing = 12;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [banner addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:banner.topAnchor constant:14],
+        [row.bottomAnchor constraintEqualToAnchor:banner.bottomAnchor constant:-14],
+        [row.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:12],
+        [row.trailingAnchor constraintEqualToAnchor:banner.trailingAnchor constant:-12],
+    ]];
+    banner.accessibilityIdentifier = @"backup.detail.plain-banner";
+    return banner;
+}
+
+- (void)encryptThisBackup
+{
+    WQMEncryptExistingSheet *sheet = [[WQMEncryptExistingSheet alloc] initWithBackup:_backup];
+    __weak typeof(self) weakSelf = self;
+    sheet.finishHandler = ^(WQMBackupRecord *encrypted) {
+        // The unencrypted backup this page showed is gone: back to the list, which shows the new one.
+        if (encrypted) [weakSelf.navigationController popViewControllerAnimated:YES];
+    };
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 #pragma mark Page
 
 - (void)rebuild
@@ -320,6 +391,7 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     _builtWidth = self.view.bounds.size.width;
     for (UIView *view in _content.arrangedSubviews) [view removeFromSuperview];
     [_content addArrangedSubview:[self hero]];
+    if ([WQMEncryptExistingSheet canOfferForBackup:_backup]) [_content addArrangedSubview:[self plainBanner]];
 
     [_content addArrangedSubview:WQMDetailSection(WQML(@"BACKUP_DETAIL_SECTION_CONTENT", @"内容"))];
     __weak typeof(self) weakSelf = self;
@@ -338,7 +410,9 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     if (_failedAt && [verifyDetail isKindOfClass:UILabel.class]) verifyDetail.textColor = UIColor.systemRedColor;
     [_content addArrangedSubview:[self list:@[
         [self row:WQMBackupActionBrowse symbol:@"folder.fill" tint:UIColor.systemBlueColor
-            title:WQML(@"BACKUP_BROWSE", @"浏览备份内容") detail:nil identifier:@"backup.detail.browse" handler:^{
+            title:WQML(@"BACKUP_BROWSE", @"浏览备份内容")
+           detail:backup.encrypted ? WQML(@"BACKUP_DETAIL_BROWSE_ENCRYPTED", @"打开时解密需要的部分，用完即删") : nil
+       identifier:@"backup.detail.browse" handler:^{
             [weakSelf.navigationController pushViewController:[[WQMFilesViewController alloc] initWithBackup:backup] animated:YES];
         }],
         [self row:WQMBackupActionFindFiles symbol:@"doc.text.magnifyingglass" tint:UIColor.systemTealColor

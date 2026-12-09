@@ -1845,3 +1845,30 @@
 "BATCH_STOP_TITLE" = "Stop the Remaining %lu?";
 "BATCH_STOP_MESSAGE" = "The one being backed up finishes; the rest are not backed up.";
 "BATCH_STOP_CONFIRM" = "Stop";
+
+/* Encrypted backups: viewing and encrypting existing (S4b-3) */
+"VERIFY_REASON_BROWSE" = "View encrypted backups";
+"VERIFY_REASON_EDIT" = "Change an encrypted backup";
+"VERIFY_REASON_ENCRYPT_EXISTING" = "Encrypt a backup";
+"FILE_COMPARE_ENCRYPTED" = "Encrypted backup · Compared by its file list; a file is decrypted only to look inside.";
+"FILE_BROWSE_ENCRYPTED" = "Encrypted backup · Opened files are decrypted temporarily and deleted afterwards.";
+"BACKUP_DETAIL_BROWSE_ENCRYPTED" = "Decrypts only what you open, then deletes it";
+"ENCRYPT_EXISTING_MENU" = "Encrypt";
+"ENCRYPT_EXISTING_ACTION" = "Encrypt";
+"ENCRYPT_EXISTING_BANNER" = "This Backup Is Not Encrypted";
+"ENCRYPT_EXISTING_BANNER_DETAIL" = "Anyone with the files can read it. You can make it open only on this iPhone.";
+"ENCRYPT_EXISTING_TITLE" = "Encrypt This Backup?";
+"ENCRYPT_EXISTING_STEP_1" = "Check the content against its list";
+"ENCRYPT_EXISTING_STEP_2" = "Encrypt, then read it back and check";
+"ENCRYPT_EXISTING_STEP_3" = "Delete the unencrypted copy";
+"ENCRYPT_EXISTING_AFTER" = "Afterwards only this iPhone can open it";
+"ENCRYPT_EXISTING_KEEPS" = "Notes and the important mark stay";
+"ENCRYPT_EXISTING_SPACE" = "Needs about %@ of free space";
+"ENCRYPT_EXISTING_SPACE_DETAIL" = "The original is freed afterwards";
+"ENCRYPT_EXISTING_RUNNING" = "Encrypting";
+"ENCRYPT_EXISTING_STAY" = "Stay on this page";
+"ENCRYPT_EXISTING_SAFE" = "Interruptions lose nothing: the original is deleted only after encryption finishes and checks out.";
+"ENCRYPT_EXISTING_DONE" = "Encrypted";
+"ENCRYPT_EXISTING_DONE_LINE" = "Only this iPhone can open it. The unencrypted copy was deleted, freeing %@.";
+"ENCRYPT_EXISTING_FAILED" = "Not Encrypted";
+"ENCRYPT_EXISTING_KEPT" = "%@ The original backup was not touched.";

@@ -11,6 +11,9 @@
 #import "WQAccessSafety.h"
 #import "WQMContainerAccess.h"
 #import "WQMLongOperationBanner.h"
+#import "WQMEncryptedCatalog.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyStore.h"
 
 @interface WQMFilesViewController () <UISearchResultsUpdating>
 @end
@@ -27,6 +30,10 @@
     UISearchController *_search;
     NSUInteger _generation, _queryGeneration;
     dispatch_queue_t _searchQueue;
+    /// Decrypted copies opened from an encrypted backup: gone when the page goes.
+    NSMutableArray<NSURL *> *_decrypted;
+    /// This page asked for the verification encrypted backups need: it ends it when leaving.
+    BOOL _ownsVerification;
 }
 - (instancetype)initWithApp:(WQMAppModel *)app { if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) _app = app; return self; }
 - (instancetype)initWithBackup:(WQMBackupRecord *)backup { if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) _backup = backup; return self; }
@@ -55,11 +62,55 @@
     [self.refreshControl addTarget:self action:@selector(reloadFiles) forControlEvents:UIControlEventValueChanged];
     [self reloadFiles];
 }
-- (void)dealloc { [_cancellation cancel]; }
+- (void)dealloc
+{
+    [_cancellation cancel];
+    [self discardDecrypted];
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    if (!self.isMovingFromParentViewController) return;
+    [self discardDecrypted];
+    if (_ownsVerification) {
+        _ownsVerification = NO;
+        [WQMKeyAuthenticator endOperation];
+    }
+}
+
+- (void)discardDecrypted
+{
+    for (NSURL *file in _decrypted) [NSFileManager.defaultManager removeItemAtURL:file.URLByDeletingLastPathComponent error:NULL];
+    [_decrypted removeAllObjects];
+}
+
+- (BOOL)involvesEncrypted
+{
+    return _backup.encrypted || _older.encrypted;
+}
 - (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; if (self.isMovingFromParentViewController) { [_cancellation cancel]; _queryGeneration++; } }
 - (void)reloadFiles
 {
     if (_loading) { [self.refreshControl endRefreshing]; return; }
+    // Encrypted backups are read with the key: the owner verifies once for this page.
+    if (self.involvesEncrypted && WQMKeyStore.verificationEnabled && !WQMKeyAuthenticator.operationActive) {
+        __weak typeof(self) weakSelf = self;
+        [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_BROWSE", @"查看加密的备份")
+                                           completion:^(BOOL allowed, NSError *error) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { if (allowed) [WQMKeyAuthenticator endOperation]; return; }
+            if (!allowed) {
+                self->_status = [WQMKeyAuthenticator messageForError:error];
+                [self.refreshControl endRefreshing];
+                [self.tableView reloadData];
+                return;
+            }
+            self->_ownsVerification = YES;
+            [self reloadFiles];
+        }];
+        return;
+    }
     WQMFileCatalogCancellation *cancellation = [WQMFileCatalogCancellation new];
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"FILE_SCANNING", @"正在读取文件索引…") status:nil cancelHandler:^{ [cancellation cancel]; }]) {
         _status = WQML(@"FILE_OPERATION_BUSY", @"请等待当前操作完成后下拉刷新。");
@@ -77,6 +128,33 @@
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSString *root = app ? app.containerPath : backup.path;
         BOOL valid = NO;
+        NSString *encryptedFailure = nil;
+        if (backup.encrypted || older.encrypted) {
+            // An encrypted backup's own file table: nothing is decrypted to list or compare it.
+            WQMFileCatalog *catalog = backup.encrypted ? [WQMEncryptedCatalog catalogForBackup:backup error:&encryptedFailure]
+                                                       : [WQMFileCatalog scanRoot:root cancellation:cancellation];
+            NSArray *changes = nil;
+            if (older && catalog) {
+                WQMFileCatalog *before = older.encrypted ? [WQMEncryptedCatalog catalogForBackup:older error:&encryptedFailure]
+                                                         : [WQMFileCatalog scanRoot:older.path cancellation:cancellation];
+                if (before) changes = [WQMFileCatalog compareOlder:before newer:catalog exact:exact cancellation:cancellation];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [WQMLongOperationBanner.shared hide];
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self || generation != self->_generation) return;
+                self->_loading = NO;
+                self->_catalog = catalog;
+                self->_changes = changes;
+                self->_status = encryptedFailure ?: !catalog ? WQML(@"FILE_SCAN_FAILED", @"目录已变化或访问受限，请刷新应用列表后重试。")
+                    : older ? (changes ? WQML(@"FILE_COMPARE_ENCRYPTED", @"加密备份 · 按文件表比较，看内容时才解密那一个。")
+                                       : WQML(@"FILE_COMPARE_INCOMPLETE", @"对比未完成：目录过大、文件变化或读取受限。未生成完整差异结论。"))
+                    : WQML(@"FILE_BROWSE_ENCRYPTED", @"加密备份 · 打开的文件临时解密，用完即删。");
+                [self applyQuery];
+                [self.refreshControl endRefreshing];
+            });
+            return;
+        }
         if (app) {
             int access = WQMOpenAppContainer(app);
             valid = access >= 0;
@@ -230,6 +308,7 @@
         [WQMAlertPresenter presentAlertWithTitle:WQML(@"PREVIEW", @"预览") message:WQML(@"FILE_OPERATION_BUSY", @"请等待当前操作完成后下拉刷新。")];
         return;
     }
+    if (_backup.encrypted && !_older) { [self previewEncryptedFile:file]; return; }
     NSString *root = _app ? _app.containerPath : _backup.path;
     if (_app) {
         int access = WQMOpenAppContainer(_app);
@@ -243,5 +322,31 @@
     if (fd < 0) { [WQMAlertPresenter presentAlertWithTitle:WQML(@"FILE_CHANGED", @"变化") message:WQML(@"FILE_SCAN_FAILED", @"目录已变化或访问受限，请刷新应用列表后重试。")]; return; }
     close(fd);
     [self.navigationController pushViewController:[[WQMFilePreviewViewController alloc] initWithFilePath:path name:file.relativePath.lastPathComponent] animated:YES];
+}
+/// Only this file is decrypted, into a private temporary folder removed when the page goes.
+- (void)previewEncryptedFile:(WQMFileEntry *)file
+{
+    WQMBackupRecord *backup = _backup;
+    NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"WQMInspect-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:NULL];
+    NSURL *destination = [NSURL fileURLWithPath:[folder stringByAppendingPathComponent:file.relativePath.lastPathComponent]];
+    if (!_decrypted) _decrypted = [NSMutableArray new];
+    [_decrypted addObject:destination];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *failure = nil;
+        BOOL copied = [WQMEncryptedCatalog copyFile:file.relativePath ofBackup:backup toURL:destination error:&failure];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (!copied) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"PREVIEW", @"预览") message:failure ?: WQML(@"UNKNOWN_ERROR", @"未知错误")];
+                return;
+            }
+            [self.navigationController pushViewController:[[WQMFilePreviewViewController alloc] initWithFilePath:destination.path
+                                                                                                           name:file.relativePath.lastPathComponent]
+                                                 animated:YES];
+        });
+    });
 }
 @end

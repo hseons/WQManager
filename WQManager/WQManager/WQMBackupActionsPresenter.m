@@ -1,4 +1,7 @@
 #import "WQMBackupFlowViewController.h"
+#import "WQMEncryptedBackupReader.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyStore.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMAlertPresenter.h"
 #import "WQMAppLocator.h"
@@ -346,13 +349,40 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)updateMetadataForBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup
 {
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_METADATA_SAVING", @"保存备份信息") status:nil cancelHandler:nil]) return;
+    // An encrypted backup keeps its note and mark in its encrypted summary: written with the key,
+    // so the owner verifies first when verification is on.
+    if (backup.encrypted && WQMKeyStore.verificationEnabled && !WQMKeyAuthenticator.operationActive) {
+        [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_EDIT", @"修改加密的备份")
+                                           completion:^(BOOL allowed, NSError *error) {
+            if (!allowed) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+                [self notifyChange];
+                return;
+            }
+            [self saveMetadataForBackup:backup note:note protected:protectedBackup endingVerification:YES];
+        }];
+        return;
+    }
+    [self saveMetadataForBackup:backup note:note protected:protectedBackup endingVerification:NO];
+}
+
+- (void)saveMetadataForBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup
+           endingVerification:(BOOL)endingVerification
+{
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_METADATA_SAVING", @"保存备份信息") status:nil cancelHandler:nil]) {
+        if (endingVerification) [WQMKeyAuthenticator endOperation];
+        return;
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSError *error = nil;
-        BOOL saved = [WQMBackupStore updateBackup:backup note:note protected:protectedBackup error:&error];
+        BOOL saved = backup.encrypted
+            ? [WQMEncryptedBackupReader updateBackup:backup note:note protected:protectedBackup error:&error]
+            : [WQMBackupStore updateBackup:backup note:note protected:protectedBackup error:&error];
+        NSString *message = backup.encrypted ? [WQMEncryptedBackupReader messageForError:error] : error.localizedDescription;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (endingVerification) [WQMKeyAuthenticator endOperation];
             [WQMLongOperationBanner.shared hideWithCompletion:^{
-                if (!saved) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_METADATA_FAILED", @"保存失败") message:error.localizedDescription];
+                if (!saved) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_METADATA_FAILED", @"保存失败") message:message];
                 [self notifyChange];
             }];
         });

@@ -280,8 +280,8 @@ static NSData *WQMCatalogDigest(NSString *root, WQMFileEntry *entry, WQMFileCata
         if (a && b) {
             BOOL changed = a.bytes != b.bytes;
             if (!changed && exact) {
-                NSData *hashA = WQMCatalogDigest(older.root, a, cancellation);
-                NSData *hashB = WQMCatalogDigest(newer.root, b, cancellation);
+                NSData *hashA = a.contentDigest ?: WQMCatalogDigest(older.root, a, cancellation);
+                NSData *hashB = b.contentDigest ?: WQMCatalogDigest(newer.root, b, cancellation);
                 if (!hashA || !hashB) return nil;
                 changed = ![hashA isEqual:hashB];
             } else if (!changed) changed = ![a.modifiedAt isEqualToDate:b.modifiedAt];

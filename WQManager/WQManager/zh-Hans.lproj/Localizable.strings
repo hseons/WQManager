@@ -1845,3 +1845,30 @@
 "BATCH_STOP_TITLE" = "停止剩下的 %lu 个？";
 "BATCH_STOP_MESSAGE" = "正在备份的这个会做完，剩下的不再备份。";
 "BATCH_STOP_CONFIRM" = "停止";
+
+/* Encrypted backups: viewing and encrypting existing (S4b-3) */
+"VERIFY_REASON_BROWSE" = "查看加密的备份";
+"VERIFY_REASON_EDIT" = "修改加密的备份";
+"VERIFY_REASON_ENCRYPT_EXISTING" = "把备份改为加密";
+"FILE_COMPARE_ENCRYPTED" = "加密备份 · 按文件表比较，看内容时才解密那一个。";
+"FILE_BROWSE_ENCRYPTED" = "加密备份 · 打开的文件临时解密，用完即删。";
+"BACKUP_DETAIL_BROWSE_ENCRYPTED" = "打开时解密需要的部分，用完即删";
+"ENCRYPT_EXISTING_MENU" = "改为加密";
+"ENCRYPT_EXISTING_ACTION" = "改为加密";
+"ENCRYPT_EXISTING_BANNER" = "这份备份没有加密";
+"ENCRYPT_EXISTING_BANNER_DETAIL" = "拿到备份文件就能读。可以改为只有这台手机能打开。";
+"ENCRYPT_EXISTING_TITLE" = "改为加密？";
+"ENCRYPT_EXISTING_STEP_1" = "先核对内容和清单一致";
+"ENCRYPT_EXISTING_STEP_2" = "加密，再读回核对一遍";
+"ENCRYPT_EXISTING_STEP_3" = "删除原来未加密的这份";
+"ENCRYPT_EXISTING_AFTER" = "之后只有这台手机能打开";
+"ENCRYPT_EXISTING_KEEPS" = "备注、重要标记照旧";
+"ENCRYPT_EXISTING_SPACE" = "需要约 %@ 空闲空间";
+"ENCRYPT_EXISTING_SPACE_DETAIL" = "完成后释放原来那份";
+"ENCRYPT_EXISTING_RUNNING" = "正在改为加密";
+"ENCRYPT_EXISTING_STAY" = "请留在这个页面";
+"ENCRYPT_EXISTING_SAFE" = "中途被打断不会丢数据：原来那份要等加密完成、核对通过后才删除。";
+"ENCRYPT_EXISTING_DONE" = "已改为加密";
+"ENCRYPT_EXISTING_DONE_LINE" = "只有这台手机能打开。原来未加密的那份已删除，释放了 %@。";
+"ENCRYPT_EXISTING_FAILED" = "没有改为加密";
+"ENCRYPT_EXISTING_KEPT" = "%@ 原来的备份没有动。";

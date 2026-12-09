@@ -41,8 +41,8 @@ NSString *WQMBackupCannotDoReason(WQMBackupRecord *backup, WQMBackupAction actio
         case WQMBackupActionCompare:
         case WQMBackupActionEditNote:
         case WQMBackupActionProtect:
-            // Encrypted backups can be restored, checked and deleted for now (S4b-3 adds the rest).
-            return backup.encrypted ? WQML(@"BACKUP_DETAIL_ENCRYPTED_UNSUPPORTED", @"加密备份暂不支持") : nil;
+            // Encrypted ones too (S4b-3): read through their file table, one file decrypted at a time.
+            return nil;
         case WQMBackupActionExport:
         case WQMBackupActionMigrate:
             // Sending an encrypted backup elsewhere needs an export password (S6).

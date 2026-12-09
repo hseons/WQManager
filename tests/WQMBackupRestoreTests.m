@@ -17,6 +17,7 @@
 #import "WQMEncryptedBackupReader.h"
 #import "WQMKeyChange.h"
 #import "WQMHousekeeping.h"
+#import "WQMEncryptedCatalog.h"
 #import "WQMFileCopy.h"
 #include <dirent.h>
 #import <stdarg.h>
@@ -1146,6 +1147,23 @@ int main(int argc, char **argv) { @autoreleasepool {
         Check(sealedCopy && [[NSString stringWithContentsOfURL:sealedCopy encoding:NSUTF8StringEncoding error:nil] isEqual:Read(sealedValue)],
               @"what comes out is what went in");
         [sealedReader discardTemporaryCopies];
+        // The file pages see an encrypted backup through its file table (S4b-3): every file with its
+        // plaintext digest, so comparing needs no decryption; one file comes out on request.
+        WQMBackupRecord *sealedRecord = nowSealed ? [WQMBackupRecord encryptedRecordAtPath:nowSealed.path] : nil;
+        NSString *catalogFailure = nil;
+        WQMFileCatalog *sealedCatalog = sealedRecord ? [WQMEncryptedCatalog catalogForBackup:sealedRecord error:&catalogFailure] : nil;
+        WQMFileEntry *sealedFile = nil;
+        for (WQMFileEntry *file in sealedCatalog.files) if ([file.relativePath isEqual:@"Library/Preferences/value.txt"]) sealedFile = file;
+        Check(sealedCatalog.complete && sealedFile && sealedFile.contentDigest.length == 32 && sealedFile.bytes == Read(sealedValue).length,
+              [NSString stringWithFormat:@"an encrypted backup lists its files with their digests (%@)", catalogFailure]);
+        NSArray *sameChanges = sealedCatalog ? [WQMFileCatalog compareOlder:sealedCatalog newer:sealedCatalog exact:YES
+                                                               cancellation:[WQMFileCatalogCancellation new]] : nil;
+        Check(sameChanges && sameChanges.count == 0, @"an encrypted backup compared with itself by content shows no change");
+        NSURL *outside = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+        Check(sealedRecord && [WQMEncryptedCatalog copyFile:@"Library/Preferences/value.txt" ofBackup:sealedRecord toURL:outside error:nil] &&
+              [[NSString stringWithContentsOfURL:outside encoding:NSUTF8StringEncoding error:nil] isEqual:Read(sealedValue)],
+              @"one file of an encrypted backup comes out decrypted");
+        [NSFileManager.defaultManager removeItemAtURL:outside error:nil];
         // The plaintext cannot be moved out (its folder is read-only): the encrypted one is kept,
         // the plaintext stays listed and registered, and the person is told.
         __block WQMBackupRecord *stuckPlain = nil;

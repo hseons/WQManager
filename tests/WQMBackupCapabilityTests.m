@@ -19,12 +19,11 @@ int main(void) { @autoreleasepool {
 
     backup.encrypted = YES;
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
-        BOOL allowed = all[i] == WQMBackupActionRestore || all[i] == WQMBackupActionVerify || all[i] == WQMBackupActionDelete;
-        Check(WQMBackupCanDo(backup, all[i]) == allowed, @"an encrypted backup can only be restored, checked and deleted");
+        // Everything but sending it elsewhere, which needs an export password (S6).
+        BOOL allowed = all[i] != WQMBackupActionExport && all[i] != WQMBackupActionMigrate;
+        Check(WQMBackupCanDo(backup, all[i]) == allowed, @"an encrypted backup can do everything but leave the device");
         Check(allowed || WQMBackupCannotDoReason(backup, all[i]).length > 0, @"every greyed action says why");
     }
-    Check(![WQMBackupCannotDoReason(backup, WQMBackupActionBrowse) isEqualToString:WQMBackupCannotDoReason(backup, WQMBackupActionExport)],
-          @"sending an encrypted backup elsewhere gives its own reason");
 
     backup.encrypted = NO;
     backup.protectedBackup = YES;

@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic, strong) NSDate *modifiedAt;
 @property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *identity;
+/// The content's SHA-256 when already known (an encrypted backup's file table): exact
+/// comparisons use it instead of reading the file.
+@property (nonatomic, copy, nullable) NSData *contentDigest;
 @end
 @interface WQMFileCatalog : NSObject
 @property (nonatomic, copy) NSString *root;
