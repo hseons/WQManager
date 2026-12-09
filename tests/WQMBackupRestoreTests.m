@@ -692,6 +692,45 @@ int main(void) { @autoreleasepool {
         Check(![WQMEncryptedBackupReader updateBackup:listed note:@"x" protected:NO error:nil], @"a stale record is not written over");
         listed.manifestFingerprint = current;
         Check([WQMEncryptedBackupReader updateBackup:listed note:@"" protected:NO error:nil], @"and the protection comes off again");
+        // An existing unencrypted backup encrypted in place: checked, sealed, read back,
+        // registered as it was, and only then the plaintext goes.
+        WQMBackupService *plainService = [WQMBackupService new];
+        plainService.encrypt = NO;
+        __block WQMBackupRecord *plainCopy = nil;
+        finished = NO;
+        [plainService backupApp:sealedApp selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { plainCopy = record; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && plainCopy && !plainCopy.encrypted, @"an unencrypted backup to encrypt later");
+        __block WQMBackupRecord *nowSealed = nil;
+        __block NSError *sealError = nil;
+        __block double lastFraction = 0;
+        finished = NO;
+        [WQMBackupService encryptExistingBackup:plainCopy progress:^(double fraction) { lastFraction = fraction; }
+                                     completion:^(WQMBackupRecord *record, NSError *error) { nowSealed = record; sealError = error; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && nowSealed.encrypted && lastFraction == 1,
+              [NSString stringWithFormat:@"an existing backup is encrypted (%@)", sealError.localizedDescription]);
+        Check(nowSealed && ![NSFileManager.defaultManager fileExistsAtPath:plainCopy.path] && ![WQMBackupRegistry entryForPath:plainCopy.path],
+              @"its plaintext and registry row are gone");
+        Check([WQMBackupRecord encryptedRecordAtPath:nowSealed.path].origin == WQMBackupOriginLocal &&
+              [WQMBackupStore contentVerifiedAtForPath:nowSealed.path] != nil, @"it stays a backup made here, checked");
+        WQMEncryptedBackupReader *sealedReader = nowSealed ? [WQMEncryptedBackupReader readerForBackup:[WQMBackupRecord encryptedRecordAtPath:nowSealed.path] error:nil] : nil;
+        WQMEncryptedEntry *sealedEntry = [sealedReader entryAtPath:@"Library/Preferences/value.txt" error:nil];
+        NSURL *sealedCopy = sealedEntry ? [sealedReader temporaryCopyOfEntry:sealedEntry error:nil] : nil;
+        Check(sealedCopy && [[NSString stringWithContentsOfURL:sealedCopy encoding:NSUTF8StringEncoding error:nil] isEqual:Read(sealedValue)],
+              @"what comes out is what went in");
+        [sealedReader discardTemporaryCopies];
+        // One whose content no longer matches its manifest is left as it is.
+        __block WQMBackupRecord *damagedPlain = nil;
+        finished = NO;
+        [plainService backupApp:sealedApp selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { damagedPlain = record; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && damagedPlain, @"another unencrypted backup");
+        if (damagedPlain) {
+            Write([damagedPlain.path stringByAppendingPathComponent:@"Library/Preferences/value.txt"], @"changed inside the backup");
+            finished = NO; nowSealed = nil;
+            [WQMBackupService encryptExistingBackup:damagedPlain progress:nil
+                                         completion:^(WQMBackupRecord *record, NSError *error) { nowSealed = record; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && !nowSealed && [NSFileManager.defaultManager fileExistsAtPath:damagedPlain.path],
+                  @"a backup that does not match its manifest is not encrypted and is kept");
+        }
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];

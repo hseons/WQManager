@@ -1619,3 +1619,6 @@
 "READER_ERROR_DAMAGED" = "The encrypted backup is damaged or was changed.";
 "READER_ERROR_NO_FILE" = "That file is not in the backup.";
 "READER_ERROR_TEMPORARY" = "Could not prepare a temporary place.";
+"ENCRYPT_EXISTING_ALREADY" = "This backup is already encrypted.";
+"ENCRYPT_EXISTING_PENDING" = "An interrupted restore still needs this backup; repair it first, then encrypt.";
+"ENCRYPT_EXISTING_DAMAGED" = "The backup does not match its manifest, so it was not encrypted.";

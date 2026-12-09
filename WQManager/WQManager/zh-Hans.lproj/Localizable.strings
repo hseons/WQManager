@@ -1619,3 +1619,6 @@
 "READER_ERROR_DAMAGED" = "加密备份已损坏或被改动。";
 "READER_ERROR_NO_FILE" = "备份里没有这个文件。";
 "READER_ERROR_TEMPORARY" = "无法准备临时位置。";
+"ENCRYPT_EXISTING_ALREADY" = "这份备份已经加密。";
+"ENCRYPT_EXISTING_PENDING" = "上次中断的恢复还要用这份备份，修复之后再加密。";
+"ENCRYPT_EXISTING_DAMAGED" = "备份内容与清单不一致，没有加密。";
