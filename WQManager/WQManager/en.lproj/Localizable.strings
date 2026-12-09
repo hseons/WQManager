@@ -1784,3 +1784,26 @@
 "KEY_NEW_HOLD" = "Hold 2 Seconds to Create New Key";
 "KEY_NEW_DONE_TITLE" = "New Encryption Key Created";
 "KEY_NEW_DONE_LINE" = "New encrypted backups use the new key. The %lu that can't be opened can be deleted from the list.";
+
+/* Batch backup encryption (S5) */
+"BATCH_SHEET_NAMES_MORE" = "%@ and others, %lu in all";
+"BATCH_SHEET_FIXED_ENCRYPT" = "This batch is encrypted";
+"BATCH_SHEET_FIXED_PLAIN" = "This batch is not encrypted";
+"BATCH_SHEET_ENCRYPT" = "Encrypt All";
+"BATCH_SHEET_ENCRYPT_COST" = "About %@ more space · A little slower";
+"BATCH_SHEET_PLAIN" = "Encrypt None";
+"BATCH_SHEET_STAY" = "Close the selected apps first and keep WQManager open; it pauses in the background and continues when you return.";
+"BATCH_SHEET_REMEMBER" = "The next batch backup starts with this choice";
+"BATCH_SHEET_RISK_TITLE" = "Back Up %lu Apps Unencrypted?";
+"BATCH_SHEET_RISK_DATA" = "The backups hold these apps' raw data";
+"BATCH_SHEET_PLAIN_CONFIRM_MESSAGE" = "These backups are saved as plain files. Anyone who can reach them can read the apps' data.";
+"BATCH_SHEET_TITLE" = "Back Up %lu Apps";
+"BATCH_SHEET_TITLE_RESUME" = "Continue Backing Up %lu Apps";
+"BATCH_SHEET_TITLE_RETRY" = "Back Up %lu Apps Again";
+"BATCH_SHEET_SUBTITLE" = "%@ · About %@";
+"BATCH_SHEET_ACTION" = "Start Batch Backup";
+"BATCH_SHEET_ACTION_RESUME" = "Continue";
+"BATCH_SHEET_ACTION_RETRY" = "Back Up Again";
+"VERIFY_REASON_BATCH" = "Create encrypted batch backups";
+"VERIFY_REASON_BATCH_CONTINUE" = "Continue encrypted batch backups";
+"BATCH_VERIFY_STOPPED" = "Not verified, so the remaining apps were not backed up. You can tap Continue later.";

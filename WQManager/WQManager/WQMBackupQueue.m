@@ -9,6 +9,7 @@
     NSDictionary<NSString *, WQMAppModel *> *_currentApps;
 }
 @synthesize scope = _scope;
+@synthesize encrypt = _encrypt;
 - (instancetype)initWithExecutor:(WQMBackupQueueExecutor)executor
 {
     return [self initWithExecutor:executor storagePath:nil];
@@ -22,6 +23,8 @@
             [stored[@"Jobs"] isKindOfClass:NSArray.class] && [stored[@"Jobs"] count] <= 2000 &&
             ([stored[@"Scope"] integerValue] == WQMBackupScopeQuick || [stored[@"Scope"] integerValue] == WQMBackupScopeFull)) {
             _scope = [stored[@"Scope"] integerValue];
+            // Absent in queues saved before encryption existed: those batches were plain.
+            _encrypt = [stored[@"Encrypt"] isKindOfClass:NSNumber.class] && [stored[@"Encrypt"] boolValue];
             NSMutableArray *jobs = [NSMutableArray new]; NSMutableSet *seen = [NSMutableSet new];
             for (id value in stored[@"Jobs"]) {
                 if (![value isKindOfClass:NSDictionary.class]) continue;
@@ -48,7 +51,7 @@
     NSMutableArray *jobs = [NSMutableArray new];
     for (WQMBackupJob *job in _jobs) [jobs addObject:@{@"BundleID":job.app.bundleIdentifier, @"Name":job.app.displayName, @"Status":@(job.status)}];
     NSError *error;
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Format":@1, @"Scope":@(_scope), @"Jobs":jobs} format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Format":@1, @"Scope":@(_scope), @"Encrypt":@(_encrypt), @"Jobs":jobs} format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
     BOOL ok = data && [NSFileManager.defaultManager createDirectoryAtPath:_storagePath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] && [data writeToFile:_storagePath options:NSDataWritingAtomic error:&error];
     _persistenceError = ok ? nil : error.localizedDescription ?: WQML(@"BATCH_SAVE_FAILED", @"任务记录保存失败");
     return ok;
@@ -91,6 +94,10 @@
 }
 - (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope
 {
+    return [self startApps:apps scope:scope encrypt:NO];
+}
+- (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope encrypt:(BOOL)encrypt
+{
     NSAssert(NSThread.isMainThread, @"Queue is main-thread owned");
     if (_running || !apps.count || apps.count > 2000 || (scope != WQMBackupScopeQuick && scope != WQMBackupScopeFull)) return NO;
     NSMutableSet *seen = [NSMutableSet new];
@@ -102,7 +109,7 @@
         [jobs addObject:job];
     }
     if (!jobs.count) return NO;
-    _jobs = jobs; _scope = scope;
+    _jobs = jobs; _scope = scope; _encrypt = encrypt;
     if (![self persist]) return NO;
     _running = YES;
     [self next]; return YES;

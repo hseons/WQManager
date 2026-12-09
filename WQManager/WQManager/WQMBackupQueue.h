@@ -15,6 +15,8 @@ typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (
 @property (nonatomic, copy, readonly) NSArray<WQMBackupJob *> *jobs;
 @property (nonatomic, readonly, getter=isRunning) BOOL running;
 @property (nonatomic, readonly) NSInteger scope;
+/// The whole batch encrypted or not (§5.3): chosen at the start, kept for resuming and retrying.
+@property (nonatomic, readonly) BOOL encrypt;
 @property (nonatomic) BOOL suspended;
 @property (nonatomic, copy, readonly, nullable) NSString *persistenceError;
 @property (nonatomic, copy, nullable) void (^didChange)(void);
@@ -24,6 +26,7 @@ typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (
 - (void)resolveApps:(NSArray<WQMAppModel *> *)apps;
 - (BOOL)resumeRemaining;
 - (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope;
+- (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope encrypt:(BOOL)encrypt;
 - (BOOL)retryFailures;
 - (void)stopRemaining;
 @end

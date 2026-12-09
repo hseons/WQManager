@@ -34,7 +34,7 @@ int main(void) { @autoreleasepool {
     WQMBackupQueueExecutor executor = ^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *)) { calls++; complete = completion; };
     WQMBackupQueue *persistent = [[WQMBackupQueue alloc] initWithExecutor:executor storagePath:path];
     [persistent resolveApps:apps];
-    Check([persistent startApps:apps scope:WQMBackupScopeFull], @"persistent batch starts");
+    Check([persistent startApps:apps scope:WQMBackupScopeFull encrypt:YES] && persistent.encrypt, @"persistent batch starts, encrypted");
     NSDictionary *stored = [NSDictionary dictionaryWithContentsOfFile:path];
     Check(stored[@"Jobs"][0][@"Container"] == nil && stored[@"Jobs"][0][@"Status"] != nil, @"persisted intent does not contain a container path");
     persistent.suspended = YES;
@@ -43,6 +43,7 @@ int main(void) { @autoreleasepool {
     WQMBackupQueue *restored = [[WQMBackupQueue alloc] initWithExecutor:executor storagePath:path];
     [restored resolveApps:apps];
     Check(restored.jobs[0].status == WQMBackupJobSucceeded && restored.jobs[1].status == WQMBackupJobPending, @"relaunch preserves completed and pending tasks");
+    Check(restored.encrypt, @"relaunch keeps the batch's choice to encrypt");
     [persistent stopRemaining]; complete = nil;
     Check([restored resumeRemaining], @"remaining tasks resume explicitly");
     stored = [NSDictionary dictionaryWithContentsOfFile:path];

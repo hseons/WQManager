@@ -6,6 +6,7 @@
 //
 
 #import "SceneDelegate.h"
+#import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
 #import "WQMKeyResetViewController.h"
 #import "WQMKeyChange.h"
@@ -174,6 +175,23 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;
             [root presentViewController:flow animated:YES completion:nil];
+        });
+    }
+    if (getenv("WQM_UI_BATCH_SHEET")) {
+        // UI checks of the batch backup sheet: WQM_UI_BATCH_SHEET=choice | resume | risk.
+        NSString *page = @(getenv("WQM_UI_BATCH_SHEET"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            BOOL resume = [page isEqualToString:@"resume"];
+            NSArray *names = @[@"示例 App", @"示例 App 2", @"示例 App 3", @"示例 App 4", @"示例 App 5", @"示例 App 6"];
+            WQMBatchBackupSheet *sheet = [[WQMBatchBackupSheet alloc]
+                initWithTitle:resume ? @"继续备份 2 个 App" : @"批量备份 6 个 App" subtitle:@"快速备份 · 约 1.8 GB"
+                        names:resume ? [names subarrayWithRange:NSMakeRange(0, 2)] : names bytes:1800ULL * 1000 * 1000
+                  actionTitle:resume ? @"继续备份" : @"开始批量备份" fixedEncrypt:resume ? @YES : nil];
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:sheet animated:YES completion:^{
+                if ([page isEqualToString:@"risk"]) [sheet debugShowRisk];
+            }];
         });
     }
     if (getenv("WQM_UI_KEY_SETTINGS")) {

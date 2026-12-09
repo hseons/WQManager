@@ -1,4 +1,7 @@
 #import "WQMAppIconService.h"
+#import "WQMBatchBackupSheet.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyStore.h"
 #import "WQMBackupQueueViewController.h"
 #import "WQMBackupQueue.h"
 #import "WQMBackupService.h"
@@ -608,8 +611,13 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         _drawnStatus = [NSMutableDictionary new];
         _ringJob = -1;
         [self rebuildGridApps];
+        __weak typeof(self) weakQueueOwner = self;
         _queue = [[WQMBackupQueue alloc] initWithExecutor:^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *)) {
-            [[WQMBackupService new] backupApp:app scope:scope reason:@"" progress:progress completion:^(WQMBackupRecord *backup, NSError *error) { completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")); }];
+            // The whole batch encrypted or not, as chosen when it started (§5.3).
+            WQMBackupService *service = [WQMBackupService new];
+            __strong typeof(weakQueueOwner) owner = weakQueueOwner;
+            service.encrypt = owner ? owner->_queue.encrypt : NO;
+            [service backupApp:app scope:scope reason:@"" progress:progress completion:^(WQMBackupRecord *backup, NSError *error) { completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")); }];
         } storagePath:[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"WQManager"] stringByAppendingPathComponent:@"BackupQueue.plist"]];
         [_queue resolveApps:apps];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(enteredBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -623,6 +631,8 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
                 UIApplication.sharedApplication.idleTimerDisabled = self->_previousIdleTimerDisabled;
                 self->_ownsOperation = NO; [WQMLongOperationBanner.shared hide];
             }
+            // The batch's one verification ends with it.
+            [WQMKeyAuthenticator endOperation];
             [self endBackgroundTask];
             if (self->_queue.persistenceError) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BATCH_SAVE_FAILED", @"任务记录保存失败") message:self->_queue.persistenceError];
             [self updateQueue];
@@ -647,7 +657,33 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     [self updateQueue];
 }
 
-- (void)enteredForeground { [self endBackgroundTask]; _queue.suspended = NO; [self updateQueue]; }
+- (void)enteredForeground
+{
+    [self endBackgroundTask];
+    // Leaving the foreground ended the batch's verification: an encrypted batch asks again
+    // before it goes on, and stops what is left when the owner does not confirm.
+    if (_queue.running && _queue.encrypt && WQMKeyStore.verificationEnabled && !WQMKeyAuthenticator.operationActive) {
+        __weak typeof(self) weakSelf = self;
+        [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_BATCH_CONTINUE", @"继续加密的批量备份")
+                                           completion:^(BOOL allowed, NSError *error) {
+            typeof(self) self = weakSelf;
+            if (!self) return;
+            if (allowed) {
+                self->_queue.suspended = NO;
+            } else {
+                [self->_queue stopRemaining];
+                self->_queue.suspended = NO;
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证")
+                                                 message:WQML(@"BATCH_VERIFY_STOPPED", @"没有验证，剩下的 App 没有继续备份。可以稍后点「继续」。")];
+            }
+            [self updateQueue];
+        }];
+        [self updateQueue];
+        return;
+    }
+    _queue.suspended = NO;
+    [self updateQueue];
+}
 
 - (void)rebuildGridApps
 {
@@ -1290,23 +1326,49 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 - (void)confirmScope:(NSInteger)scope retry:(BOOL)retry
 {
     NSMutableArray *apps = [NSMutableArray new], *names = [NSMutableArray new];
-    for (WQMAppModel *app in _apps) if ([_selected containsObject:app.bundleIdentifier]) { [apps addObject:app]; [names addObject:app.displayName]; }
-    if (retry) { [names removeAllObjects]; for (WQMBackupJob *job in _queue.jobs) if (job.status == WQMBackupJobFailed) [names addObject:job.app.displayName]; }
+    unsigned long long bytes = 0;
+    for (WQMAppModel *app in _apps) if ([_selected containsObject:app.bundleIdentifier]) { [apps addObject:app]; [names addObject:app.displayName]; bytes += app.dataSize; }
     BOOL resume = scope == -1;
-    if (resume) { [names removeAllObjects]; for (WQMBackupJob *job in _queue.jobs) if (job.status == WQMBackupJobPending || job.status == WQMBackupJobInterrupted) [names addObject:job.app.displayName]; }
-    NSString *detail = [WQMBackupScopeDescriptor descriptorForScope:(resume || retry) ? _queue.scope : scope].detail;
-    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？") message:[NSString stringWithFormat:@"%@\n\n%@\n\n%@", [names componentsJoinedByString:@", "], detail, WQML(@"BATCH_CONFIRM_MESSAGE", @"请先关闭所选 App，并保持 WQManager 在前台。将逐个备份；进入后台后暂停启动后续任务。重开后可继续未完成项，中断的 App 会重新备份。")] preferredStyle:UIAlertControllerStyleAlert];
-    [confirm addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-    [confirm addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") status:WQML(@"PREPARING", @"准备中…") cancelHandler:^{ [self->_queue stopRemaining]; }]) return;
+    if (retry || resume) {
+        [names removeAllObjects];
+        bytes = 0;
+        for (WQMBackupJob *job in _queue.jobs) {
+            BOOL wanted = retry ? job.status == WQMBackupJobFailed
+                                : (job.status == WQMBackupJobPending || job.status == WQMBackupJobInterrupted);
+            if (!wanted) continue;
+            [names addObject:job.app.displayName];
+            bytes += job.app.dataSize;
+        }
+    }
+    NSInteger effectiveScope = (resume || retry) ? _queue.scope : scope;
+    NSString *scopeTitle = [WQMBackupScopeDescriptor descriptorForScope:(WQMBackupScope)effectiveScope].title ?: @"";
+    NSString *title = resume ? [NSString stringWithFormat:WQML(@"BATCH_SHEET_TITLE_RESUME", @"继续备份 %lu 个 App"), (unsigned long)names.count]
+                    : retry ? [NSString stringWithFormat:WQML(@"BATCH_SHEET_TITLE_RETRY", @"重新备份 %lu 个 App"), (unsigned long)names.count]
+                            : [NSString stringWithFormat:WQML(@"BATCH_SHEET_TITLE", @"批量备份 %lu 个 App"), (unsigned long)names.count];
+    NSString *subtitle = bytes ? [NSString stringWithFormat:WQML(@"BATCH_SHEET_SUBTITLE", @"%@ · 约 %@"), scopeTitle, WQMFormatBytes(bytes)] : scopeTitle;
+    NSString *action = resume ? WQML(@"BATCH_SHEET_ACTION_RESUME", @"继续备份") : retry ? WQML(@"BATCH_SHEET_ACTION_RETRY", @"重新备份")
+                              : WQML(@"BATCH_SHEET_ACTION", @"开始批量备份");
+    WQMBatchBackupSheet *sheet = [[WQMBatchBackupSheet alloc] initWithTitle:title subtitle:subtitle names:names bytes:bytes actionTitle:action
+                                                               fixedEncrypt:(resume || retry) ? @(_queue.encrypt) : nil];
+    __weak typeof(self) weakSelf = self;
+    sheet.startHandler = ^(BOOL encrypt) {
+        typeof(self) self = weakSelf;
+        if (!self) { [WQMKeyAuthenticator endOperation]; return; }
+        if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") status:WQML(@"PREPARING", @"准备中…") cancelHandler:^{ [self->_queue stopRemaining]; }]) {
+            [WQMKeyAuthenticator endOperation];
+            return;
+        }
         self->_previousIdleTimerDisabled = UIApplication.sharedApplication.idleTimerDisabled;
         UIApplication.sharedApplication.idleTimerDisabled = YES;
         self->_ownsOperation = YES;
         [self->_queue resolveApps:self->_apps];
         // The grid stays put until its tiles have flown off.
         self->_launching = YES;
-        BOOL started = resume ? [self->_queue resumeRemaining] : retry ? [self->_queue retryFailures] : [self->_queue startApps:apps scope:scope];
-        if (!started) { self->_ownsOperation = NO; UIApplication.sharedApplication.idleTimerDisabled = self->_previousIdleTimerDisabled; [WQMLongOperationBanner.shared hide]; }
+        BOOL started = resume ? [self->_queue resumeRemaining] : retry ? [self->_queue retryFailures] : [self->_queue startApps:apps scope:scope encrypt:encrypt];
+        if (!started) {
+            self->_ownsOperation = NO; UIApplication.sharedApplication.idleTimerDisabled = self->_previousIdleTimerDisabled; [WQMLongOperationBanner.shared hide];
+            [WQMKeyAuthenticator endOperation];
+        }
         if (self->_queue.persistenceError) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BATCH_SAVE_FAILED", @"任务记录保存失败") message:self->_queue.persistenceError];
         if (started) {
             [self launchRunFlyingTiles:!resume && !retry];
@@ -1314,8 +1376,8 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
             self->_launching = NO;
             [self updateQueue];
         }
-    }]];
-    [self presentViewController:confirm animated:YES completion:nil];
+    };
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 /// The chosen tiles drop away one after another, the bar sinks, and the run card rises in their place.

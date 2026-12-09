@@ -1784,3 +1784,26 @@
 "KEY_NEW_HOLD" = "按住 2 秒，生成新密钥";
 "KEY_NEW_DONE_TITLE" = "已生成新的加密密钥";
 "KEY_NEW_DONE_LINE" = "之后的加密备份用新密钥。打不开的 %lu 份可以在备份列表里删除。";
+
+/* Batch backup encryption (S5) */
+"BATCH_SHEET_NAMES_MORE" = "%@ 等 %lu 个";
+"BATCH_SHEET_FIXED_ENCRYPT" = "这一批是加密备份";
+"BATCH_SHEET_FIXED_PLAIN" = "这一批是不加密的备份";
+"BATCH_SHEET_ENCRYPT" = "全部加密";
+"BATCH_SHEET_ENCRYPT_COST" = "另需约 %@ 空间 · 稍慢一些";
+"BATCH_SHEET_PLAIN" = "全部不加密";
+"BATCH_SHEET_STAY" = "请先关闭所选 App，并让 WQManager 留在前台；切到后台会暂停，回来后继续。";
+"BATCH_SHEET_REMEMBER" = "下次批量备份默认用这次的选择";
+"BATCH_SHEET_RISK_TITLE" = "不加密这 %lu 个 App 的备份？";
+"BATCH_SHEET_RISK_DATA" = "备份里是这些 App 的原始数据";
+"BATCH_SHEET_PLAIN_CONFIRM_MESSAGE" = "这些备份以明文保存，能访问备份文件的人都能读取它们的数据。";
+"BATCH_SHEET_TITLE" = "批量备份 %lu 个 App";
+"BATCH_SHEET_TITLE_RESUME" = "继续备份 %lu 个 App";
+"BATCH_SHEET_TITLE_RETRY" = "重新备份 %lu 个 App";
+"BATCH_SHEET_SUBTITLE" = "%@ · 约 %@";
+"BATCH_SHEET_ACTION" = "开始批量备份";
+"BATCH_SHEET_ACTION_RESUME" = "继续备份";
+"BATCH_SHEET_ACTION_RETRY" = "重新备份";
+"VERIFY_REASON_BATCH" = "创建加密的批量备份";
+"VERIFY_REASON_BATCH_CONTINUE" = "继续加密的批量备份";
+"BATCH_VERIFY_STOPPED" = "没有验证，剩下的 App 没有继续备份。可以稍后点「继续」。";
