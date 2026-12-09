@@ -168,6 +168,7 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
     NSString *_title;
     UIColor *_tint;
     NSTimeInterval _duration;
+    double _progress;
 }
 
 - (instancetype)initWithTitle:(NSString *)title tint:(UIColor *)tint duration:(NSTimeInterval)duration
@@ -181,18 +182,20 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
     self.layer.cornerRadius = 28;
     self.clipsToBounds = YES;
     self.backgroundColor = [tint colorWithAlphaComponent:0.14];
+    // The fill is sized by hand from the progress (-placeFill), as WQMFlowBar's is. Scaled
+    // about a moved anchor point under Auto Layout it started at the button's middle on a
+    // device: Auto Layout places a view by its centre, whatever its anchor point.
     _fill = [UIView new];
     _fill.backgroundColor = tint;
-    _fill.layer.anchorPoint = CGPointMake(0, 0.5);
     _fill.userInteractionEnabled = NO;
+    [self addSubview:_fill];
     _label = WQMFlowLabel(title, 16, UIFontWeightSemibold, tint);
     _label.textAlignment = NSTextAlignmentCenter;
     _label.userInteractionEnabled = NO;
-    for (UIView *view in @[_fill, _label]) { view.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:view]; }
+    _label.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:_label];
     [NSLayoutConstraint activateConstraints:@[
         [self.heightAnchor constraintEqualToConstant:56],
-        [_fill.leadingAnchor constraintEqualToAnchor:self.leadingAnchor], [_fill.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [_fill.bottomAnchor constraintEqualToAnchor:self.bottomAnchor], [_fill.widthAnchor constraintEqualToAnchor:self.widthAnchor],
         [_label.centerXAnchor constraintEqualToAnchor:self.centerXAnchor], [_label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         [_label.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:16],
     ]];
@@ -206,7 +209,15 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    _fill.layer.position = CGPointMake(0, CGRectGetMidY(self.bounds));
+    [self placeFill];
+}
+
+/// From the leading edge, as wide as the progress; the button's rounded shape clips it.
+- (void)placeFill
+{
+    CGFloat whole = CGRectGetWidth(self.bounds), width = whole * MAX(0, MIN(1, _progress));
+    BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    _fill.frame = CGRectMake(rtl ? whole - width : 0, 0, width, CGRectGetHeight(self.bounds));
 }
 
 - (void)setEnabled:(BOOL)enabled
@@ -219,7 +230,8 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
 {
     [_link invalidate];
     _link = nil;
-    _fill.transform = CGAffineTransformMakeScale(0.0001, 1);
+    _progress = 0;
+    [self placeFill];
     _label.textColor = _tint;
     _label.text = _title;
 }
@@ -238,7 +250,8 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
 - (void)tick
 {
     double progress = MIN(1, (CACurrentMediaTime() - _start) / _duration);
-    _fill.transform = CGAffineTransformMakeScale(MAX(progress, 0.0001), 1);
+    _progress = progress;
+    [self placeFill];
     _label.text = progress < 1 ? [NSString stringWithFormat:WQML(@"BACKUP_FLOW_HOLD_LEFT", @"继续按住… %.1f 秒"), _duration * (1 - progress)]
                                : (self.releaseTitle ?: WQML(@"BACKUP_FLOW_HOLD_RELEASE", @"松开"));
     if (progress >= 1) {
