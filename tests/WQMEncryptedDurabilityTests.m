@@ -185,9 +185,9 @@ static void Fidelity(NSString *scratch)
     for (NSString *aspect in aspects) {
         Kept cloned = CompareTree(source, clone, aspect), sealed = CompareTree(source, restored, aspect);
         printf("FIDELITY %-26s %-8s %-8s\n", aspect.UTF8String, KeptText(cloned).UTF8String, KeptText(sealed).UTF8String);
-        // What the file table records (§6.3) must come back; the rest is reported, not required.
+        // What the file table records (§6.3) must come back; hard links are reported, not required.
         if ([@[@"content", @"permissions", @"modification time", @"extended attributes", @"symbolic links",
-               @"empty folders", @"folder modification time"] containsObject:aspect]) {
+               @"empty folders", @"folder modification time", @"file flags (hidden)", @"creation time"] containsObject:aspect]) {
             Check(sealed == KeptYes, [NSString stringWithFormat:@"the encrypted round trip keeps %@", aspect]);
         }
     }

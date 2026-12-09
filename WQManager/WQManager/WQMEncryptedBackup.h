@@ -36,6 +36,12 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic, copy) NSDictionary<NSString *, NSData *> *extendedAttributes;
 /// The file's data protection class, or -1 when it could not be read.
 @property (nonatomic) NSInteger protectionClass;
+/// The harmless user flags (hidden, no dump, opaque); 0 when none. Not recorded by
+/// containers written before 0.7.1's fidelity check, which then simply leave them unset.
+@property (nonatomic) unsigned int flags;
+/// Creation time; 0 when not recorded.
+@property (nonatomic) long long createdSeconds;
+@property (nonatomic) long createdNanoseconds;
 /// Files: the data block, a random 32-character hex identifier.
 @property (nonatomic, copy, nullable) NSString *blockID;
 /// Files: SHA-256 of the plaintext.

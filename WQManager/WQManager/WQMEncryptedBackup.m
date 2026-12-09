@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#include <sys/attr.h>
 #include <unistd.h>
 
 NSErrorDomain const WQMEncryptedBackupErrorDomain = @"WQMEncryptedBackup";
@@ -186,6 +187,10 @@ static NSDictionary<NSString *, NSData *> *WQMReadXattrs(int fd)
 
 /// Sets what the file table recorded; NO when any of it could not be set (each is
 /// still tried).
+/// User flags worth keeping. Immutable and append-only are left out: with them the copy
+/// in staging could not be written or removed.
+static const unsigned int kWQMKeptFlags = UF_NODUMP | UF_HIDDEN | UF_OPAQUE;
+
 static BOOL WQMApplyAttributes(int fd, WQMEncryptedEntry *entry)
 {
     BOOL ok = YES;
@@ -197,6 +202,20 @@ static BOOL WQMApplyAttributes(int fd, WQMEncryptedEntry *entry)
     if (fchmod(fd, entry.mode & 07777) != 0) ok = NO;
     struct timespec times[2] = {{0, UTIME_OMIT}, {(time_t)entry.modifiedSeconds, entry.modifiedNanoseconds}};
     if (futimens(fd, times) != 0) ok = NO;
+    // After the modification time: setting that earlier than the creation time moves the
+    // creation time with it.
+    if (entry.createdSeconds > 0) {
+        struct attrlist list = {0};
+        list.bitmapcount = ATTR_BIT_MAP_COUNT;
+        list.commonattr = ATTR_CMN_CRTIME;
+        struct timespec created = {(time_t)entry.createdSeconds, entry.createdNanoseconds};
+        if (fsetattrlist(fd, &list, &created, sizeof(created), 0) != 0) ok = NO;
+    }
+    // Last: a flag can change what may still be done to the file.
+    if (entry.flags & kWQMKeptFlags) {
+        struct stat now;
+        if (fstat(fd, &now) != 0 || fchflags(fd, (now.st_flags & ~kWQMKeptFlags) | (entry.flags & kWQMKeptFlags)) != 0) ok = NO;
+    }
     if (gWQMAttributeFailureHook && gWQMAttributeFailureHook(entry.path)) ok = NO;
     return ok;
 }
@@ -214,6 +233,9 @@ static NSString *const kWQMEntryXattrs = @"XAttrs";
 static NSString *const kWQMEntryProtection = @"Protection";
 static NSString *const kWQMEntryBlock = @"Block";
 static NSString *const kWQMEntryDigest = @"SHA256";
+static NSString *const kWQMEntryFlags = @"Flags";
+static NSString *const kWQMEntryCreated = @"BTime";
+static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
 
 @implementation WQMEncryptedBackupStats
 @end
@@ -237,6 +259,12 @@ static NSString *const kWQMEntryDigest = @"SHA256";
     if (self.linkTarget) row[kWQMEntryLink] = self.linkTarget;
     if (self.blockID) row[kWQMEntryBlock] = self.blockID;
     if (self.sha256) row[kWQMEntryDigest] = self.sha256;
+    // Only when there is something: older readers ignore unknown keys, older containers lack them.
+    if (self.flags) row[kWQMEntryFlags] = @(self.flags);
+    if (self.createdSeconds > 0) {
+        row[kWQMEntryCreated] = @(self.createdSeconds);
+        row[kWQMEntryCreatedNanoseconds] = @(self.createdNanoseconds);
+    }
     return row;
 }
 
@@ -261,6 +289,9 @@ static NSString *const kWQMEntryDigest = @"SHA256";
     entry.linkTarget = [row[kWQMEntryLink] isKindOfClass:NSString.class] ? row[kWQMEntryLink] : nil;
     entry.blockID = [row[kWQMEntryBlock] isKindOfClass:NSString.class] ? row[kWQMEntryBlock] : nil;
     entry.sha256 = [row[kWQMEntryDigest] isKindOfClass:NSData.class] ? row[kWQMEntryDigest] : nil;
+    entry.flags = [row[kWQMEntryFlags] isKindOfClass:NSNumber.class] ? [row[kWQMEntryFlags] unsignedIntValue] & kWQMKeptFlags : 0;
+    entry.createdSeconds = [row[kWQMEntryCreated] isKindOfClass:NSNumber.class] ? [row[kWQMEntryCreated] longLongValue] : 0;
+    entry.createdNanoseconds = [row[kWQMEntryCreatedNanoseconds] isKindOfClass:NSNumber.class] ? [row[kWQMEntryCreatedNanoseconds] longValue] : 0;
     switch (entry.type) {
         case WQMEncryptedEntryTypeFile:
             if (!WQMIsBlockID(entry.blockID) || entry.sha256.length != 32) return nil;
@@ -457,6 +488,9 @@ static double WQMSeconds(uint64_t start)
     entry.mode = info.st_mode & 07777;
     entry.modifiedSeconds = info.st_mtimespec.tv_sec;
     entry.modifiedNanoseconds = info.st_mtimespec.tv_nsec;
+    entry.flags = info.st_flags & kWQMKeptFlags;
+    entry.createdSeconds = info.st_birthtimespec.tv_sec;
+    entry.createdNanoseconds = info.st_birthtimespec.tv_nsec;
     if (S_ISLNK(info.st_mode)) {
         char target[PATH_MAX + 1];
         ssize_t length = readlink(full.fileSystemRepresentation, target, PATH_MAX);
@@ -515,6 +549,9 @@ static double WQMSeconds(uint64_t start)
     entry.mode = file.info.st_mode & 07777;
     entry.modifiedSeconds = file.info.st_mtimespec.tv_sec;
     entry.modifiedNanoseconds = file.info.st_mtimespec.tv_nsec;
+    entry.flags = file.info.st_flags & kWQMKeptFlags;
+    entry.createdSeconds = file.info.st_birthtimespec.tv_sec;
+    entry.createdNanoseconds = file.info.st_birthtimespec.tv_nsec;
     entry.extendedAttributes = WQMReadXattrs(fd);
     int protection = fcntl(fd, F_GETPROTECTIONCLASS);
     entry.protectionClass = protection > 0 ? protection : -1;
