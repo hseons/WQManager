@@ -252,7 +252,6 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                             deletedBytes:(unsigned long long *)deletedBytes
 {
     @synchronized(WQMBackupStore.class) {
-        NSFileManager *fm = NSFileManager.defaultManager;
         NSMutableSet<NSString *> *protected = [NSMutableSet set];
         for (NSString *path in protectedPaths) {
             if ([path isKindOfClass:NSString.class] && path.length) {
@@ -283,10 +282,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) {
-                    removed += 1;
-                    [WQMBackupRegistry removeEntryForPath:record.path];
-                }
+                if ([WQMBackupStore removeBackupAtPath:record.path error:nil]) removed += 1;
             }
         }
         if (deletedBytes) *deletedBytes = freed;
@@ -301,7 +297,6 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 {
     @synchronized(WQMBackupStore.class) {
         if (keep == 0) return 0;
-        NSFileManager *fm = NSFileManager.defaultManager;
         NSMutableSet<NSString *> *protected = [NSMutableSet set];
         for (NSString *path in protectedPaths) {
             if ([path isKindOfClass:NSString.class] && path.length) {
@@ -336,10 +331,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) {
-                    removed += 1;
-                    [WQMBackupRegistry removeEntryForPath:record.path];
-                }
+                if ([WQMBackupStore removeBackupAtPath:record.path error:nil]) removed += 1;
             }
         }
         if (deletedBytes) *deletedBytes = freed;

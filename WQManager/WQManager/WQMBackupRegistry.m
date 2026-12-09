@@ -6,6 +6,8 @@
 static NSString *gWQMRegistryPathForTesting;
 static NSMutableDictionary<NSString *, WQMBackupRegistryEntry *> *gWQMRegistry;
 static BOOL gWQMRegistryDamaged;
+static BOOL gWQMRegistryFromPrevious;
+static BOOL gWQMRegistryUnsaved;
 
 @implementation WQMBackupRegistryEntry
 
@@ -77,6 +79,8 @@ static BOOL gWQMRegistryDamaged;
         gWQMRegistryPathForTesting = [path copy];
         gWQMRegistry = nil;
         gWQMRegistryDamaged = NO;
+        gWQMRegistryFromPrevious = NO;
+        gWQMRegistryUnsaved = NO;
     }
 }
 
@@ -120,7 +124,10 @@ static BOOL gWQMRegistryDamaged;
     if (gWQMRegistry) return gWQMRegistry;
     NSFileManager *manager = NSFileManager.defaultManager;
     gWQMRegistry = [self readFile:self.path];
-    if (!gWQMRegistry) gWQMRegistry = [self readFile:self.previousPath];
+    if (!gWQMRegistry) {
+        gWQMRegistry = [self readFile:self.previousPath];
+        gWQMRegistryFromPrevious = gWQMRegistry != nil;
+    }
     gWQMRegistryDamaged = !gWQMRegistry && ([manager fileExistsAtPath:self.path] || [manager fileExistsAtPath:self.previousPath]);
     if (!gWQMRegistry) gWQMRegistry = [NSMutableDictionary new];
     return gWQMRegistry;
@@ -134,14 +141,36 @@ static BOOL gWQMRegistryDamaged;
     }
 }
 
++ (BOOL)incomplete
+{
+    @synchronized (self) {
+        [self entries];
+        return gWQMRegistryDamaged || gWQMRegistryFromPrevious;
+    }
+}
+
++ (BOOL)saved
+{
+    @synchronized (self) {
+        return !gWQMRegistryUnsaved;
+    }
+}
+
 /// Current version → previous; new version written beside, flushed, renamed in.
-+ (void)save
++ (BOOL)save
+{
+    BOOL saved = [self write];
+    gWQMRegistryUnsaved = !saved;
+    return saved;
+}
+
++ (BOOL)write
 {
     NSMutableDictionary *rows = [NSMutableDictionary new];
     for (NSString *key in gWQMRegistry) rows[key] = gWQMRegistry[key].dictionary;
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Version": @1, @"Entries": rows}
                                                               format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
-    if (!data) return;
+    if (!data) return NO;
     NSString *path = self.path;
     NSString *directory = path.stringByDeletingLastPathComponent;
     [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -150,7 +179,7 @@ static BOOL gWQMRegistryDamaged;
     BOOL written = fd >= 0 && write(fd, data.bytes, data.length) == (ssize_t)data.length &&
         (fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0);   // past the drive's cache too
     if (fd >= 0) close(fd);
-    if (!written) { unlink(temporary.fileSystemRepresentation); return; }
+    if (!written) { unlink(temporary.fileSystemRepresentation); return NO; }
     // Keep the last good version: a copy, so the current one stays in place until the rename.
     if ([self readFile:path]) {
         NSString *previousTemporary = [temporary stringByAppendingString:@".previous"];
@@ -160,12 +189,13 @@ static BOOL gWQMRegistryDamaged;
     }
     if (rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
         unlink(temporary.fileSystemRepresentation);
-        return;
+        return NO;
     }
     [[NSURL fileURLWithPath:path] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
     [[NSURL fileURLWithPath:self.previousPath] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
     int folder = open(directory.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
     if (folder >= 0) { (void)fsync(folder); close(folder); }
+    return YES;
 }
 
 + (WQMBackupRegistryEntry *)entryForPath:(NSString *)path
@@ -175,14 +205,14 @@ static BOOL gWQMRegistryDamaged;
     }
 }
 
-+ (void)registerEntry:(WQMBackupRegistryEntry *)entry
++ (BOOL)registerEntry:(WQMBackupRegistryEntry *)entry
 {
-    if (!entry.relativePath.length) return;
+    if (!entry.relativePath.length) return NO;
     @synchronized (self) {
         NSString *key = [entry.relativePath hasPrefix:@"/"] ? [self keyForPath:entry.relativePath] : entry.relativePath;
         entry.relativePath = key;
         self.entries[key] = entry;
-        [self save];
+        return [self save];
     }
 }
 

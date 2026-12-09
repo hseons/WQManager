@@ -14,6 +14,9 @@
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [self removeLegacyDiagnosticsIn:documents];
         [self removeStagingIn:stagingRoot keepingFor:recoveryRoot changedBefore:launched];
+        // Decrypted copies for viewing are only for while they are open (§10.1): none survives
+        // the app being closed.
+        [self removeIn:temporaryRoot prefix:@"WQMInspect-" changedBefore:launched];
         [self runWithStagingRoot:stagingRoot
                     recoveryRoot:recoveryRoot
                    temporaryRoot:temporaryRoot
@@ -66,6 +69,20 @@
     for (NSString *name in [fm contentsOfDirectoryAtPath:stagingRoot error:nil] ?: @[]) {
         if ([kept containsObject:name]) continue;
         NSString *path = [stagingRoot stringByAppendingPathComponent:name];
+        NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate];
+        if ([modified isKindOfClass:NSDate.class] && [modified compare:cutoff] == NSOrderedAscending) {
+            [fm removeItemAtPath:path error:nil];
+        }
+    }
+}
+
++ (void)removeIn:(NSString *)directory prefix:(NSString *)prefix changedBefore:(NSDate *)cutoff
+{
+    if (!directory.length || !cutoff) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:nil] ?: @[]) {
+        if (![name hasPrefix:prefix]) continue;
+        NSString *path = [directory stringByAppendingPathComponent:name];
         NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate];
         if ([modified isKindOfClass:NSDate.class] && [modified compare:cutoff] == NSOrderedAscending) {
             [fm removeItemAtPath:path error:nil];

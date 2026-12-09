@@ -97,6 +97,20 @@ int main(void)
         WQMAssert(![fm fileExistsAtPath:orphanSafety], @"a safety backup no journal names is removed");
         WQMAssert(![fm fileExistsAtPath:decrypted], @"a decrypted copy left by an interrupted restore is removed");
 
+        // A deleted backup moved out of the library but not yet removed goes too.
+        NSString *deleting = WQMMakeDirectory(staging, @".deleting-earlier", 60);
+        [WQMHousekeeping removeStagingIn:staging keepingFor:journals changedBefore:launched];
+        WQMAssert(![fm fileExistsAtPath:deleting], @"a half-deleted backup moved out of the library is removed at launch");
+
+        // Decrypted copies for viewing from an earlier run go at launch, however recent.
+        NSString *temporary = WQMMakeDirectory(root, @"TemporaryNow", 0);
+        NSString *earlierView = WQMMakeDirectory(temporary, @"WQMInspect-earlier", 60);
+        NSString *currentView = WQMMakeDirectory(temporary, @"WQMInspect-current", 0);
+        NSString *otherTemp = WQMMakeDirectory(temporary, @"Something-else", 60);
+        [WQMHousekeeping removeIn:temporary prefix:@"WQMInspect-" changedBefore:launched];
+        WQMAssert(![fm fileExistsAtPath:earlierView] && [fm fileExistsAtPath:currentView] && [fm fileExistsAtPath:otherTemp],
+                  @"decrypted copies from before launch go at once; this launch's and other items stay");
+
         // Diagnostics left in Documents by 0.7.0 go; everything else stays.
         NSString *documents = WQMMakeDirectory(root, @"Documents", 0);
         for (NSString *name in @[@"perf-latest.log", @"scan-diag-latest.log", @"icon-diag-20261201.log",

@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 NSErrorDomain const WQMKeyStoreErrorDomain = @"WQMKeyStore";
+NSNotificationName const WQMKeyStoreDidChangeNotification = @"WQMKeyStoreDidChangeNotification";
 
 static NSString *const kWQMKeyService = @"mumu.wqmanager.device-key";
 static NSString *const kWQMKeyFile = @"device.key";
@@ -414,6 +415,9 @@ static NSString *WQMKeychainAccount(NSUInteger version)
         return nil;
     }
     [expected resetBytesInRange:NSMakeRange(0, expected.length)];
+    if ([filePath isEqualToString:self.filePath]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
+    }
     return readBack;
 }
 
@@ -511,6 +515,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
             return NO;
         }
         [backend deleteEnclaveKeyForVersion:oldSlot];
+        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
         return YES;
     }
 }
@@ -607,6 +612,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
             [self.backend deleteEnclaveKeyForVersion:WQMEnclaveSlot(old.unsignedIntegerValue, blob)];
             [self.backend deleteKeychainHalfForVersion:old.unsignedIntegerValue];
         }
+        [NSNotificationCenter.defaultCenter postNotificationName:WQMKeyStoreDidChangeNotification object:nil];
         return YES;
     }
 }

@@ -5,6 +5,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSErrorDomain const WQMKeyStoreErrorDomain;
+/// The key was made, replaced or switched, or verification turned on or off (any thread).
+FOUNDATION_EXPORT NSNotificationName const WQMKeyStoreDidChangeNotification;
 
 typedef NS_ENUM(NSInteger, WQMKeyStoreError) {
     /// One half is gone (keychain cleared, file deleted, another signature).

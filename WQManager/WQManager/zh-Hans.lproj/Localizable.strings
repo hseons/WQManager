@@ -1652,3 +1652,8 @@
 "PROTECT_OFF_MESSAGE" = "别人拿到你解锁的手机时，可以直接打开加密的备份。";
 "PROTECT_OFF_CONFIRM" = "不使用";
 "KEY_CREATE_FAILED_TITLE" = "没能创建加密密钥";
+
+/* S4 review fixes */
+"RESTORE_ERROR_SAFETY_UNREGISTERED" = "没能记下恢复前保存的数据，未修改目标 App。再试一次。";
+"RESTORE_SAFETY_PENDING_NOTE" = "恢复前的数据暂时没能放进备份列表，下次打开 App 时会再放进去。";
+"ENCRYPT_EXISTING_PLAIN_LEFT" = "已生成加密的备份，但原来未加密的备份没能删除，请在列表里手动删除。";

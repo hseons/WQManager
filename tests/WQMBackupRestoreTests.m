@@ -16,6 +16,7 @@
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
 #import "WQMKeyChange.h"
+#import "WQMHousekeeping.h"
 #import <stdarg.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
@@ -26,12 +27,25 @@ extern char **environ;
 /// The device key in memory, no Secure Enclave: this Mac's keychain is never touched.
 @interface TestKeyBackend : NSObject <WQMKeyStoreBackend>
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
+/// Set: the halves are also kept in this file, so the child processes of the kill tests
+/// (the app relaunched) read the same key.
+@property (nonatomic, copy) NSString *file;
 @end
 @implementation TestKeyBackend
 - (instancetype)init { self = [super init]; _halves = [NSMutableDictionary new]; return self; }
+- (instancetype)initWithFile:(NSString *)file
+{
+    self = [self init];
+    _file = [file copy];
+    NSDictionary *stored = [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:NSDictionary.class, NSNumber.class, NSData.class, nil]
+                                                               fromData:[NSData dataWithContentsOfFile:file] ?: NSData.data error:NULL];
+    if ([stored isKindOfClass:NSDictionary.class]) [_halves addEntriesFromDictionary:stored];
+    return self;
+}
+- (void)persist { if (self.file) [[NSKeyedArchiver archivedDataWithRootObject:self.halves requiringSecureCoding:YES error:NULL] writeToFile:self.file atomically:YES]; }
 - (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error { return self.halves[@(version)]; }
-- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error { self.halves[@(version)] = blob; return YES; }
-- (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
+- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error { self.halves[@(version)] = blob; [self persist]; return YES; }
+- (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; [self persist]; }
 - (NSArray<NSNumber *> *)keychainHalfVersions { return self.halves.allKeys; }
 - (BOOL)enclaveAvailable { return NO; }
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return nil; }
@@ -218,7 +232,7 @@ static void UseRoots(NSString *base)
     [WQMOperationStore setStorageRootForTesting:[base stringByAppendingPathComponent:@"Operations"]];
     [WQMRestoreService setRecoveryRootForTesting:[base stringByAppendingPathComponent:@"Recovery"]];
     [WQMBackupRegistry setPathForTesting:[base stringByAppendingPathComponent:@"BackupRegistry.plist"]];
-    [WQMKeyStore setBackendForTesting:[TestKeyBackend new]];
+    [WQMKeyStore setBackendForTesting:[[TestKeyBackend alloc] initWithFile:[base stringByAppendingPathComponent:@"Keychain.plist"]]];
 }
 
 static WQMAppModel *CrashApp(NSString *container)
@@ -236,11 +250,14 @@ static int RestoreChild(NSString *base, NSString *container, NSString *backupPat
 {
     UseRoots(base);
     containerRoot = container;
-    WQMBackupRecord *backup = [WQMBackupRecord recordAtPath:backupPath error:nil];
-    if (!backup) return 2;
+    WQMBackupRecord *backup = [WQMBackupRecord recordAtPath:backupPath error:nil] ?: [WQMBackupRecord encryptedRecordAtPath:backupPath];
+    if (!backup) { fprintf(stderr, "restore child: no backup at %s\n", backupPath.UTF8String); return 2; }
     __block BOOL finished = NO, restored = NO;
     [[WQMRestoreService new] restoreBackup:backup toApp:CrashApp(container) targetConfirmedClosed:NO progress:nil
-        completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+        completion:^(BOOL success, NSString *message, NSError *error) {
+        restored = success; finished = YES;
+        if (!success) fprintf(stderr, "restore child: %s\n", message.UTF8String ?: "no answer");
+    }];
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:60];
     while (!finished && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     return restored ? 0 : 1;
@@ -251,6 +268,10 @@ static int RestoreChild(NSString *base, NSString *container, NSString *backupPat
 static int RecoverChild(NSString *base)
 {
     UseRoots(base);
+    // What the app does first at launch: staging left from before goes, except what a
+    // restore journal still names.
+    [WQMHousekeeping removeStagingIn:WQMBackupStorage.stagingPath keepingFor:[base stringByAppendingPathComponent:@"Recovery"]
+                       changedBefore:NSDate.date];
     if (![WQMRestoreService activeRecoveryBundleIdentifier]) {
         // A finished restore that stopped before moving its safety backup is completed
         // by the next restore or repair; ask for one to run it.
@@ -308,7 +329,105 @@ static NSString *TargetState(NSString *preferences, NSUInteger count, NSString *
     return [NSString stringWithFormat:@"mixed (%lu old, %lu from the backup, %lu files)", (unsigned long)olds, (unsigned long)news, (unsigned long)total];
 }
 
-static void KilledWhileRestoring(void)
+/// The registry after an interruption: its current version unreadable with the previous one
+/// still readable (written before the safety backup was registered), or both unreadable.
+/// Either way the repair goes by the manifest and its place, and puts the old data back.
+static void KilledThenRegistryDamaged(NSString *base, NSString *container, NSString *preferences, NSUInteger count,
+                                      void (^fill)(NSString *), WQMBackupRecord *backup, NSTimeInterval whole)
+{
+    NSString *registry = [base stringByAppendingPathComponent:@"BackupRegistry.plist"];
+    NSString *previous = [base stringByAppendingPathComponent:@"BackupRegistry.previous.plist"];
+    NSData *junk = [@"not a property list" dataUsingEncoding:NSUTF8StringEncoding];
+    for (int mode = 1; mode <= 2; mode++) {
+        BOOL interrupted = NO;
+        for (NSUInteger trial = 0; trial < 5 && !interrupted; trial++) {
+            NSString *old = [NSString stringWithFormat:@"reg%d-%03lu", mode, (unsigned long)trial];
+            fill(old);
+            // Killed as soon as its journal says it is writing to the target.
+            pid_t pid = SpawnSelf(@[@"--restore-child", base, container, backup.path]);
+            NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:MAX(whole * 20, 10)];
+            int status = 0;
+            while (deadline.timeIntervalSinceNow > 0 && waitpid(pid, &status, WNOHANG) == 0 &&
+                   ![WQMRestoreService activeRecoveryBundleIdentifier]) usleep(500);
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            interrupted = [WQMRestoreService activeRecoveryBundleIdentifier] != nil;
+            if (!interrupted) {
+                WaitFor(SpawnSelf(@[@"--recover-child", base]));
+                continue;
+            }
+            BOOL previousReadable = [NSPropertyListSerialization propertyListWithData:[NSData dataWithContentsOfFile:previous] ?: NSData.data
+                                                                              options:0 format:NULL error:NULL] != nil;
+            [junk writeToFile:registry atomically:YES];
+            if (mode == 2) [junk writeToFile:previous atomically:YES];
+            int recovered = WaitFor(SpawnSelf(@[@"--recover-child", base]));
+            NSString *state = TargetState(preferences, count, old);
+            NSString *what = mode == 1 ? @"only the previous registry readable" : @"neither registry version readable";
+            Check(mode == 2 || previousReadable, @"the previous registry version exists to fall back to");
+            Check(recovered == 0 && [state isEqual:@"old"],
+                  [NSString stringWithFormat:@"%@: the interrupted restore is rolled back (repair %d, target %@)", what, recovered, state]);
+            Check(![WQMRestoreService activeRecoveryBundleIdentifier], [NSString stringWithFormat:@"%@: nothing is left waiting for a repair", what]);
+        }
+        Check(interrupted, [NSString stringWithFormat:@"a restore was interrupted for registry case %d", mode]);
+    }
+}
+
+/// A finished restore whose safety backup could not be moved into the library (here: the
+/// library is read-only): the journal stays, launch housekeeping keeps the staged copy, and
+/// the next launch moves it in once it can.
+static void SafetyMoveRetried(NSString *base, NSString *container, void (^fill)(NSString *), WQMBackupRecord *backup)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *library = [base stringByAppendingPathComponent:@"AppBackups"];
+    NSString *recovery = [base stringByAppendingPathComponent:@"Recovery"];
+    NSArray<NSString *> *locked = @[library, [library stringByAppendingPathComponent:@"_encrypted"],
+                                    [library stringByAppendingPathComponent:@"com.fixture.restore"]];
+    NSUInteger (^safetiesStaged)(void) = ^NSUInteger{
+        return [[fm contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil] ?: @[]
+                filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'Safety-'"]].count;
+    };
+    NSUInteger (^journals)(void) = ^NSUInteger{
+        return [[fm contentsOfDirectoryAtPath:recovery error:nil] ?: @[]
+                filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH '.plist' AND NOT SELF BEGINSWITH '.'"]].count;
+    };
+    NSUInteger (^kept)(void) = ^NSUInteger{
+        NSUInteger count = 0;
+        for (NSString *dir in @[locked[1], locked[2]]) count += [[fm contentsOfDirectoryAtPath:dir error:nil] ?: @[] count];
+        return count;
+    };
+    WaitFor(SpawnSelf(@[@"--recover-child", base]));
+    NSUInteger before = kept();
+    fill(@"old-move");
+    for (NSString *dir in locked) [fm setAttributes:@{NSFilePosixPermissions: @0555} ofItemAtPath:dir error:nil];
+    int restored = WaitFor(SpawnSelf(@[@"--restore-child", base, container, backup.path]));
+    Check(restored == 0 && journals() == 1 && safetiesStaged() == 1,
+          @"a restore whose safety backup cannot move in succeeds and keeps its journal and staged safety backup");
+    WaitFor(SpawnSelf(@[@"--launch-child", base]));
+    Check(journals() == 1 && safetiesStaged() == 1, @"while it still cannot move in, launch keeps both");
+    for (NSString *dir in locked) [fm setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:dir error:nil];
+    WaitFor(SpawnSelf(@[@"--launch-child", base]));
+    Check(journals() == 0 && safetiesStaged() == 0 && kept() == before + 1, @"the next launch moves the safety backup in and closes the journal");
+}
+
+/// The app launched: housekeeping, then a finished restore's pending safety backup moved in.
+static int LaunchChild(NSString *base)
+{
+    UseRoots(base);
+    [WQMHousekeeping removeStagingIn:WQMBackupStorage.stagingPath keepingFor:[base stringByAppendingPathComponent:@"Recovery"]
+                       changedBefore:NSDate.date];
+    [WQMRestoreService finishCompletedRestoresAtLaunch];
+    // It runs in the background: wait for its journal to go, or give up after a while.
+    NSString *recovery = [base stringByAppendingPathComponent:@"Recovery"];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+    while (deadline.timeIntervalSinceNow > 0 &&
+           [[[NSFileManager.defaultManager contentsOfDirectoryAtPath:recovery error:nil] ?: @[]
+             filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF ENDSWITH '.plist' AND NOT SELF BEGINSWITH '.'"]] count]) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    return 0;
+}
+
+static void KilledWhileRestoring(BOOL encryptedSource)
 {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"crash-" stringByAppendingString:NSUUID.UUID.UUIDString]];
@@ -328,9 +447,11 @@ static void KilledWhileRestoring(void)
     fill(@"backup");
     __block WQMBackupRecord *backup = nil;
     __block BOOL finished = NO;
-    [[WQMBackupService new] backupApp:CrashApp(container) selection:[WQMBackupScopeDescriptor descriptorForPaths:@[@"Library/Preferences"]]
-                               reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; }];
-    Check(Wait(^BOOL{ return finished; }) && backup, @"a backup to restore while being killed");
+    WQMBackupService *service = [WQMBackupService new];
+    service.encrypt = encryptedSource;
+    [service backupApp:CrashApp(container) selection:[WQMBackupScopeDescriptor descriptorForPaths:@[@"Library/Preferences"]]
+                reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && backup && backup.encrypted == encryptedSource, @"a backup to restore while being killed");
     if (!backup) return;
 
     // How long a whole restore takes in a child, to spread the kills over it.
@@ -363,18 +484,20 @@ static void KilledWhileRestoring(void)
         Check(leftovers.count == 0, @"no decrypted or staged source is left once repaired");
         NSString *key = interrupted ? @"rolled back" : state;
         outcomes[key] = @(outcomes[key].integerValue + 1);
-        // What launch housekeeping does: staging from the killed run goes.
-        for (NSString *name in [fm contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil] ?: @[]) {
-            if ([name hasPrefix:@"."] || [name hasPrefix:@"Safety-"]) [fm removeItemAtPath:[WQMBackupStorage.stagingPath stringByAppendingPathComponent:name] error:nil];
-        }
     }
-    printf("KILLED a %.0f ms restore %lu times: %s\n", whole * 1000, (unsigned long)trials, outcomes.description.UTF8String);
+    printf("KILLED a %.0f ms restore from %s backup %lu times: %s\n", whole * 1000, encryptedSource ? "an encrypted" : "a plain",
+           (unsigned long)trials, outcomes.description.UTF8String);
+    if (!encryptedSource) {
+        KilledThenRegistryDamaged(base, container, preferences, count, fill, backup, whole);
+        SafetyMoveRetried(base, container, fill, backup);
+    }
     [fm removeItemAtPath:base error:nil];
 }
 
 int main(int argc, char **argv) { @autoreleasepool {
     if (argc == 5 && strcmp(argv[1], "--restore-child") == 0) return RestoreChild(@(argv[2]), @(argv[3]), @(argv[4]));
     if (argc == 3 && strcmp(argv[1], "--recover-child") == 0) return RecoverChild(@(argv[2]));
+    if (argc == 3 && strcmp(argv[1], "--launch-child") == 0) return LaunchChild(@(argv[2]));
     setenv("WQM_UI_WIFI_LOOPBACK", "1", 1);
     NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     containerRoot = [base stringByAppendingPathComponent:@"Container"];
@@ -895,6 +1018,23 @@ int main(int argc, char **argv) { @autoreleasepool {
         Check(sealedCopy && [[NSString stringWithContentsOfURL:sealedCopy encoding:NSUTF8StringEncoding error:nil] isEqual:Read(sealedValue)],
               @"what comes out is what went in");
         [sealedReader discardTemporaryCopies];
+        // The plaintext cannot be moved out (its folder is read-only): the encrypted one is kept,
+        // the plaintext stays listed and registered, and the person is told.
+        __block WQMBackupRecord *stuckPlain = nil;
+        finished = NO;
+        [plainService backupApp:sealedApp selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { stuckPlain = record; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && stuckPlain, @"an unencrypted backup whose folder will be read-only");
+        if (stuckPlain) {
+            NSString *folder = stuckPlain.path.stringByDeletingLastPathComponent;
+            [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0555} ofItemAtPath:folder error:nil];
+            finished = NO; nowSealed = nil; sealError = nil;
+            [WQMBackupService encryptExistingBackup:stuckPlain progress:nil
+                                         completion:^(WQMBackupRecord *record, NSError *error) { nowSealed = record; sealError = error; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && nowSealed.encrypted && sealError.localizedDescription.length &&
+                  [NSFileManager.defaultManager fileExistsAtPath:stuckPlain.path] && [WQMBackupRegistry entryForPath:stuckPlain.path],
+                  @"a plaintext that cannot be removed is reported, and stays listed and registered");
+            [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:folder error:nil];
+        }
         // One whose content no longer matches its manifest is left as it is.
         __block WQMBackupRecord *damagedPlain = nil;
         finished = NO;
@@ -926,9 +1066,13 @@ int main(int argc, char **argv) { @autoreleasepool {
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];
         Check(Wait(^BOOL{ return finished; }) && deleted && ![NSFileManager.defaultManager fileExistsAtPath:sealed.path] &&
               ![WQMBackupRegistry entryForPath:sealed.path], @"an encrypted backup is deleted with its registry entry");
+        Check(![[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil] ?: @[]
+                 filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH '.deleting-'"]].count,
+              @"a deleted backup leaves nothing behind once deletion finishes");
         }
     }
-    KilledWhileRestoring();
+    KilledWhileRestoring(NO);
+    KilledWhileRestoring(YES);
     WQMLoadProfileSetCurrent(previous);
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];
     // Leave injected roots pointing at this test's directory until process exit:

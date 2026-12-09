@@ -90,6 +90,7 @@
             });
         }
         [WQMHousekeeping runAtLaunch];
+        [WQMRestoreService finishCompletedRestoresAtLaunch];
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];

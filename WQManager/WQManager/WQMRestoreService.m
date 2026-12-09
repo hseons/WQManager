@@ -636,7 +636,8 @@ static BOOL WQMRestoreInspectEncrypted(WQMBackupRecord *backup, WQMLoadControlle
 }
 
 /// A safety backup a rollback may use (§9.3): made on this device for this very restore,
-/// from this very container. With the registry unreadable, the manifest and the place
+/// from this very container. With the registry unreadable, or only its previous version
+/// readable (written before this safety backup was registered), the manifest and the place
 /// derived from the RestoreID stand in for it (decision 27).
 static BOOL WQMRestoreSafetyTrusted(WQMBackupRecord *safety, NSString *restoreID, struct stat container,
                                     NSString **reason)
@@ -644,7 +645,7 @@ static BOOL WQMRestoreSafetyTrusted(WQMBackupRecord *safety, NSString *restoreID
     NSString *why = nil;
     if (![safety.safetyFor isEqualToString:restoreID]) {
         why = WQML(@"RECOVERY_UNTRUSTED_SAFETYFOR", @"清单里的恢复标识不符");
-    } else if (!WQMBackupRegistry.damaged) {
+    } else if (!WQMBackupRegistry.incomplete) {
         WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:safety.path];
         NSString *digest = [WQMBackupRegistry contentDigestOfFingerprint:safety.manifestFingerprint];
         if (!entry || entry.origin != WQMBackupOriginSafety || ![entry.safetyFor isEqualToString:restoreID] ||
@@ -670,7 +671,7 @@ static BOOL WQMRestoreLegacySafetyTrusted(WQMBackupRecord *safety, struct stat c
         why = WQML(@"RECOVERY_UNTRUSTED_NOT_SAFETY", @"它不是自动安全备份");
     } else if ((dev_t)safety.sourceDevice != container.st_dev || safety.sourceInode != container.st_ino) {
         why = WQML(@"RECOVERY_UNTRUSTED_SOURCE", @"它不是从这个 App 容器备份的");
-    } else if (!WQMBackupRegistry.damaged) {
+    } else if (!WQMBackupRegistry.incomplete) {
         WQMBackupOrigin origin = [WQMBackupRegistry originForPath:safety.path
             fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:safety.manifestFingerprint]];
         if (origin != WQMBackupOriginSafety && origin != WQMBackupOriginLegacy) {
@@ -776,7 +777,15 @@ static WQMBackupRecord *WQMRestoreCloseJournal(NSDictionary *journal, NSString *
     committed[@"Completed"] = NSDate.date;
     (void)WQMRestoreWriteJournal(committed, journalPath, NULL);
     WQMBackupRecord *kept = safety;
-    if (restoreID) kept = WQMRestoreKeepSafety(safety, restoreID, load, report, note) ?: safety;
+    if (restoreID) {
+        kept = WQMRestoreKeepSafety(safety, restoreID, load, report, note);
+        if (!kept) {
+            // Still only in staging: the Committed journal stays, so launch housekeeping keeps
+            // it and the move is tried again (at launch or before the next restore).
+            if (note) *note = WQML(@"RESTORE_SAFETY_PENDING_NOTE", @"恢复前的数据暂时没能放进备份列表，下次打开 App 时会再放进去。");
+            return safety;
+        }
+    }
     if (!WQMRestoreRemoveJournal(journalPath)) {
         NSString *donePath = [journalPath stringByAppendingString:@".done"];
         if (rename(journalPath.fileSystemRepresentation, donePath.fileSystemRepresentation) == 0) {
@@ -793,22 +802,31 @@ static WQMBackupRecord *WQMRestoreCloseJournal(NSDictionary *journal, NSString *
 /// backup is not promoted; launch housekeeping removes it once its journal is gone.
 static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^report)(NSString *))
 {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSDictionary *journal in WQMRestoreJournals()) {
-        if (![journal[@"State"] isEqualToString:@"Committed"]) continue;
-        id restoreID = journal[@"RestoreID"];
-        if (WQMRestoreIDValid(restoreID)) {
-            NSString *staged = WQMRestoreSafetyPath(restoreID);
-            WQMBackupRecord *safety = [WQMBackupRecord recordAtPath:staged error:nil];
-            BOOL registered = safety && [safety.safetyFor isEqualToString:restoreID] &&
-                [WQMBackupRegistry originForPath:staged fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:safety.manifestFingerprint]]
-                    == WQMBackupOriginSafety;
-            if (registered && !WQMRestoreKeepSafety(safety, restoreID, load, report, NULL)) continue;   // still needed: keep the journal
-            [fm removeItemAtPath:[WQMBackupStorage.stagingPath stringByAppendingPathComponent:
-                [kWQMRestoreStagingPrefix stringByAppendingString:restoreID]] error:nil];
-            wq_log(@"restore %@: finished committed journal (%@)", restoreID, registered ? @"safety kept" : @"nothing to keep");
+    // At launch and before a restore or repair: one at a time, so a safety backup moves once.
+    static NSObject *finishing;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ finishing = [NSObject new]; });
+    @synchronized (finishing) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        for (NSDictionary *journal in WQMRestoreJournals()) {
+            if (![journal[@"State"] isEqualToString:@"Committed"]) continue;
+            id restoreID = journal[@"RestoreID"];
+            if (WQMRestoreIDValid(restoreID)) {
+                NSString *staged = WQMRestoreSafetyPath(restoreID);
+                WQMBackupRecord *safety = [WQMBackupRecord recordAtPath:staged error:nil];
+                // With the registry incomplete, a missing entry proves nothing: the place derived
+                // from the RestoreID and the manifest's own RestoreID stand in (decision 27).
+                BOOL registered = safety && [safety.safetyFor isEqualToString:restoreID] &&
+                    (WQMBackupRegistry.incomplete ||
+                     [WQMBackupRegistry originForPath:staged fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:safety.manifestFingerprint]]
+                        == WQMBackupOriginSafety);
+                if (registered && !WQMRestoreKeepSafety(safety, restoreID, load, report, NULL)) continue;   // still needed: keep the journal
+                [fm removeItemAtPath:[WQMBackupStorage.stagingPath stringByAppendingPathComponent:
+                    [kWQMRestoreStagingPrefix stringByAppendingString:restoreID]] error:nil];
+                wq_log(@"restore %@: finished committed journal (%@)", restoreID, registered ? @"safety kept" : @"nothing to keep");
+            }
+            (void)WQMRestoreRemoveJournal(journal[@"JournalPath"]);
         }
-        (void)WQMRestoreRemoveJournal(journal[@"JournalPath"]);
     }
 }
 
@@ -922,6 +940,20 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
 }
 
 + (void)setRecoveryRootForTesting:(NSString *)root { gWQMRecoveryRoot = [root copy]; }
+
++ (void)finishCompletedRestoresAtLaunch
+{
+    // Moving a safety backup in encrypts it: only with a key that opens without asking. With
+    // verification on (or no key yet) it waits for the next restore or repair, which asks.
+    if (WQMKeyStore.state != WQMKeyStoreStateReady || WQMKeyStore.verificationEnabled) return;
+    BOOL pending = NO;
+    for (NSDictionary *journal in WQMRestoreJournals()) pending = pending || [journal[@"State"] isEqualToString:@"Committed"];
+    if (!pending) return;
+    WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        WQMRestoreFinishCommittedJournals(load, ^(__unused NSString *status) {});
+    });
+}
 
 - (void)restoreBackup:(WQMBackupRecord *)backup
                 toApp:(WQMAppModel *)app
@@ -1081,6 +1113,14 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                             WQML(@"RESTORE_ERROR_SAFETY_FAILED",
                                  @"安全备份失败，未修改目标 App。%@"),
                             backupError.localizedDescription ?: @""], backupError);
+                return;
+            }
+            // A rollback after an interruption trusts it through the registry: it must be on
+            // disk before the target is touched.
+            WQMBackupRegistryEntry *registered = [WQMBackupRegistry entryForPath:safety.path];
+            if (!WQMBackupRegistry.saved || registered.origin != WQMBackupOriginSafety ||
+                ![registered.safetyFor isEqualToString:restoreID]) {
+                finish(NO, WQML(@"RESTORE_ERROR_SAFETY_UNREGISTERED", @"没能记下恢复前保存的数据，未修改目标 App。再试一次。"), nil);
                 return;
             }
             operation.safetyBackupPath = safety.path;

@@ -266,7 +266,8 @@ static BOOL WQMSyncDirectory(NSString *path)
                     writeError.localizedDescription ?: @""];
         return nil;
     }
-    [NSFileManager.defaultManager removeItemAtPath:staging error:nil];
+    // The plaintext staging copy goes once the container is registered (-backupApp:…): removing
+    // many files takes a while, and an interruption then must not leave it unregistered.
     plain.path = path;
     plain.encrypted = YES;
     plain.manifestFingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
@@ -381,10 +382,21 @@ static NSError *WQMEncryptExistingError(NSString *message)
         [WQMBackupStore registerBackup:encrypted origin:origin safetyFor:safetyFor];
         // Read back and checked by the write: record it like a check.
         [WQMBackupStore recordContentVerifiedForPath:container error:NULL];
-        // The plaintext goes only now.
-        [WQMBackupRegistry removeEntryForPath:path];
-        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        // The plaintext goes only now: first out of the library in one rename (into staging,
+        // which launch housekeeping empties), so it is either listed and registered or gone.
+        NSString *discarded = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:
+                               [kWQMBackupStagingPrefix stringByAppendingString:NSUUID.UUID.UUIDString]];
+        if (rename(path.fileSystemRepresentation, discarded.fileSystemRepresentation) != 0) {
+            wq_log(@"backup %@: encrypted, but the plaintext %@ could not be removed (errno %d)", fresh.bundleIdentifier, relative, errno);
+            [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+            report(1);
+            finish(encrypted, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_PLAIN_LEFT",
+                                                           @"已生成加密的备份，但原来未加密的备份没能删除，请在列表里手动删除。")));
+            return;
+        }
         (void)WQMSyncDirectory(path.stringByDeletingLastPathComponent);
+        [WQMBackupRegistry removeEntryForPath:path];
+        [NSFileManager.defaultManager removeItemAtPath:discarded error:nil];
         wq_log(@"backup %@: encrypted the existing %@ into %@", fresh.bundleIdentifier, relative, container.lastPathComponent);
         [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         report(1);
@@ -729,6 +741,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
         }
 
         [WQMBackupStore registerBackup:record origin:self.origin safetyFor:self.safetyFor];
+        if (encrypt && [fm fileExistsAtPath:staging]) [fm removeItemAtPath:staging error:nil];
         wq_log(@"backup %@: OK (%@%@)", app.bundleIdentifier, encrypt ? @"encrypted " : @"", finalPath);
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         finish(record, nil);

@@ -66,6 +66,10 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
            completion:(void (^)(BOOL success, NSString *message, NSError *_Nullable error))completion;
 
 + (void)setRecoveryRootForTesting:(nullable NSString *)root;
+/// A restore that finished but could not move its safety backup into the library left it in
+/// staging with its journal: moved in now, when the key opens without asking (else the next
+/// restore or repair does it).
++ (void)finishCompletedRestoresAtLaunch;
 + (nullable NSString *)activeRecoverySummary;
 + (NSArray<NSString *> *)pendingRecoveryBackupPaths;
 /// Bundle id of the app an interrupted restore was writing to. Nil when no

@@ -1652,3 +1652,8 @@
 "PROTECT_OFF_MESSAGE" = "Anyone with your unlocked iPhone could open encrypted backups.";
 "PROTECT_OFF_CONFIRM" = "Skip";
 "KEY_CREATE_FAILED_TITLE" = "Could Not Create the Encryption Key";
+
+/* S4 review fixes */
+"RESTORE_ERROR_SAFETY_UNREGISTERED" = "Could not record the data saved before restoring, so the app was not changed. Try again.";
+"RESTORE_SAFETY_PENDING_NOTE" = "The data from before the restore could not be added to the backup list yet. It will be added the next time you open the app.";
+"ENCRYPT_EXISTING_PLAIN_LEFT" = "The encrypted backup was created, but the unencrypted one could not be deleted. Delete it from the list.";

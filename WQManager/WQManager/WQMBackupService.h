@@ -50,7 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// checked against its manifest, encrypted, read back and checked, registered as it was
 /// (where it came from, which restore it was saved for), and only then the plaintext goes.
 /// A backup an interrupted restore still needs is left alone. `progress` (0–1) and
-/// `completion` run on the main queue.
+/// `completion` run on the main queue. Both `encrypted` and `error` set: the encrypted backup
+/// exists but the plaintext could not be removed (it stays in the list, still registered).
 + (void)encryptExistingBackup:(WQMBackupRecord *)backup
                      progress:(nullable void (^)(double fraction))progress
                    completion:(void (^)(WQMBackupRecord *_Nullable encrypted, NSError *_Nullable error))completion;
