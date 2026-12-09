@@ -130,6 +130,12 @@
 
 - (void)reloadBackups
 {
+    // The store's change notice may come from a background thread: the generation and the
+    // backups are only touched on the main thread.
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self reloadBackups]; });
+        return;
+    }
     NSUInteger generation = ++_reloadGeneration;
     NSString *bundleIdentifier = _bundleIdentifier;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

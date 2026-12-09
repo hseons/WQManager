@@ -159,6 +159,12 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
 /// The backup and its versions read again: a note, protection, a check or a delete changed them.
 - (void)reload
 {
+    // The store's change notice may come from a background thread: the generation and the
+    // backup are only touched on the main thread.
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self reload]; });
+        return;
+    }
     NSUInteger generation = ++_reloadGeneration;
     WQMBackupRecord *backup = _backup;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
