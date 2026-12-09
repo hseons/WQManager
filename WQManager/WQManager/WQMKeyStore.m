@@ -3,6 +3,8 @@
 #import "WQManager-Swift.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <Security/Security.h>
+#include <TargetConditionals.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -29,6 +31,31 @@ static NSUInteger WQMEnclaveSlot(NSUInteger version, NSDictionary *blob)
     return version + 10000 * [blob[kWQMBlobGeneration] unsignedIntegerValue];
 }
 static const NSUInteger kWQMHalfLength = 32;
+
+/// A new file for the file half, in protection class A (NSFileProtectionComplete) from its
+/// first byte where classes exist: on a device. Elsewhere (simulator, macOS tests) a plain file.
+static int WQMCreateKeyFile(NSString *path)
+{
+#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+    const int classA = 1;
+    int fd = open_dprotected_np(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, classA, 0, 0600);
+    if (fd >= 0 || errno == EEXIST) return fd;
+#endif
+    return open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+}
+
+/// Whether the file half is in class A, setting it when it was not made so. On a device a
+/// half that is not is not kept: it would be readable while the phone is locked (§5.2).
+static BOOL WQMKeyFileProtected(int fd)
+{
+#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+    const int classA = 1;
+    if (fcntl(fd, F_GETPROTECTIONCLASS) == classA) return YES;
+    return fcntl(fd, F_SETPROTECTIONCLASS, classA) == 0 && fcntl(fd, F_GETPROTECTIONCLASS) == classA;
+#else
+    return YES;
+#endif
+}
 
 static id<WQMKeyStoreBackend> gWQMKeyStoreBackend;
 
@@ -79,12 +106,22 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 
 - (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error
 {
-    NSMutableDictionary *item = [self queryForVersion:version];
-    SecItemDelete((__bridge CFDictionaryRef)item);
-    item[(__bridge id)kSecValueData] = blob;
-    item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
-    item[(__bridge id)kSecAttrSynchronizable] = @NO;
-    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+    // One that is there is replaced in place: turning verification on or off rewrites the
+    // half of the key in use, and an update either happens or leaves the old value. Deleting
+    // first and adding after could fail, or be stopped, in between, and leave no half at
+    // all: every encrypted backup would be lost with it (§5.6).
+    NSDictionary *query = [self queryForVersion:version];
+    NSDictionary *value = @{(__bridge id)kSecValueData: blob};
+    OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)value);
+    if (status == errSecItemNotFound) {
+        NSMutableDictionary *item = [query mutableCopy];
+        item[(__bridge id)kSecValueData] = blob;
+        item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+        item[(__bridge id)kSecAttrSynchronizable] = @NO;
+        status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+        // Made in the meantime: replace that one, as above.
+        if (status == errSecDuplicateItem) status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)value);
+    }
     if (status != errSecSuccess && error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
     return status == errSecSuccess;
 }
@@ -124,6 +161,17 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(LAContext *)context
 {
     return (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(version) context:context];
+}
+
+- (id)enclaveKeyForVersion:(NSUInteger)version context:(LAContext *)context error:(NSError **)error
+{
+    OSStatus status = errSecSuccess;
+    id key = (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(version) context:context status:&status];
+    // Not found is "there is none"; anything else is "could not ask".
+    if (!key && status != errSecItemNotFound && status != errSecSuccess && error) {
+        *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+    }
+    return key;
 }
 
 - (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
@@ -211,6 +259,17 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     return plist;
 }
 
+/// The enclave key in `slot`; nil with `error` set when it could not be looked up now,
+/// nil without when there is none.
++ (id)enclaveKeyInSlot:(NSUInteger)slot context:(LAContext *)context error:(NSError **)error
+{
+    id<WQMKeyStoreBackend> backend = self.backend;
+    if ([backend respondsToSelector:@selector(enclaveKeyForVersion:context:error:)]) {
+        return [backend enclaveKeyForVersion:slot context:context error:error];
+    }
+    return [backend enclaveKeyForVersion:slot context:context];
+}
+
 + (WQMKeyStoreState)state
 {
     @synchronized (self) {
@@ -228,9 +287,14 @@ static NSString *WQMKeychainAccount(NSUInteger version)
         // A sealed half whose enclave key is gone can never be opened again.
         NSError *blobError = nil;
         NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:&blobError];
-        if (!blob && blobError) return WQMKeyStoreStateUnavailable;
-        if ([blob[kWQMBlobWrapped] boolValue] && ![self.backend enclaveKeyForVersion:WQMEnclaveSlot(version, blob) context:nil]) {
-            return WQMKeyStoreStateLost;
+        // Unreadable now is not lost; there but not a half (or gone since it was listed) is:
+        // no key can be put together from it.
+        if (!blob) return blobError ? WQMKeyStoreStateUnavailable : WQMKeyStoreStateLost;
+        if ([blob[kWQMBlobWrapped] boolValue]) {
+            NSError *lookupError = nil;
+            if (![self enclaveKeyInSlot:WQMEnclaveSlot(version, blob) context:nil error:&lookupError]) {
+                return lookupError ? WQMKeyStoreStateUnavailable : WQMKeyStoreStateLost;
+            }
         }
         return WQMKeyStoreStateReady;
     }
@@ -245,7 +309,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     NSUInteger version = self.keyVersion;
     if (!version) return NO;
-    // Attributes only: reading the flag needs no Face ID even when the key does.
+    // The keychain item itself asks for nothing (the enclave key does): no Face ID here.
     NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:NULL];
     return [blob[kWQMBlobWrapped] boolValue];
 }
@@ -272,9 +336,12 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     NSData *stored = blob[kWQMBlobHalf];
     if (![blob[kWQMBlobWrapped] boolValue]) return stored.length == kWQMHalfLength ? stored : nil;
-    id key = [self.backend enclaveKeyForVersion:WQMEnclaveSlot(version, blob) context:context];
+    NSError *lookupError = nil;
+    id key = [self enclaveKeyInSlot:WQMEnclaveSlot(version, blob) context:context error:&lookupError];
     if (!key) {
-        if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
+        // Could not be asked for now (locked) is not gone.
+        if (error) *error = lookupError ? WQMKeyError(WQMKeyStoreErrorUnavailable, lookupError)
+                                        : WQMKeyError(WQMKeyStoreErrorLost, nil);
         return nil;
     }
     NSError *enclaveError = nil;
@@ -339,21 +406,25 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     // Unreadable while the phone is locked, owner only, never in system backups.
     NSString *temporary = [directory stringByAppendingPathComponent:
                            [NSString stringWithFormat:@".%@.tmp", NSUUID.UUID.UUIDString]];
-    int fd = open(temporary.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    BOOL written = fd >= 0 && write(fd, data.bytes, data.length) == (ssize_t)data.length &&
+    int fd = WQMCreateKeyFile(temporary);
+    BOOL written = fd >= 0 && WQMKeyFileProtected(fd) && write(fd, data.bytes, data.length) == (ssize_t)data.length &&
         (fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0);   // past the drive's cache too
+    int failure = errno;
     if (fd >= 0) close(fd);
     if (written) {
-        [manager setAttributes:@{NSFileProtectionKey: NSFileProtectionComplete} ofItemAtPath:temporary error:NULL];
         written = rename(temporary.fileSystemRepresentation, destination.fileSystemRepresentation) == 0;
+        failure = errno;
     }
     if (!written) {
         unlink(temporary.fileSystemRepresentation);
         if (error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed,
-                                        [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil]);
+                                        [NSError errorWithDomain:NSPOSIXErrorDomain code:failure userInfo:nil]);
         return NO;
     }
     [[NSURL fileURLWithPath:destination] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    // Its name on the storage too: a backup may be encrypted with this key right away.
+    int folder = open(directory.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (folder >= 0) { (void)fsync(folder); close(folder); }
     return YES;
 }
 
@@ -509,7 +580,9 @@ static NSString *WQMKeychainAccount(NSUInteger version)
         [expected resetBytesInRange:NSMakeRange(0, expected.length)];
         [readBack resetBytesInRange:NSMakeRange(0, readBack.length)];
         if (!same) {
-            if (stored) [backend storeKeychainHalf:raw version:version error:NULL];   // the old blob back
+            // The old half back, whether or not the new one was stored: a store that failed
+            // must not have cost the old one, and one that worked must not stay.
+            [backend storeKeychainHalf:raw version:version error:NULL];
             [backend deleteEnclaveKeyForVersion:newSlot];
             if (error) *error = WQMKeyError(WQMKeyStoreErrorReadBackFailed, failure);
             return NO;

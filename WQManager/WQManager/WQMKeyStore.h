@@ -36,6 +36,8 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 /// Stored keychain half of `version`; nil and no error when there is none.
 - (nullable NSData *)keychainHalfForVersion:(NSUInteger)version context:(nullable LAContext *)context
                                       error:(NSError *_Nullable *_Nullable)error;
+/// Stores the half of `version`, in place of one that is there. On failure the one that was
+/// there must still be there: it may be the only copy of a key in use.
 - (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError *_Nullable *_Nullable)error;
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version;
 /// Versions that have a keychain half, whether or not the file half is still there;
@@ -49,6 +51,12 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 - (void)deleteEnclaveKeyForVersion:(NSUInteger)version;
 - (nullable NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError *_Nullable *_Nullable)error;
 - (nullable NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError *_Nullable *_Nullable)error;
+@optional
+/// As -enclaveKeyForVersion:context:, telling "there is none" (nil, no error) from "it could
+/// not be looked up now" (nil with an error: a locked phone, a keychain that does not
+/// answer). Without this method every nil means there is none.
+- (nullable id)enclaveKeyForVersion:(NSUInteger)version context:(nullable LAContext *)context
+                              error:(NSError *_Nullable *_Nullable)error;
 @end
 
 /// The keychain and Secure Enclave as the app uses them.

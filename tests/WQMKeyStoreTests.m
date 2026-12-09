@@ -18,6 +18,11 @@ static void WQMAssert(BOOL condition, NSString *message)
 @property (nonatomic) BOOL enclaveAvailable;
 @property (nonatomic) BOOL failStore;
 @property (nonatomic) BOOL corruptReads;
+/// The next store fails and takes the stored half with it, as deleting first and adding
+/// after does when the add fails.
+@property (nonatomic) BOOL failNextStoreLosingIt;
+/// The enclave key cannot be looked up now (a locked phone), which is not "there is none".
+@property (nonatomic) BOOL enclaveLookupFails;
 /// The phone is locked: the keychain answers errSecInteractionNotAllowed.
 @property (nonatomic) BOOL locked;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
@@ -55,6 +60,12 @@ static void WQMAssert(BOOL condition, NSString *message)
 
 - (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error
 {
+    if (self.failNextStoreLosingIt) {
+        self.failNextStoreLosingIt = NO;
+        [self.halves removeObjectForKey:@(version)];
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-34018 userInfo:nil];
+        return NO;
+    }
     if (self.failStore) {
         if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-34018 userInfo:nil];
         return NO;
@@ -66,6 +77,14 @@ static void WQMAssert(BOOL condition, NSString *message)
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
 - (NSArray<NSNumber *> *)keychainHalfVersions { return self.locked ? nil : self.halves.allKeys; }
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return self.enclaveKeys[@(version)]; }
+- (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
+{
+    if (self.enclaveLookupFails) {
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-25308 userInfo:nil];
+        return nil;
+    }
+    return self.enclaveKeys[@(version)];
+}
 
 - (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
 {
@@ -226,6 +245,36 @@ int main(void)
                   @"and off again, with yet another enclave key");
         WQMAssert([[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:before], @"still the same key");
         WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady, @"ready after switching");
+
+        // A switch whose store fails must not cost the half in use, even when the keychain
+        // lost it while failing: the old half is written back, whatever went wrong.
+        backend.failNextStoreLosingIt = YES;
+        error = nil;
+        WQMAssert(![WQMKeyStore setVerificationEnabled:YES context:nil error:&error] && error, @"a switch whose store fails is reported");
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady && !WQMKeyStore.verificationEnabled &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:before],
+                  @"and the key in use is still there, as it was");
+        WQMAssert(backend.enclaveKeys.count == 1 && backend.enclaveKeys[@20001], @"with its enclave key, and no other left behind");
+
+        // A keychain half that is there but is not a half: no key can be put together from it.
+        NSNumber *inUse = @(WQMKeyStore.keyVersion);
+        NSData *savedBlob = backend.halves[inUse];
+        backend.halves[inUse] = [@"not a half" dataUsingEncoding:NSUTF8StringEncoding];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"a keychain half that cannot be read as one is a lost key, not a ready one");
+        backend.halves[inUse] = savedBlob;
+
+        // The enclave key cannot be looked up right now: that is not a lost key, and nothing
+        // is made or replaced.
+        backend.enclaveLookupFails = YES;
+        error = nil;
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateUnavailable, @"an enclave key that cannot be looked up is not a lost key");
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] && error.code == WQMKeyStoreErrorUnavailable,
+                  @"the key is unavailable for now");
+        WQMAssert([backend.halves[inUse] isEqualToData:savedBlob] && backend.enclaveKeys.count == 1 && backend.enclaveKeys[@20001],
+                  @"and nothing was replaced");
+        backend.enclaveLookupFails = NO;
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:before], @"once it can be, the same key again");
 
         // Changing the key (§5.6): the next key is made beside the current one, which stays
         // in use until the change is committed; an interruption reads the same next key back.
