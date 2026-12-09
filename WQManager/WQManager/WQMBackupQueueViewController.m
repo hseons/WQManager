@@ -3,6 +3,7 @@
 #import "WQMKeyAuthenticator.h"
 #import "WQMKeyStore.h"
 #import "WQMBackupQueueViewController.h"
+#import "WQMBatchRunViews.h"
 #import "WQMBackupQueue.h"
 #import "WQMBackupService.h"
 #import "WQMBackupStore.h"
@@ -17,109 +18,16 @@
 
 #pragma mark - Helpers
 
-/// The empty part of the progress ring and of the step bar.
-static UIColor *WQMBatchTrackColor(void)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1 alpha:0.14]
-            : [UIColor colorWithRed:0.47 green:0.47 blue:0.5 alpha:0.16];
-    }];
-}
-
 /// Only an app with a known, reachable container can be backed up.
 static BOOL WQMBatchAppAvailable(WQMAppModel *app)
 {
     return app.accessAvailable && app.identityKnown && app.bundleIdentifier.length > 0;
 }
 
-static NSString *WQMBatchStatusName(WQMBackupJobStatus status)
-{
-    switch (status) {
-        case WQMBackupJobPending: return WQML(@"BATCH_PENDING", @"等待");
-        case WQMBackupJobRunning: return WQML(@"BATCH_RUNNING", @"进行中");
-        case WQMBackupJobSucceeded: return WQML(@"BATCH_SUCCEEDED", @"已完成");
-        case WQMBackupJobFailed: return WQML(@"BATCH_FAILED", @"失败");
-        case WQMBackupJobCancelled: return WQML(@"BATCH_CANCELLED", @"已停止");
-        case WQMBackupJobInterrupted: return WQML(@"STATUS_INTERRUPTED", @"已中断");
-    }
-    return @"";
-}
-
 static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 {
     return job.status == WQMBackupJobSucceeded || job.status == WQMBackupJobFailed || job.status == WQMBackupJobCancelled;
 }
-
-/// "正在打包 · 42%" → 0.42; nil when the message carries no percentage.
-static NSNumber *WQMBatchPercentInMessage(NSString *message)
-{
-    if (!message.length) return nil;
-    static NSRegularExpression *pattern;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ pattern = [NSRegularExpression regularExpressionWithPattern:@"(\\d{1,3})\\s*%" options:0 error:nil]; });
-    NSTextCheckingResult *match = [pattern firstMatchInString:message options:0 range:NSMakeRange(0, message.length)];
-    if (!match) return nil;
-    double value = [[message substringWithRange:[match rangeAtIndex:1]] doubleValue];
-    return @(MIN(MAX(value / 100.0, 0), 1));
-}
-
-/// A white tick on an accent disc; the tick can draw itself in.
-@interface WQMBatchTickView : UIView
-- (void)drawTickAnimated:(BOOL)animated;
-@end
-
-@implementation WQMBatchTickView {
-    CAShapeLayer *_tick;
-}
-
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.userInteractionEnabled = NO;
-        self.backgroundColor = WQMTheme.accentColor;
-        _tick = [CAShapeLayer layer];
-        _tick.fillColor = UIColor.clearColor.CGColor;
-        _tick.strokeColor = UIColor.whiteColor.CGColor;
-        _tick.lineWidth = 2.2;
-        _tick.lineCap = kCALineCapRound;
-        _tick.lineJoin = kCALineJoinRound;
-        [self.layer addSublayer:_tick];
-    }
-    return self;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
-    self.layer.cornerRadius = side / 2;
-    CGFloat unit = side / 22.0;
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(6.5 * unit, 11.2 * unit)];
-    [path addLineToPoint:CGPointMake(9.7 * unit, 14.4 * unit)];
-    [path addLineToPoint:CGPointMake(15.5 * unit, 8.0 * unit)];
-    _tick.frame = self.bounds;
-    _tick.lineWidth = MAX(2, 2.2 * unit);
-    _tick.path = path.CGPath;
-}
-
-- (void)drawTickAnimated:(BOOL)animated
-{
-    [_tick removeAnimationForKey:@"wqm.tick"];
-    if (!animated || WQMTheme.shouldReduceMotion) return;
-    CABasicAnimation *draw = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
-    draw.fromValue = @0;
-    draw.toValue = @1;
-    draw.duration = 0.4;
-    draw.beginTime = CACurrentMediaTime() + 0.05;
-    draw.fillMode = kCAFillModeBackwards;
-    draw.timingFunction = WQMMotionEaseOutFunction();
-    [_tick addAnimation:draw forKey:@"wqm.tick"];
-}
-
-@end
 
 #pragma mark - Tile
 
@@ -337,225 +245,6 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 
 @end
 
-#pragma mark - Queue row
-
-/// One job of the round: icon, name, state and the last message.
-@interface WQMBatchJobCell : UITableViewCell
-- (void)configureWithJob:(WQMBackupJob *)job animated:(BOOL)animated;
-@end
-
-@implementation WQMBatchJobCell {
-    WQMBackupIconDisc *_disc;
-    UILabel *_nameLabel;
-    UILabel *_detailLabel;
-    WQMBatchTickView *_tick;
-    UIImageView *_mark;
-    UIActivityIndicatorView *_spinner;
-    UIStackView *_row;
-}
-
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
-{
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
-    if (self) {
-        self.backgroundColor = UIColor.clearColor;
-        self.selectionStyle = UITableViewCellSelectionStyleNone;
-        _disc = [[WQMBackupIconDisc alloc] initWithDiameter:34 iconSide:26];
-        _disc.backgroundColor = WQMSoftFillColor();
-        _nameLabel = WQMMakeLabel(WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 26), UIColor.labelColor, 1);
-        _detailLabel = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 2);
-        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel, _detailLabel]];
-        texts.axis = UILayoutConstraintAxisVertical;
-        texts.spacing = 2;
-
-        UIView *badge = [UIView new];
-        badge.translatesAutoresizingMaskIntoConstraints = NO;
-        _tick = [WQMBatchTickView new];
-        _mark = [UIImageView new];
-        _mark.contentMode = UIViewContentModeCenter;
-        _mark.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
-        _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-        for (UIView *view in @[_tick, _mark, _spinner]) {
-            view.translatesAutoresizingMaskIntoConstraints = NO;
-            [badge addSubview:view];
-            [NSLayoutConstraint activateConstraints:@[
-                [view.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
-                [view.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
-            ]];
-        }
-        [NSLayoutConstraint activateConstraints:@[
-            [badge.widthAnchor constraintEqualToConstant:26],
-            [badge.heightAnchor constraintEqualToConstant:26],
-            [_tick.widthAnchor constraintEqualToConstant:22],
-            [_tick.heightAnchor constraintEqualToConstant:22],
-        ]];
-
-        _row = [[UIStackView alloc] initWithArrangedSubviews:@[_disc, texts, badge]];
-        _row.spacing = 12;
-        _row.alignment = UIStackViewAlignmentCenter;
-        _row.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView addSubview:_row];
-        UIView *rule = [UIView new];
-        rule.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:1 alpha:0.12]
-                                                                         : [UIColor colorWithWhite:0 alpha:0.08];
-        }];
-        rule.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView addSubview:rule];
-        [NSLayoutConstraint activateConstraints:@[
-            [_row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:9],
-            [_row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-9],
-            [_row.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20],
-            [_row.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
-            [rule.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20],
-            [rule.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20],
-            [rule.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
-            [rule.heightAnchor constraintEqualToConstant:1],
-        ]];
-        self.isAccessibilityElement = YES;
-    }
-    return self;
-}
-
-- (void)configureWithJob:(WQMBackupJob *)job animated:(BOOL)animated
-{
-    [_disc setBundleIdentifier:job.app.bundleIdentifier displayName:job.app.displayName];
-    _nameLabel.text = job.app.displayName;
-    NSString *state = WQMBatchStatusName(job.status);
-    _detailLabel.text = job.message.length ? [NSString stringWithFormat:@"%@ · %@", state, job.message] : state;
-    _detailLabel.textColor = job.status == WQMBackupJobFailed ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
-    _row.alpha = job.status == WQMBackupJobPending ? 0.45 : 1;
-
-    _tick.hidden = job.status != WQMBackupJobSucceeded;
-    _mark.hidden = YES;
-    if (job.status == WQMBackupJobRunning) {
-        [_spinner startAnimating];
-    } else {
-        [_spinner stopAnimating];
-    }
-    if (job.status == WQMBackupJobSucceeded) {
-        [_tick drawTickAnimated:animated];
-        if (animated && !WQMTheme.shouldReduceMotion) WQMMotionPopIn(_tick, 0.6, 0);
-    } else if (job.status == WQMBackupJobFailed) {
-        _mark.hidden = NO;
-        _mark.image = [UIImage systemImageNamed:@"exclamationmark.circle.fill"];
-        _mark.tintColor = UIColor.systemRedColor;
-    } else if (job.status == WQMBackupJobCancelled || job.status == WQMBackupJobInterrupted) {
-        _mark.hidden = NO;
-        _mark.image = [UIImage systemImageNamed:@"minus.circle.fill"];
-        _mark.tintColor = UIColor.tertiaryLabelColor;
-    }
-    self.accessibilityLabel = job.app.displayName;
-    self.accessibilityValue = _detailLabel.text;
-}
-
-@end
-
-#pragma mark - Progress ring
-
-/// The ring of the running card, with the current app (or a tick) in its middle.
-@interface WQMBatchRingView : UIView
-@property (nonatomic, strong, readonly) WQMBatchTickView *doneBadge;
-- (void)setProgress:(CGFloat)progress animated:(BOOL)animated;
-- (void)showApp:(WQMAppModel *)app;
-- (void)showDone;
-@end
-
-@implementation WQMBatchRingView {
-    CAShapeLayer *_track;
-    CAShapeLayer *_fill;
-    WQMBackupIconDisc *_disc;
-}
-
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.userInteractionEnabled = NO;
-        _track = [CAShapeLayer layer];
-        _fill = [CAShapeLayer layer];
-        for (CAShapeLayer *layer in @[_track, _fill]) {
-            layer.fillColor = UIColor.clearColor.CGColor;
-            layer.lineWidth = 7;
-            layer.lineCap = kCALineCapRound;
-            [self.layer addSublayer:layer];
-        }
-        _fill.strokeEnd = 0;
-        _disc = [[WQMBackupIconDisc alloc] initWithDiameter:46 iconSide:34];
-        _disc.backgroundColor = UIColor.clearColor;
-        _doneBadge = [WQMBatchTickView new];
-        _doneBadge.translatesAutoresizingMaskIntoConstraints = NO;
-        _doneBadge.hidden = YES;
-        [self addSubview:_disc];
-        [self addSubview:_doneBadge];
-        [NSLayoutConstraint activateConstraints:@[
-            [self.widthAnchor constraintEqualToConstant:78],
-            [self.heightAnchor constraintEqualToConstant:78],
-            [_disc.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [_disc.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_doneBadge.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [_doneBadge.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_doneBadge.widthAnchor constraintEqualToConstant:44],
-            [_doneBadge.heightAnchor constraintEqualToConstant:44],
-        ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMBatchRingView *view, __unused UITraitCollection *previous) { [view updateColors]; }];
-        [self updateColors];
-    }
-    return self;
-}
-
-- (void)updateColors
-{
-    _track.strokeColor = [WQMBatchTrackColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-    _fill.strokeColor = [WQMTheme.accentColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    CGRect bounds = self.bounds;
-    CGPoint center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
-    UIBezierPath *circle = [UIBezierPath bezierPathWithArcCenter:center radius:33 startAngle:-M_PI_2
-                                                      endAngle:-M_PI_2 + 2 * M_PI clockwise:YES];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _track.frame = bounds;
-    _fill.frame = bounds;
-    _track.path = circle.CGPath;
-    _fill.path = circle.CGPath;
-    [CATransaction commit];
-}
-
-- (void)setProgress:(CGFloat)progress animated:(BOOL)animated
-{
-    progress = MIN(MAX(progress, 0), 1);
-    [CATransaction begin];
-    if (!animated || WQMTheme.shouldReduceMotion) {
-        [CATransaction setDisableActions:YES];
-    } else {
-        [CATransaction setAnimationDuration:0.4];
-        [CATransaction setAnimationTimingFunction:WQMMotionEaseOutFunction()];
-    }
-    _fill.strokeEnd = progress;
-    [CATransaction commit];
-}
-
-- (void)showApp:(WQMAppModel *)app
-{
-    _doneBadge.hidden = YES;
-    _disc.hidden = NO;
-    [_disc setBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
-}
-
-- (void)showDone
-{
-    _disc.hidden = YES;
-    _doneBadge.hidden = NO;
-}
-
-@end
-
 #pragma mark - Controller
 
 @implementation WQMBackupQueueViewController {
@@ -575,9 +264,6 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     /// The tiles are flying off: the run view waits for them.
     BOOL _launching;
     BOOL _wasRunning;
-    /// Status each queue row was last drawn with, to draw a tick only when a job just finished.
-    NSMutableDictionary<NSNumber *, NSNumber *> *_drawnStatus;
-    NSInteger _ringJob;
 
     UIStackView *_selectHeader;
     UILabel *_summaryLabel;
@@ -587,14 +273,25 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     UIView *_retryNotice;
     UILabel *_retryLabel;
 
+    // The run (mu/WQManager-批量备份进度与结果-demo-v3.html): the app being backed up and three
+    // numbers while running; the batch's icons stacked with a badge and one line when it stops.
     UIStackView *_runHeader;
-    WQMHeroCardView *_runCard;
-    WQMBatchRingView *_ring;
+    WQMBatchAppIconView *_currentIcon;
+    WQMBatchStackView *_stack;
     UILabel *_runTitle;
     UILabel *_runDetail;
-    UIStackView *_steps;
-    UIButton *_finishButton;
-    UILabel *_queueProgress;
+    WQMBatchStatCard *_stats;
+    /// The groups of the run's list, each a list of job indexes, with a title and whether it alerts.
+    NSArray<NSDictionary *> *_groups;
+    NSString *_groupsKey;
+    NSInteger _currentJob;
+    NSDate *_currentStartedAt;
+    NSTimer *_clock;
+    NSSet<NSString *> *_retrySubset;
+    UIVisualEffectView *_runDock;
+    NSLayoutConstraint *_runDockBottom;
+    UIStackView *_runButtons;
+    NSString *_runDockKey;
 
     UIVisualEffectView *_dock;
     NSLayoutConstraint *_dockBottom;
@@ -608,16 +305,17 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     if ((self = [super initWithStyle:UITableViewStylePlain])) {
         _apps = apps; _backgroundTask = UIBackgroundTaskInvalid;
         _selected = [NSMutableSet new];
-        _drawnStatus = [NSMutableDictionary new];
-        _ringJob = -1;
+        _currentJob = -1;
         [self rebuildGridApps];
         __weak typeof(self) weakQueueOwner = self;
-        _queue = [[WQMBackupQueue alloc] initWithExecutor:^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *)) {
+        _queue = [[WQMBackupQueue alloc] initWithExecutor:^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long)) {
             // The whole batch encrypted or not, as chosen when it started (§5.3).
             WQMBackupService *service = [WQMBackupService new];
             __strong typeof(weakQueueOwner) owner = weakQueueOwner;
             service.encrypt = owner ? owner->_queue.encrypt : NO;
-            [service backupApp:app scope:scope reason:@"" progress:progress completion:^(WQMBackupRecord *backup, NSError *error) { completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")); }];
+            [service backupApp:app scope:scope reason:@"" progress:progress completion:^(WQMBackupRecord *backup, NSError *error) {
+                completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成"), backup.totalBytes);
+            }];
         } storagePath:[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"WQManager"] stringByAppendingPathComponent:@"BackupQueue.plist"]];
         [_queue resolveApps:apps];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(enteredBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -641,7 +339,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     return self;
 }
 
-- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+- (void)dealloc { [_clock invalidate]; [NSNotificationCenter.defaultCenter removeObserver:self]; }
 
 - (void)endBackgroundTask
 {
@@ -715,7 +413,12 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 - (void)iconDidResolve:(NSNotification *)notification
 {
     NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length || !self.isViewLoaded || _showingRun) return;
+    if (!bundleIdentifier.length || !self.isViewLoaded) return;
+    if (_showingRun) {
+        [self updateRunHeader];
+        for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) [self configureRunCellAtIndexPath:path];
+        return;
+    }
     for (UITableViewCell *cell in self.tableView.visibleCells) {
         if (![cell isKindOfClass:WQMBatchGridCell.class]) continue;
         for (WQMBatchTile *tile in ((WQMBatchGridCell *)cell).tiles) {
@@ -740,11 +443,13 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     table.sectionHeaderTopPadding = 0;
     table.accessibilityIdentifier = @"backup.queue.table";
     [table registerClass:WQMBatchGridCell.class forCellReuseIdentifier:@"grid"];
-    [table registerClass:WQMBatchJobCell.class forCellReuseIdentifier:@"job"];
+    [table registerClass:WQMBatchGroupHeaderCell.class forCellReuseIdentifier:@"group"];
+    [table registerClass:WQMBatchResultCell.class forCellReuseIdentifier:@"result"];
 
     [self buildSelectHeader];
     [self buildRunHeader];
     [self buildDock];
+    [self buildRunDock];
 
     _showingRun = _queue.running;
     _wasRunning = _queue.running;
@@ -756,13 +461,16 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     [super viewDidLayoutSubviews];
     [self refitHeader];
     _dockBottom.constant = -(self.tableView.safeAreaInsets.bottom + 10);
+    _runDockBottom.constant = _dockBottom.constant;
     [self.tableView bringSubviewToFront:_dock];
+    [self.tableView bringSubviewToFront:_runDock];
     [self updateInsets];
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
     [scrollView bringSubviewToFront:_dock];
+    [scrollView bringSubviewToFront:_runDock];
 }
 
 /// The header is a stack sized by hand: tables do not size their headers themselves.
@@ -783,7 +491,8 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 
 - (void)updateInsets
 {
-    CGFloat bottom = _dock.hidden ? 24 : CGRectGetHeight(_dock.bounds) + 24;
+    UIView *dock = _showingRun ? _runDock : _dock;
+    CGFloat bottom = dock.hidden ? 24 : CGRectGetHeight(dock.bounds) + 24;
     UIEdgeInsets insets = self.tableView.contentInset;
     if (fabs(insets.bottom - bottom) < 0.5) return;
     insets.bottom = bottom;
@@ -917,153 +626,382 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 
 - (void)buildRunHeader
 {
-    _runCard = [WQMHeroCardView new];
-    _runCard.layer.cornerRadius = 24;
-    _ring = [WQMBatchRingView new];
-    _runTitle = WQMMakeLabel(WQMScaledFont(18, UIFontWeightBold, UIFontTextStyleTitle3, 30), UIColor.labelColor, 2);
-    _runTitle.accessibilityIdentifier = @"backup.queue.current";
-    _runDetail = WQMMakeLabel([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote], UIColor.secondaryLabelColor, 3);
-    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_runTitle, _runDetail]];
-    texts.axis = UILayoutConstraintAxisVertical;
-    texts.spacing = 3;
-    UIStackView *cardRow = [[UIStackView alloc] initWithArrangedSubviews:@[_ring, texts]];
-    cardRow.spacing = 16;
-    cardRow.alignment = UIStackViewAlignmentCenter;
-    cardRow.translatesAutoresizingMaskIntoConstraints = NO;
-    [_runCard addSubview:cardRow];
+    _currentIcon = [[WQMBatchAppIconView alloc] initWithSide:84];
+    UIView *iconShadow = [UIView new];
+    iconShadow.translatesAutoresizingMaskIntoConstraints = NO;
+    iconShadow.layer.shadowColor = UIColor.blackColor.CGColor;
+    iconShadow.layer.shadowOpacity = 0.12;
+    iconShadow.layer.shadowRadius = 12;
+    iconShadow.layer.shadowOffset = CGSizeMake(0, 8);
+    [iconShadow addSubview:_currentIcon];
     [NSLayoutConstraint activateConstraints:@[
-        [cardRow.topAnchor constraintEqualToAnchor:_runCard.topAnchor constant:16],
-        [cardRow.bottomAnchor constraintEqualToAnchor:_runCard.bottomAnchor constant:-16],
-        [cardRow.leadingAnchor constraintEqualToAnchor:_runCard.leadingAnchor constant:16],
-        [cardRow.trailingAnchor constraintEqualToAnchor:_runCard.trailingAnchor constant:-16],
+        [iconShadow.widthAnchor constraintEqualToConstant:84], [iconShadow.heightAnchor constraintEqualToConstant:84],
+        [_currentIcon.centerXAnchor constraintEqualToAnchor:iconShadow.centerXAnchor],
+        [_currentIcon.centerYAnchor constraintEqualToAnchor:iconShadow.centerYAnchor],
     ]];
+    _stack = [WQMBatchStackView new];
+    _runTitle = WQMMakeLabel(WQMScaledFont(24, UIFontWeightBold, UIFontTextStyleTitle2, 34), UIColor.labelColor, 2);
+    _runTitle.textAlignment = NSTextAlignmentCenter;
+    _runTitle.accessibilityIdentifier = @"backup.queue.current";
+    _runDetail = WQMMakeLabel(WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 22), UIColor.secondaryLabelColor, 3);
+    _runDetail.textAlignment = NSTextAlignmentCenter;
+    UIStackView *hero = [[UIStackView alloc] initWithArrangedSubviews:@[iconShadow, _stack, _runTitle, _runDetail]];
+    hero.axis = UILayoutConstraintAxisVertical;
+    hero.alignment = UIStackViewAlignmentCenter;
+    hero.spacing = 4;
+    [hero setCustomSpacing:16 afterView:iconShadow];
+    [hero setCustomSpacing:14 afterView:_stack];
+    hero.isAccessibilityElement = YES;
+    hero.accessibilityIdentifier = @"backup.queue.summary";
 
-    _steps = [UIStackView new];
-    _steps.distribution = UIStackViewDistributionFillEqually;
-    _steps.spacing = 3;
-    [_steps.heightAnchor constraintEqualToConstant:6].active = YES;
-    _steps.isAccessibilityElement = NO;
+    _stats = [WQMBatchStatCard new];
 
-    UIButtonConfiguration *finish = [UIButtonConfiguration filledButtonConfiguration];
-    finish.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    finish.baseBackgroundColor = WQMSoftFillColor();
-    finish.baseForegroundColor = UIColor.labelColor;
-    finish.title = WQML(@"BATCH_FINISH", @"完成");
-    finish.contentInsets = NSDirectionalEdgeInsetsMake(12, 20, 12, 20);
-    finish.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
-        NSMutableDictionary *attributes = [incoming mutableCopy];
-        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 28);
-        return attributes;
-    };
-    _finishButton = [UIButton buttonWithConfiguration:finish primaryAction:nil];
-    _finishButton.accessibilityIdentifier = @"backup.queue.finish";
-    [_finishButton addTarget:self action:@selector(finishRun) forControlEvents:UIControlEventPrimaryActionTriggered];
-    _finishButton.hidden = YES;
-
-    UILabel *queueTitle = WQMMakeLabel(WQMScaledFont(19, UIFontWeightSemibold, UIFontTextStyleTitle3, 34), UIColor.labelColor, 1);
-    queueTitle.text = WQML(@"BATCH_QUEUE", @"队列");
-    queueTitle.accessibilityTraits = UIAccessibilityTraitHeader;
-    _queueProgress = WQMMakeLabel(WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 22), UIColor.secondaryLabelColor, 1);
-    [_queueProgress setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *queueRow = [[UIStackView alloc] initWithArrangedSubviews:@[queueTitle, _queueProgress]];
-    queueRow.alignment = UIStackViewAlignmentFirstBaseline;
-    queueRow.layoutMarginsRelativeArrangement = YES;
-    queueRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 4, 0, 4);
-
-    _runHeader = [[UIStackView alloc] initWithArrangedSubviews:@[_runCard, _steps, _finishButton, queueRow]];
+    _runHeader = [[UIStackView alloc] initWithArrangedSubviews:@[hero, _stats]];
     _runHeader.axis = UILayoutConstraintAxisVertical;
-    _runHeader.spacing = 14;
+    _runHeader.spacing = 18;
     _runHeader.layoutMarginsRelativeArrangement = YES;
-    _runHeader.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4, 16, 2, 16);
-    _runHeader.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 200);
+    _runHeader.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(12, 16, 14, 16);
+    _runHeader.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 260);
+}
+
+/// The app being backed up breathes a little while it is.
+- (void)setCurrentBreathing:(BOOL)breathing
+{
+    UIView *view = _currentIcon.superview;
+    if (breathing && !WQMTheme.shouldReduceMotion) {
+        if ([view.layer animationForKey:@"wqm.breathe"]) return;
+        CABasicAnimation *breathe = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        breathe.fromValue = @1;
+        breathe.toValue = @1.06;
+        breathe.duration = 1.1;
+        breathe.autoreverses = YES;
+        breathe.repeatCount = HUGE_VALF;
+        breathe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [view.layer addAnimation:breathe forKey:@"wqm.breathe"];
+    } else {
+        [view.layer removeAnimationForKey:@"wqm.breathe"];
+    }
+}
+
+- (NSTimeInterval)elapsed
+{
+    NSTimeInterval total = 0;
+    for (WQMBackupJob *job in _queue.jobs) total += job.seconds;
+    if (_currentJob >= 0 && _currentStartedAt) total += -_currentStartedAt.timeIntervalSinceNow;
+    return total;
+}
+
+- (NSString *)clockText:(NSTimeInterval)seconds
+{
+    NSUInteger whole = (NSUInteger)MAX(0, seconds);
+    return [NSString stringWithFormat:@"%lu:%02lu", (unsigned long)(whole / 60), (unsigned long)(whole % 60)];
+}
+
+- (NSAttributedString *)line:(NSArray<NSArray *> *)parts
+{
+    NSMutableAttributedString *line = [NSMutableAttributedString new];
+    UIFont *font = _runDetail.font;
+    UIFont *bold = [UIFont systemFontOfSize:font.pointSize weight:UIFontWeightSemibold];
+    for (NSArray *part in parts) {
+        NSString *text = part[0];
+        NSInteger kind = [part[1] integerValue];   // 0 plain, 1 bold, 2 alert
+        [line appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
+            NSFontAttributeName: kind ? bold : font,
+            NSForegroundColorAttributeName: kind == 2 ? UIColor.systemRedColor : kind == 1 ? UIColor.labelColor : UIColor.secondaryLabelColor}]];
+    }
+    return line;
 }
 
 - (void)updateRunHeader
 {
     NSArray<WQMBackupJob *> *jobs = _queue.jobs;
-    NSUInteger total = jobs.count, done = 0, failed = 0;
-    NSInteger currentIndex = -1;
+    NSUInteger total = jobs.count, succeeded = 0, failed = 0, left = 0;
+    unsigned long long bytes = 0;
+    NSInteger current = -1;
     for (NSUInteger index = 0; index < total; index++) {
         WQMBackupJob *job = jobs[index];
-        if (WQMBatchJobFinished(job)) done++;
-        if (job.status == WQMBackupJobFailed) failed++;
-        if (job.status == WQMBackupJobRunning) currentIndex = (NSInteger)index;
+        if (job.status == WQMBackupJobSucceeded) { succeeded++; bytes += job.bytes; }
+        if (job.status == WQMBackupJobFailed || job.status == WQMBackupJobCancelled) failed++;
+        if (job.status == WQMBackupJobPending || job.status == WQMBackupJobRunning || job.status == WQMBackupJobInterrupted) left++;
+        if (job.status == WQMBackupJobRunning) current = (NSInteger)index;
     }
-
-    // The step bar: one segment per job, the current one breathing.
-    if (_steps.arrangedSubviews.count != total) {
-        for (UIView *view in _steps.arrangedSubviews.copy) [view removeFromSuperview];
-        for (NSUInteger index = 0; index < total; index++) {
-            UIView *segment = [UIView new];
-            segment.layer.cornerRadius = 3;
-            segment.layer.cornerCurve = kCACornerCurveContinuous;
-            [_steps addArrangedSubview:segment];
-        }
+    if (current != _currentJob) {
+        _currentJob = current;
+        _currentStartedAt = current >= 0 ? NSDate.date : nil;
     }
-    for (NSUInteger index = 0; index < total; index++) {
-        UIView *segment = _steps.arrangedSubviews[index];
-        WQMBackupJobStatus status = jobs[index].status;
-        UIColor *color = status == WQMBackupJobSucceeded || status == WQMBackupJobRunning ? WQMTheme.accentColor
-            : status == WQMBackupJobFailed ? UIColor.systemRedColor
-            : status == WQMBackupJobCancelled || status == WQMBackupJobInterrupted ? UIColor.tertiaryLabelColor
-            : WQMBatchTrackColor();
-        segment.backgroundColor = color;
-        BOOL breathing = status == WQMBackupJobRunning && !WQMTheme.shouldReduceMotion;
-        if (breathing && ![segment.layer animationForKey:@"wqm.breathe"]) {
-            CABasicAnimation *breathe = [CABasicAnimation animationWithKeyPath:@"opacity"];
-            breathe.fromValue = @0.45;
-            breathe.toValue = @1;
-            breathe.duration = 1.0;
-            breathe.autoreverses = YES;
-            breathe.repeatCount = HUGE_VALF;
-            breathe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-            [segment.layer addAnimation:breathe forKey:@"wqm.breathe"];
-        } else if (!breathing) {
-            [segment.layer removeAnimationForKey:@"wqm.breathe"];
+    BOOL running = current >= 0;
+    _currentIcon.superview.hidden = !running;
+    _stack.hidden = running;
+    _stats.hidden = !running;
+    [self setCurrentBreathing:running];
+    if (running) {
+        WQMBackupJob *job = jobs[(NSUInteger)current];
+        [_currentIcon showApp:job.app];
+        _runTitle.text = [NSString stringWithFormat:WQML(@"BATCH_RUN_TITLE", @"正在备份 %@"), job.app.displayName];
+        NSString *position = [NSString stringWithFormat:WQML(@"BATCH_RUN_POSITION", @"第 %lu 个，共 %lu 个"),
+                              (unsigned long)current + 1, (unsigned long)total];
+        _runDetail.attributedText = [self line:@[@[job.message.length ? [NSString stringWithFormat:@"%@ · %@", position, job.message] : position, @0]]];
+        [_stats setValues:@[[NSString stringWithFormat:@"%lu", (unsigned long)(succeeded + failed)],
+                            [NSString stringWithFormat:@"%lu", (unsigned long)left], [self clockText:self.elapsed]]
+                 captions:@[WQML(@"BATCH_STAT_DONE", @"已完成"), WQML(@"BATCH_STAT_LEFT", @"剩下"), WQML(@"BATCH_STAT_TIME", @"已用时")]];
+        if (!_clock) {
+            __weak typeof(self) weakSelf = self;
+            _clock = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(__unused NSTimer *timer) { [weakSelf tick]; }];
         }
-    }
-    _queueProgress.text = [NSString stringWithFormat:WQML(@"BATCH_QUEUE_PROGRESS", @"%lu/%lu 完成"),
-                           (unsigned long)done, (unsigned long)total];
-
-    double overall = total ? (double)done / (double)total : 0;
-    BOOL finished = !_queue.running;
-    if (currentIndex >= 0) {
-        WQMBackupJob *job = jobs[(NSUInteger)currentIndex];
-        NSNumber *percent = WQMBatchPercentInMessage(job.message);
-        if (currentIndex != _ringJob) {
-            [_ring showApp:job.app];
-            // A new app starts its own ring from empty when the service reports percentages.
-            if (percent) [_ring setProgress:0 animated:NO];
-            _ringJob = currentIndex;
-        }
-        [_ring setProgress:percent ? percent.doubleValue : overall animated:YES];
-        _runTitle.text = job.app.displayName;
-        _runDetail.text = job.message.length ? job.message
-            : [NSString stringWithFormat:@"%@ · %@", WQML(@"BATCH_RUNNING", @"进行中"),
-               [NSString stringWithFormat:WQML(@"BATCH_QUEUE_PROGRESS", @"%lu/%lu 完成"), (unsigned long)done, (unsigned long)total]];
-    } else if (finished) {
-        [_ring showDone];
-        [_ring setProgress:1 animated:YES];
-        _ringJob = -1;
-        _runTitle.text = failed
-            ? [NSString stringWithFormat:WQML(@"BATCH_DONE_WITH_FAILURES", @"完成 · %lu 个失败"), (unsigned long)failed]
-            : WQML(@"BATCH_ALL_DONE", @"全部完成");
-        NSString *scope = [WQMBackupScopeDescriptor descriptorForScope:(WQMBackupScope)_queue.scope].title ?: @"";
-        _runDetail.text = [NSString stringWithFormat:WQML(@"BATCH_DONE_SUMMARY", @"%lu 个 App · %@"), (unsigned long)total, scope];
     } else {
-        // Running, but between jobs: held back while the app is in the background.
-        [_ring setProgress:overall animated:YES];
-        _runTitle.text = WQML(@"BATCH_BACKUP", @"批量备份");
-        _runDetail.text = _queue.suspended ? WQML(@"BATCH_PAUSED", @"已暂停 · 回到前台后继续")
-                                           : WQML(@"PREPARING", @"准备中…");
+        [_clock invalidate];
+        _clock = nil;
+        // Those that need attention first, then the rest in order; the stack shows four.
+        NSMutableArray<WQMAppModel *> *apps = [NSMutableArray new];
+        for (WQMBackupJob *job in jobs) if (job.status == WQMBackupJobFailed) [apps addObject:job.app];
+        for (WQMBackupJob *job in jobs) if (job.status != WQMBackupJobFailed && apps.count < 4) [apps addObject:job.app];
+        NSString *spent = WQMBatchDurationText(self.elapsed);
+        if (left && !_queue.running) {
+            // Stopped part way (the app was closed, or a backup could not go on).
+            [_stack showApps:apps total:total symbol:@"pause.fill" tint:UIColor.systemGrayColor];
+            _runTitle.text = WQML(@"BATCH_RUN_UNFINISHED", @"还没做完");
+            _runDetail.attributedText = [self line:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)(succeeded + failed)], @1],
+                @[WQML(@"BATCH_RUN_DONE_PART", @" 个完成 · 还剩 "), @0], @[[NSString stringWithFormat:@"%lu", (unsigned long)left], @1],
+                @[WQML(@"BATCH_RUN_LEFT_PART", @" 个"), @0]]];
+        } else if (left) {
+            // Between two apps, held back in the background.
+            [_stack showApps:apps total:total symbol:@"pause.fill" tint:UIColor.systemGrayColor];
+            _runTitle.text = _queue.suspended ? WQML(@"BATCH_RUN_PAUSED", @"已暂停") : WQML(@"BATCH_BACKUP", @"批量备份");
+            _runDetail.attributedText = [self line:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)(succeeded + failed)], @1],
+                @[WQML(@"BATCH_RUN_DONE_PART", @" 个完成 · 还剩 "), @0], @[[NSString stringWithFormat:@"%lu", (unsigned long)left], @1],
+                @[_queue.suspended ? WQML(@"BATCH_RUN_LEFT_PAUSED", @" 个 · 回到前台后继续") : WQML(@"BATCH_RUN_LEFT_PART", @" 个"), @0]]];
+        } else if (failed) {
+            [_stack showApps:apps total:total symbol:@"exclamationmark" tint:UIColor.systemOrangeColor];
+            _runTitle.text = [NSString stringWithFormat:WQML(@"BATCH_RUN_SOME_FAILED", @"%lu 个已备份，%lu 个没有备份"),
+                              (unsigned long)succeeded, (unsigned long)failed];
+            NSMutableArray *parts = [NSMutableArray arrayWithArray:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)succeeded], @1],
+                @[WQML(@"BATCH_RUN_OK_PART", @" 个成功 · "), @0],
+                @[[NSString stringWithFormat:WQML(@"BATCH_RUN_FAILED_PART", @"%lu 个没有备份"), (unsigned long)failed], @2]]];
+            if (bytes) [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_TOTAL_PART", @" · 共 %@"), WQMFormatBytes(bytes)], @0]];
+            _runDetail.attributedText = [self line:parts];
+        } else {
+            [_stack showApps:apps total:total symbol:@"checkmark" tint:UIColor.systemGreenColor];
+            _runTitle.text = [NSString stringWithFormat:WQML(@"BATCH_RUN_ALL_DONE", @"%lu 个 App 已备份"), (unsigned long)total];
+            NSMutableArray *parts = [NSMutableArray arrayWithArray:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)succeeded], @1],
+                @[WQML(@"BATCH_RUN_OK_ONLY", @" 个成功"), @0]]];
+            if (bytes) [parts addObjectsFromArray:@[@[WQML(@"BATCH_RUN_TOTAL_LEAD", @" · 共 "), @0], @[WQMFormatBytes(bytes), @1]]];
+            if (self.elapsed >= 1) [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_TIME_PART", @" · 用时 %@"), spent], @0]];
+            _runDetail.attributedText = [self line:parts];
+        }
     }
-    _runCard.isAccessibilityElement = YES;
-    _runCard.accessibilityLabel = _runTitle.text;
-    _runCard.accessibilityValue = [NSString stringWithFormat:@"%@，%@", _runDetail.text ?: @"", _queueProgress.text];
-    if (_finishButton.hidden == finished) {
-        _finishButton.hidden = !finished;
-        [self.view setNeedsLayout];
+    UIView *hero = _runTitle.superview;
+    hero.accessibilityLabel = _runTitle.text;
+    hero.accessibilityValue = _runDetail.attributedText.string;
+    [self updateRunDock];
+}
+
+/// The time while running, once a second.
+- (void)tick
+{
+    if (_currentJob < 0) return;
+    [self updateRunHeader];
+}
+
+#pragma mark Run list
+
+/// Groups: while running, what is being done and what is left first; when stopped, what did not
+/// get backed up first. Each: a title, whether it alerts, the job indexes.
+- (NSArray<NSDictionary *> *)runGroups
+{
+    NSArray<WQMBackupJob *> *jobs = _queue.jobs;
+    NSMutableArray<NSNumber *> *active = [NSMutableArray new], *notDone = [NSMutableArray new], *done = [NSMutableArray new];
+    for (NSUInteger index = 0; index < jobs.count; index++) {
+        WQMBackupJobStatus status = jobs[index].status;
+        if (status == WQMBackupJobSucceeded) [done addObject:@(index)];
+        else if (status == WQMBackupJobFailed || status == WQMBackupJobCancelled) [notDone addObject:@(index)];
+        else [active addObject:@(index)];
     }
+    NSMutableArray<NSDictionary *> *groups = [NSMutableArray new];
+    NSDictionary *notDoneGroup = notDone.count ? @{@"title": [NSString stringWithFormat:WQML(@"BATCH_GROUP_NOT_DONE", @"%lu 个没有备份"), (unsigned long)notDone.count],
+                                                   @"alert": @YES, @"jobs": notDone} : nil;
+    if (_queue.running) {
+        if (active.count) [groups addObject:@{@"title": [NSString stringWithFormat:WQML(@"BATCH_GROUP_ACTIVE", @"正在备份和等待 · %lu 个"), (unsigned long)active.count],
+                                              @"alert": @NO, @"jobs": active}];
+        if (notDoneGroup) [groups addObject:notDoneGroup];
+        if (done.count) [groups addObject:@{@"title": [NSString stringWithFormat:WQML(@"BATCH_GROUP_DONE_RUNNING", @"已完成 · %lu 个"), (unsigned long)done.count],
+                                            @"alert": @NO, @"jobs": done}];
+    } else {
+        if (notDoneGroup) [groups addObject:notDoneGroup];
+        if (active.count) [groups addObject:@{@"title": [NSString stringWithFormat:WQML(@"BATCH_GROUP_LEFT", @"还没备份 · %lu 个"), (unsigned long)active.count],
+                                              @"alert": @NO, @"jobs": active}];
+        if (done.count) [groups addObject:@{@"title": [NSString stringWithFormat:WQML(@"BATCH_GROUP_DONE", @"%lu 个已备份"), (unsigned long)done.count],
+                                            @"alert": @NO, @"jobs": done}];
+    }
+    return groups;
+}
+
+- (void)configureRunCellAtIndexPath:(NSIndexPath *)path
+{
+    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:path];
+    if ([cell isKindOfClass:WQMBatchGroupHeaderCell.class] || [cell isKindOfClass:WQMBatchResultCell.class]) {
+        [self configureRunCell:cell indexPath:path];
+    }
+}
+
+- (void)configureRunCell:(UITableViewCell *)cell indexPath:(NSIndexPath *)path
+{
+    if ((NSUInteger)path.section >= _groups.count) return;
+    NSDictionary *group = _groups[(NSUInteger)path.section];
+    NSArray<NSNumber *> *indexes = group[@"jobs"];
+    if (path.row == 0) {
+        [(WQMBatchGroupHeaderCell *)cell configureWithTitle:group[@"title"] alert:[group[@"alert"] boolValue]];
+        return;
+    }
+    NSUInteger row = (NSUInteger)path.row - 1;
+    if (row >= indexes.count || indexes[row].unsignedIntegerValue >= _queue.jobs.count) return;
+    WQMBackupJob *job = _queue.jobs[indexes[row].unsignedIntegerValue];
+    WQMBatchResultCell *result = (WQMBatchResultCell *)cell;
+    __weak typeof(self) weakSelf = self;
+    NSString *bundleIdentifier = job.app.bundleIdentifier;
+    result.retryHandler = job.status == WQMBackupJobFailed && !_queue.running
+        ? ^{ [weakSelf retryApps:[NSSet setWithObject:bundleIdentifier]]; } : nil;
+    [result configureWithJob:job encrypted:_queue.encrypt first:row == 0 last:row + 1 == indexes.count];
+}
+
+#pragma mark Run dock
+
+- (UIButton *)runButton:(NSString *)title kind:(NSInteger)kind action:(SEL)action identifier:(NSString *)identifier
+{
+    // 0 primary, 1 plain, 2 stop
+    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
+    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    configuration.title = title;
+    configuration.baseBackgroundColor = kind == 0 ? WQMTheme.accentColor
+        : kind == 2 ? [UIColor.systemRedColor colorWithAlphaComponent:0.14] : UIColor.tertiarySystemFillColor;
+    configuration.baseForegroundColor = kind == 0
+        ? [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+            return t.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithRed:0.016 green:0.078 blue:0.047 alpha:1] : UIColor.whiteColor;
+        }]
+        : kind == 2 ? UIColor.systemRedColor : UIColor.labelColor;
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, 18, 0, 18);
+    configuration.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleHeadline, 26);
+        return attributes;
+    };
+    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+    button.accessibilityIdentifier = identifier;
+    [button addTarget:self action:action forControlEvents:UIControlEventPrimaryActionTriggered];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
+    return button;
+}
+
+- (void)buildRunDock
+{
+    _runDock = [[UIVisualEffectView alloc] initWithEffect:[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular]];
+    _runDock.layer.cornerRadius = 33;
+    _runDock.layer.cornerCurve = kCACornerCurveContinuous;
+    _runDock.clipsToBounds = YES;
+    _runDock.layer.zPosition = 1000;
+    _runDock.translatesAutoresizingMaskIntoConstraints = NO;
+    _runDock.hidden = YES;
+    _runButtons = [UIStackView new];
+    _runButtons.spacing = 8;
+    _runButtons.alignment = UIStackViewAlignmentFill;
+    _runButtons.translatesAutoresizingMaskIntoConstraints = NO;
+    [_runDock.contentView addSubview:_runButtons];
+    UITableView *table = self.tableView;
+    [table addSubview:_runDock];
+    UILayoutGuide *frame = table.frameLayoutGuide;
+    _runDockBottom = [_runDock.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-10];
+    NSLayoutConstraint *fill = [_runDock.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-32];
+    fill.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [_runButtons.topAnchor constraintEqualToAnchor:_runDock.contentView.topAnchor constant:8],
+        [_runButtons.bottomAnchor constraintEqualToAnchor:_runDock.contentView.bottomAnchor constant:-8],
+        [_runButtons.leadingAnchor constraintEqualToAnchor:_runDock.contentView.leadingAnchor constant:8],
+        [_runButtons.trailingAnchor constraintEqualToAnchor:_runDock.contentView.trailingAnchor constant:-8],
+        [_runDock.centerXAnchor constraintEqualToAnchor:frame.centerXAnchor],
+        [_runDock.widthAnchor constraintLessThanOrEqualToConstant:560],
+        fill, _runDockBottom,
+    ]];
+}
+
+/// Running: stop what is left. Stopped part way: go on. Failures: retry them. All done: see them.
+- (void)updateRunDock
+{
+    NSUInteger failed = 0, left = 0;
+    for (WQMBackupJob *job in _queue.jobs) {
+        if (job.status == WQMBackupJobFailed) failed++;
+        if (job.status == WQMBackupJobPending || job.status == WQMBackupJobInterrupted) left++;
+    }
+    NSString *key = _queue.running ? @"running" : left ? @"left" : failed ? [NSString stringWithFormat:@"failed%lu", (unsigned long)failed] : @"done";
+    if ([key isEqualToString:_runDockKey]) return;
+    _runDockKey = key;
+    for (UIView *view in _runButtons.arrangedSubviews.copy) [view removeFromSuperview];
+    UIButton *finish = [self runButton:WQML(@"BATCH_FINISH", @"完成") kind:1 action:@selector(finishRun) identifier:@"backup.queue.finish"];
+    if (_queue.running) {
+        [_runButtons addArrangedSubview:[self runButton:WQML(@"BATCH_STOP_LEFT", @"停止剩下的") kind:2 action:@selector(confirmStop)
+                                             identifier:@"backup.queue.stop"]];
+        return;
+    }
+    UIButton *primary = left ? [self runButton:WQML(@"BATCH_SHEET_ACTION_RESUME", @"继续备份") kind:0 action:@selector(resumeTapped) identifier:@"backup.queue.resume"]
+        : failed ? [self runButton:[NSString stringWithFormat:WQML(@"BATCH_RETRY_FAILED", @"重试失败的 %lu 个"), (unsigned long)failed] kind:0
+                            action:@selector(retryTapped) identifier:@"backup.queue.retry"]
+        : [self runButton:WQML(@"BATCH_SEE_BACKUPS", @"查看备份") kind:0 action:@selector(seeBackups) identifier:@"backup.queue.see"];
+    [_runButtons addArrangedSubview:primary];
+    [_runButtons addArrangedSubview:finish];
+    [finish.widthAnchor constraintEqualToAnchor:primary.widthAnchor multiplier:0.55].active = YES;
+}
+
+- (void)setRunDockShown:(BOOL)shown
+{
+    if (_runDock.hidden != shown) return;
+    _runDock.hidden = !shown;
+    if (shown && !WQMTheme.shouldReduceMotion && self.view.window) {
+        _runDock.transform = CGAffineTransformMakeTranslation(0, 40);
+        _runDock.alpha = 0;
+        [UIView animateWithDuration:0.5 delay:0.1 usingSpringWithDamping:0.8 initialSpringVelocity:0
+                            options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            self->_runDock.transform = CGAffineTransformIdentity;
+            self->_runDock.alpha = 1;
+        } completion:nil];
+    }
+    [self updateInsets];
+}
+
+- (void)confirmStop
+{
+    NSUInteger left = 0;
+    for (WQMBackupJob *job in _queue.jobs) if (job.status == WQMBackupJobPending) left++;
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"BATCH_STOP_TITLE", @"停止剩下的 %lu 个？"), (unsigned long)left]
+                         message:WQML(@"BATCH_STOP_MESSAGE", @"正在备份的这个会做完，剩下的不再备份。")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BATCH_STOP_CONFIRM", @"停止") style:UIAlertActionStyleDestructive
+                                            handler:^(__unused UIAlertAction *action) {
+        typeof(self) self = weakSelf;
+        if (self) [self->_queue stopRemaining];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+/// The backups just made, in the Backups tab; this page goes back to choosing.
+- (void)seeBackups
+{
+    UITabBarController *tabs = self.tabBarController;
+    [self finishRun];
+    for (UIViewController *controller in tabs.viewControllers) {
+        UIViewController *root = [controller isKindOfClass:UINavigationController.class]
+            ? ((UINavigationController *)controller).viewControllers.firstObject : controller;
+        if (![NSStringFromClass(root.class) isEqualToString:@"WQMBackupsViewController"]) continue;
+        if ([controller isKindOfClass:UINavigationController.class]) [(UINavigationController *)controller popToRootViewControllerAnimated:NO];
+        tabs.selectedViewController = controller;
+        return;
+    }
+}
+
+- (void)retryApps:(NSSet<NSString *> *)bundleIdentifiers
+{
+    _retrySubset = bundleIdentifiers;
+    [self confirmScope:0 retry:YES];
 }
 
 #pragma mark Dock
@@ -1196,48 +1134,52 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     if (_launching) return;
     [self applyMode];
     if (justFinished) {
-        if (!WQMTheme.shouldReduceMotion) WQMMotionPopIn(_ring.doneBadge, 0.5, 0);
-        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        if (!WQMTheme.shouldReduceMotion) WQMMotionPopIn(_stack, 0.5, 0);
+        BOOL failed = NO;
+        for (WQMBackupJob *job in _queue.jobs) failed = failed || job.status == WQMBackupJobFailed;
+        [[UINotificationFeedbackGenerator new] notificationOccurred:failed ? UINotificationFeedbackTypeWarning : UINotificationFeedbackTypeSuccess];
     }
 }
 
 - (void)applyMode
 {
     UIView *header = _showingRun ? _runHeader : _selectHeader;
+    // The run's cards sit on the grouped background; the grid on the plain one.
+    self.tableView.backgroundColor = _showingRun ? UIColor.systemGroupedBackgroundColor : UIColor.systemBackgroundColor;
     if (_showingRun) [self updateRunHeader]; else [self updateSelectHeader];
     if (self.tableView.tableHeaderView != header) {
         header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, header.frame.size.height);
         self.tableView.tableHeaderView = header;
-        [self refitHeader];
     }
+    [self refitHeader];
     [self setDockShown:!_showingRun animated:YES];
-    if (_renderedRun != _showingRun) {
-        _renderedRun = _showingRun;
-        [_drawnStatus removeAllObjects];
-        [self.tableView reloadData];
-        return;
+    [self setRunDockShown:_showingRun];
+    if (_showingRun) {
+        NSArray<NSDictionary *> *groups = [self runGroups];
+        NSMutableString *key = [NSMutableString new];
+        for (NSDictionary *group in groups) [key appendFormat:@"%@:%@|", group[@"title"], [group[@"jobs"] componentsJoinedByString:@","]];
+        _groups = groups;
+        // Rows change in place while the groups stay the same; a job moving between groups reloads.
+        if (_renderedRun && [key isEqualToString:_groupsKey]) {
+            for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) [self configureRunCellAtIndexPath:path];
+            return;
+        }
+        _groupsKey = key;
+    } else {
+        _groups = nil;
+        _groupsKey = nil;
     }
-    if (!_showingRun) return;
-    // While running, rows change in place so a tick being drawn is not cut short by a reload.
-    if ((NSUInteger)[self.tableView numberOfRowsInSection:0] != _queue.jobs.count) {
-        [_drawnStatus removeAllObjects];
-        [self.tableView reloadData];
-        return;
-    }
-    for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) {
-        WQMBatchJobCell *cell = (WQMBatchJobCell *)[self.tableView cellForRowAtIndexPath:path];
-        if ([cell isKindOfClass:WQMBatchJobCell.class]) [self configureJobCell:cell row:path.row];
-    }
+    _renderedRun = _showingRun;
+    [self.tableView reloadData];
 }
 
 - (void)updateNavigationItem
 {
     NSString *title = nil;
     BOOL danger = NO, enabled = YES;
-    if (_queue.running) {
-        title = WQML(@"BATCH_STOP_REMAINING", @"停止剩余");
-        danger = YES;
-    } else if (!_showingRun) {
+    if (_showingRun) {
+        // The run's own buttons are at the bottom (stopping included).
+    } else {
         NSUInteger available = 0, chosen = 0;
         for (WQMAppModel *app in _apps) {
             if (!WQMBatchAppAvailable(app)) continue;
@@ -1321,7 +1263,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 }
 
 - (void)resumeTapped { [self confirmScope:-1 retry:NO]; }
-- (void)retryTapped { [self confirmScope:0 retry:YES]; }
+- (void)retryTapped { _retrySubset = nil; [self confirmScope:0 retry:YES]; }
 
 - (void)confirmScope:(NSInteger)scope retry:(BOOL)retry
 {
@@ -1329,11 +1271,13 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     unsigned long long bytes = 0;
     for (WQMAppModel *app in _apps) if ([_selected containsObject:app.bundleIdentifier]) { [apps addObject:app]; [names addObject:app.displayName]; bytes += app.dataSize; }
     BOOL resume = scope == -1;
+    NSSet<NSString *> *only = retry ? _retrySubset : nil;
+    _retrySubset = nil;
     if (retry || resume) {
         [names removeAllObjects];
         bytes = 0;
         for (WQMBackupJob *job in _queue.jobs) {
-            BOOL wanted = retry ? job.status == WQMBackupJobFailed
+            BOOL wanted = retry ? job.status == WQMBackupJobFailed && (!only || [only containsObject:job.app.bundleIdentifier])
                                 : (job.status == WQMBackupJobPending || job.status == WQMBackupJobInterrupted);
             if (!wanted) continue;
             [names addObject:job.app.displayName];
@@ -1364,7 +1308,7 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
         [self->_queue resolveApps:self->_apps];
         // The grid stays put until its tiles have flown off.
         self->_launching = YES;
-        BOOL started = resume ? [self->_queue resumeRemaining] : retry ? [self->_queue retryFailures] : [self->_queue startApps:apps scope:scope encrypt:encrypt];
+        BOOL started = resume ? [self->_queue resumeRemaining] : retry ? [self->_queue retryFailuresOf:only] : [self->_queue startApps:apps scope:scope encrypt:encrypt];
         if (!started) {
             self->_ownsOperation = NO; UIApplication.sharedApplication.idleTimerDisabled = self->_previousIdleTimerDisabled; [WQMLongOperationBanner.shared hide];
             [WQMKeyAuthenticator endOperation];
@@ -1413,16 +1357,15 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 {
     _launching = NO;
     _showingRun = YES;
-    _ringJob = -1;
+    _currentJob = -1;
     [self updateQueue];
     [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
     [self.tableView layoutIfNeeded];
     if (WQMTheme.shouldReduceMotion) return;
-    WQMMotionRiseIn(_runCard, 0.56, 0);
-    WQMMotionReveal(_steps, 0.6, 0.15);
-    for (UITableViewCell *cell in self.tableView.visibleCells) {
-        NSUInteger index = [self.tableView indexPathForCell:cell].row;
-        WQMMotionRiseIn(cell, 0.45, 0.18 + MIN(index, 6) * 0.04);
+    WQMMotionRiseIn(_runHeader, 0.56, 0);
+    NSUInteger step = 0;
+    for (NSIndexPath *path in [self.tableView.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)]) {
+        WQMMotionRiseIn([self.tableView cellForRowAtIndexPath:path], 0.45, 0.18 + MIN(step++, 6) * 0.04);
     }
 }
 
@@ -1431,7 +1374,9 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
 {
     if (_queue.running) return;
     _showingRun = NO;
-    _ringJob = -1;
+    _currentJob = -1;
+    [_clock invalidate];
+    _clock = nil;
     [_selected removeAllObjects];
     [self updateQueue];
     [self.tableView layoutIfNeeded];
@@ -1442,19 +1387,62 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     }
 }
 
+#if DEBUG
+- (void)showRunForUIChecks:(NSString *)page
+{
+    NSUInteger count = [page hasSuffix:@"-16"] ? 16 : 4;
+    NSString *state = [page componentsSeparatedByString:@"-"].firstObject;
+    NSArray<NSNumber *> *sizes = @[@812, @364, @1200, @96, @540, @2100, @73, @410, @1600, @230, @688, @55, @920, @310, @1100, @148];
+    NSMutableArray<WQMBackupJob *> *jobs = [NSMutableArray new];
+    NSUInteger current = count > 4 ? 6 : 1;
+    for (NSUInteger index = 0; index < count; index++) {
+        WQMBackupJob *job = [WQMBackupJob new];
+        NSString *name = index ? [NSString stringWithFormat:@"示例 App %lu", (unsigned long)index + 1] : @"示例 App";
+        job.app = [[WQMAppModel alloc] initWithBundleIdentifier:[NSString stringWithFormat:@"com.example.app%lu", (unsigned long)index]
+                                                    displayName:name containerPath:@"" dataSize:0];
+        job.message = @"";
+        WQMBackupJobStatus status = WQMBackupJobSucceeded;
+        if ([state isEqualToString:@"run"]) status = index < current ? WQMBackupJobSucceeded : index == current ? WQMBackupJobRunning : WQMBackupJobPending;
+        if ([state isEqualToString:@"pause"]) status = index < count / 2 ? WQMBackupJobSucceeded : WQMBackupJobInterrupted;
+        if ([state isEqualToString:@"fail"] && index == 2) status = WQMBackupJobFailed;
+        job.status = status;
+        if (status == WQMBackupJobSucceeded) {
+            job.bytes = sizes[index].unsignedLongLongValue * 1000ULL * 1000ULL;
+            job.seconds = 3 + (double)(index * 7 % 40);
+        }
+        if (status == WQMBackupJobRunning) job.message = @"正在加密… 62%";
+        if (status == WQMBackupJobFailed) job.message = @"示例 App 3 还在运行。从多任务里划掉它，再点「重试」。";
+        [jobs addObject:job];
+    }
+    [_queue setJobsForUIChecks:jobs running:[state isEqualToString:@"run"] suspended:NO encrypt:YES];
+    _showingRun = YES;
+    _wasRunning = _queue.running;
+    _currentJob = -1;
+    [self updateQueue];
+}
+#endif
+
 #pragma mark Table
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+{
+    return _showingRun ? (NSInteger)_groups.count : 1;
+}
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    if (_showingRun) return (NSInteger)_queue.jobs.count;
+    if (_showingRun) {
+        if ((NSUInteger)section >= _groups.count) return 0;
+        return 1 + (NSInteger)[_groups[(NSUInteger)section][@"jobs"] count];
+    }
     return (NSInteger)((_gridApps.count + 2) / 3);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
     if (_showingRun) {
-        WQMBatchJobCell *cell = [tableView dequeueReusableCellWithIdentifier:@"job" forIndexPath:indexPath];
-        [self configureJobCell:cell row:indexPath.row];
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:indexPath.row == 0 ? @"group" : @"result" forIndexPath:indexPath];
+        [self configureRunCell:cell indexPath:indexPath];
         return cell;
     }
     WQMBatchGridCell *cell = [tableView dequeueReusableCellWithIdentifier:@"grid" forIndexPath:indexPath];
@@ -1468,17 +1456,6 @@ static NSNumber *WQMBatchPercentInMessage(NSString *message)
     __weak typeof(self) weakSelf = self;
     cell.tileTapped = ^(WQMBatchTile *tile) { [weakSelf toggleTile:tile]; };
     return cell;
-}
-
-- (void)configureJobCell:(WQMBatchJobCell *)cell row:(NSInteger)row
-{
-    if (row < 0 || (NSUInteger)row >= _queue.jobs.count) return;
-    WQMBackupJob *job = _queue.jobs[(NSUInteger)row];
-    NSNumber *drawn = _drawnStatus[@(row)];
-    // Draw the tick only for a job seen running a moment ago, not for every finished row on first load.
-    BOOL animated = drawn && drawn.integerValue != WQMBackupJobSucceeded && job.status == WQMBackupJobSucceeded;
-    _drawnStatus[@(row)] = @(job.status);
-    [cell configureWithJob:job animated:animated];
 }
 
 @end

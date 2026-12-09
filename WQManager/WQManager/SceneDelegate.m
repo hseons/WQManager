@@ -6,6 +6,7 @@
 //
 
 #import "SceneDelegate.h"
+#import "WQMBackupQueueViewController.h"
 #import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
 #import "WQMKeyResetViewController.h"
@@ -175,6 +176,18 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;
             [root presentViewController:flow animated:YES completion:nil];
+        });
+    }
+    if (getenv("WQM_UI_BATCH_RUN")) {
+        // UI checks of the batch run page: WQM_UI_BATCH_RUN=run | done | fail | pause, "-16" for sixteen apps.
+        NSString *page = @(getenv("WQM_UI_BATCH_RUN"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            WQMBackupQueueViewController *batch = [[WQMBackupQueueViewController alloc] initWithApps:@[]];
+            UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:batch];
+            navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:navigation animated:NO completion:^{ [batch showRunForUIChecks:page]; }];
         });
     }
     if (getenv("WQM_UI_BATCH_SHEET")) {

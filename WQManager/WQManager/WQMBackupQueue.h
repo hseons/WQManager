@@ -8,8 +8,12 @@ typedef NS_ENUM(NSInteger, WQMBackupJobStatus) {
 @property (nonatomic, strong) WQMAppModel *app;
 @property (nonatomic) WQMBackupJobStatus status;
 @property (nonatomic, copy) NSString *message;
+/// A finished backup: its size and how long it took (0 before, or for older records).
+@property (nonatomic) unsigned long long bytes;
+@property (nonatomic) NSTimeInterval seconds;
 @end
-typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *));
+/// `completion`: whether it worked, a message, and the backup's size.
+typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long));
 /// Main-thread-owned serial queue. Stopping finishes the current atomic backup.
 @interface WQMBackupQueue : NSObject
 @property (nonatomic, copy, readonly) NSArray<WQMBackupJob *> *jobs;
@@ -28,6 +32,12 @@ typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (
 - (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope;
 - (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope encrypt:(BOOL)encrypt;
 - (BOOL)retryFailures;
+/// Only these failed jobs again (by bundle identifier).
+- (BOOL)retryFailuresOf:(nullable NSSet<NSString *> *)bundleIdentifiers;
 - (void)stopRemaining;
+#if DEBUG
+/// UI checks: a made-up round, nothing runs.
+- (void)setJobsForUIChecks:(NSArray<WQMBackupJob *> *)jobs running:(BOOL)running suspended:(BOOL)suspended encrypt:(BOOL)encrypt;
+#endif
 @end
 NS_ASSUME_NONNULL_END
