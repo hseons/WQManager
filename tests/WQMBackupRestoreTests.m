@@ -1188,11 +1188,15 @@ int main(int argc, char **argv) { @autoreleasepool {
         Check(Wait(^BOOL{ return finished; }) && damagedPlain, @"another unencrypted backup");
         if (damagedPlain) {
             Write([damagedPlain.path stringByAppendingPathComponent:@"Library/Preferences/value.txt"], @"changed inside the backup");
+            NSString *sealedFolder = [WQMBackupStore.backupRoot stringByAppendingPathComponent:@"_encrypted"];
+            NSUInteger containersBefore = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:sealedFolder error:nil] count];
             finished = NO; nowSealed = nil;
             [WQMBackupService encryptExistingBackup:damagedPlain progress:nil
                                          completion:^(WQMBackupRecord *record, NSError *error) { nowSealed = record; finished = YES; }];
             Check(Wait(^BOOL{ return finished; }) && !nowSealed && [NSFileManager.defaultManager fileExistsAtPath:damagedPlain.path],
                   @"a backup that does not match its manifest is not encrypted and is kept");
+            Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:sealedFolder error:nil] count] == containersBefore,
+                  @"what was encrypted alongside the failed check is not kept");
         }
         // Resetting the key (§5.6): every encrypted backup is handed over to the new key.
         NSData *oldKeyID = [WQMEncryptedBackup deviceKeyIDAtPath:listed.path];

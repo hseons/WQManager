@@ -9,6 +9,7 @@
 #import "WQAppsSupport.h"
 #import "WQAccessSafety.h"
 #import "WQMEncryptedBackup.h"
+#import <stdatomic.h>
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
 #import "WQMRestoreService.h"
@@ -349,26 +350,8 @@ static NSError *WQMEncryptExistingError(NSString *message)
             finish(nil, WQMEncryptExistingError(loadError ?: WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效")));
             return;
         }
-        // The content first: encrypting a backup that no longer matches its manifest would
-        // seal the damage in (the hashes go into the encrypted summary as they are).
         CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
         unsigned long long total = MAX(fresh.totalBytes, 1ULL);
-        __block unsigned long long read = 0;
-        for (NSString *part in fresh.parts) {
-            BOOL exists = NO;
-            NSString *failure = nil;
-            NSString *hash = WQAppsSupportTreeContentSignaturePaced([path stringByAppendingPathComponent:part], &exists,
-                ^(unsigned long long bytes) {
-                    [load consumeBytes:bytes];
-                    read += bytes;
-                    report(0.3 * read / total);
-                }, &failure);
-            if (!hash || !exists || ![hash isEqualToString:fresh.partHashes[part]]) {
-                finish(nil, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_DAMAGED", @"备份内容与清单不一致，没有加密。")));
-                return;
-            }
-        }
-        CFAbsoluteTime checked = CFAbsoluteTimeGetCurrent();
         unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(path);
         if (freeBytes < fresh.totalBytes + WQM_MIN_FREE_SPACE) {
             finish(nil, WQMEncryptExistingError([NSString stringWithFormat:
@@ -390,7 +373,40 @@ static NSError *WQMEncryptExistingError(NSString *message)
         WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:path];
         WQMBackupOrigin origin = fresh.origin == WQMBackupOriginUnverified ? WQMBackupOriginImported : fresh.origin;
         NSString *safetyFor = origin == WQMBackupOriginSafety ? entry.safetyFor : nil;
-        __block unsigned long long sealed = 0;
+
+        // The content is checked against the manifest while it is encrypted: both read the same
+        // files, the second read mostly from memory, so the check costs little time on top.
+        // Damaged content stops the encryption and nothing encrypted is kept (the hashes would
+        // seal the damage in); the plaintext goes only once both passed.
+        NSObject *progressLock = [NSObject new];
+        __block unsigned long long checkedBytes = 0, sealed = 0;
+        __block atomic_bool damaged = false;
+        __block CFAbsoluteTime checked = 0;
+        void (^overall)(void) = ^{
+            // The check is about a third of the work, the encryption with its read-back the rest.
+            report(0.95 * (0.3 * MIN(1.0, (double)checkedBytes / total) + 0.7 * MIN(1.0, (double)sealed / (2.0 * total))));
+        };
+        dispatch_group_t checking = dispatch_group_create();
+        dispatch_group_async(checking, dispatch_get_global_queue(load.plan.qos, 0), ^{
+            for (NSString *part in fresh.parts) {
+                if (atomic_load(&damaged)) break;
+                BOOL exists = NO;
+                NSString *failure = nil;
+                NSString *hash = WQAppsSupportTreeContentSignaturePaced([path stringByAppendingPathComponent:part], &exists,
+                    ^(unsigned long long bytes) {
+                        [load consumeBytes:bytes];
+                        @synchronized (progressLock) {
+                            checkedBytes += bytes;
+                            overall();
+                        }
+                    }, &failure);
+                if (!hash || !exists || ![hash isEqualToString:fresh.partHashes[part]]) {
+                    atomic_store(&damaged, true);
+                    break;
+                }
+            }
+            checked = CFAbsoluteTimeGetCurrent();
+        });
         NSError *writeError = nil;
         WQMEncryptedBackupStats *stats = [WQMEncryptedBackupStats new];
         NSString *container = [WQMEncryptedBackup writeFromDirectory:path parts:fresh.parts summary:manifest
@@ -399,13 +415,20 @@ static NSError *WQMEncryptExistingError(NSString *message)
                                                              staging:WQMBackupStorage.stagingPath stats:stats
                                                             progress:^BOOL(int64_t bytes) {
             [load consumeBytes:(unsigned long long)bytes];
-            @synchronized (manifest) {
-                sealed += (unsigned long long)bytes;
-                report(0.3 + 0.7 * MIN(1.0, (double)sealed / (2.0 * total)));   // written, then read back
+            @synchronized (progressLock) {
+                sealed += (unsigned long long)bytes;   // written, then read back
+                overall();
             }
-            return YES;
+            return !atomic_load(&damaged);
         } error:&writeError];
         [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
+        dispatch_group_wait(checking, DISPATCH_TIME_FOREVER);
+        if (atomic_load(&damaged)) {
+            // Not registered: it goes as any backup does, never half deleted in the library.
+            if (container) [WQMBackupStore removeBackupAtPath:container error:NULL];
+            finish(nil, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_DAMAGED", @"备份内容与清单不一致，没有加密。")));
+            return;
+        }
         if (!container) {
             finish(nil, WQMEncryptExistingError([NSString stringWithFormat:WQML(@"BACKUP_ERROR_ENCRYPT", @"加密失败：%@"),
                                                  [WQMEncryptedBackupReader messageForError:writeError]]));
@@ -436,7 +459,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
         [NSFileManager.defaultManager removeItemAtPath:discarded error:nil];
         // Where the time went, for tuning: the check, the encryption (with its read-back), the clean-up.
         NSString *timing = [NSString stringWithFormat:
-            @"backup.encryptExisting %@: %llu bytes, %lu files; check %.2fs, encrypt %.2fs (verify %.2fs, pacing %.2fs), delete %.2fs; profile %ld",
+            @"backup.encryptExisting %@: %llu bytes, %lu files; check (alongside) %.2fs, encrypt %.2fs (verify %.2fs, pacing %.2fs), delete %.2fs; profile %ld",
             fresh.bundleIdentifier, fresh.totalBytes, (unsigned long)stats.files, checked - started, stats.wallSeconds, stats.verifySeconds,
             stats.progressSeconds, CFAbsoluteTimeGetCurrent() - encryptedAt, (long)load.plan.profile];
         wq_log(@"%@", timing);
