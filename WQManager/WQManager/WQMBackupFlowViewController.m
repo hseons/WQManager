@@ -340,6 +340,8 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
     WQMBackupScopeDescriptor *_scope;
     UIView *_page;
     WQMCloseAppGuideView *_guide;
+    UIScrollView *_scroll;
+    NSLayoutConstraint *_pageBottom;
     BOOL _encrypt;
     WQMFlowOption *_encryptOption, *_plainOption;
     // running
@@ -373,7 +375,24 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
 {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.sheetPresentationController.prefersGrabberVisible = YES;
+    // The sheet is as tall as the page it shows; a page taller than the screen scrolls.
+    _scroll = [UIScrollView new];
+    _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    _scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_scroll];
+    [NSLayoutConstraint activateConstraints:@[
+        [_scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [_scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [_scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+    ]];
+    UISheetPresentationController *sheet = self.sheetPresentationController;
+    __weak typeof(self) weakSelf = self;
+    sheet.detents = @[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"fit"
+        resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+            return [weakSelf fittingHeightWithin:context.maximumDetentValue];
+        }]];
+    sheet.prefersGrabberVisible = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appBecameActive)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     [self decideStart];
@@ -387,20 +406,47 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
 
 #pragma mark Pages
 
+static const CGFloat kWQMFlowTop = 24, kWQMFlowBottom = 14, kWQMFlowSide = 20;
+
+/// The current page's height plus its margins, at most what the screen allows.
+- (CGFloat)fittingHeightWithin:(CGFloat)maximum
+{
+    if (!_page) return MIN(380, maximum);
+    CGFloat width = CGRectGetWidth(self.view.bounds);
+    if (width <= 0) width = CGRectGetWidth(self.presentingViewController.view.bounds);
+    width -= self.view.safeAreaInsets.left + self.view.safeAreaInsets.right + kWQMFlowSide * 2;
+    CGFloat height = [_page systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                          withHorizontalFittingPriority:UILayoutPriorityRequired
+                                verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
+    return MIN(ceil(height + kWQMFlowTop + kWQMFlowBottom), maximum);
+}
+
+/// The sheet follows the page's height, animated.
+- (void)fitSheet
+{
+    UISheetPresentationController *sheet = self.sheetPresentationController;
+    if (!sheet) return;
+    if (WQMTheme.shouldReduceMotion || !self.view.window) { [sheet invalidateDetents]; return; }
+    [sheet animateChanges:^{ [sheet invalidateDetents]; }];
+}
+
 /// Puts `page` in place of the current one: it rises a little and fades in.
 - (void)showPage:(UIView *)page
 {
     UIView *old = _page;
     _page = page;
     page.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:page];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [_scroll addSubview:page];
+    _pageBottom.active = NO;   // the old page keeps its place while it fades
+    _pageBottom = [page.bottomAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.bottomAnchor constant:-kWQMFlowBottom];
     [NSLayoutConstraint activateConstraints:@[
-        [page.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
-        [page.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
-        [page.topAnchor constraintEqualToAnchor:safe.topAnchor constant:22],
-        [page.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+        [page.leadingAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.leadingAnchor constant:kWQMFlowSide],
+        [page.widthAnchor constraintEqualToAnchor:_scroll.frameLayoutGuide.widthAnchor constant:-kWQMFlowSide * 2],
+        [page.topAnchor constraintEqualToAnchor:_scroll.contentLayoutGuide.topAnchor constant:kWQMFlowTop],
+        _pageBottom,
     ]];
+    _scroll.contentOffset = CGPointZero;
+    [self fitSheet];
     if (!old || WQMTheme.shouldReduceMotion) {
         [old removeFromSuperview];
         return;
@@ -448,10 +494,11 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
     return stack;
 }
 
+/// A gap before the buttons (the stack's spacing on both sides adds to it).
 - (UIView *)spacer
 {
     UIView *spacer = [UIView new];
-    [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow - 10 forAxis:UILayoutConstraintAxisVertical];
+    [spacer.heightAnchor constraintEqualToConstant:4].active = YES;
     return spacer;
 }
 
@@ -500,7 +547,6 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
     [views addObject:_guide];
     [views addObject:self.spacer];
     if (state == WQMGuideStateFirst) {
-        [views addObject:[self note:WQML(@"BACKUP_FLOW_CLOSE_ONCE", @"以后只在它运行时提醒")]];
         [views addObject:WQMFlowButton(WQML(@"BACKUP_FLOW_CLOSED_CONTINUE", @"已关闭，继续"), YES, ^{ [weakSelf closedTapped]; })];
     } else {
         [views addObject:WQMFlowButton(WQML(@"BACKUP_FLOW_RECHECK", @"重新检查"), YES, ^{ [weakSelf recheck]; })];
@@ -560,6 +606,7 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
             [stack insertArrangedSubview:chip atIndex:index];
             break;
         }
+        [self fitSheet];
         [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self showChoice]; });
         return;
@@ -1034,6 +1081,10 @@ static UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSStr
     else if ([page isEqualToString:@"running"]) [self showGuide:WQMGuideStateRunning];
     else if ([page isEqualToString:@"risk"]) { [self setEncrypt:NO]; [self showRisk]; }
     else if ([page isEqualToString:@"progress"] || [page isEqualToString:@"done"]) [self debugProgressEndingInDone:[page isEqualToString:@"done"]];
+    else if ([page hasPrefix:@"security"]) {
+        [self showChoice];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self openSecurity]; });
+    }
     else [self showChoice];
 }
 

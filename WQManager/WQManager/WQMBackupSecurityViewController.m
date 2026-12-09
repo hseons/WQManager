@@ -5,6 +5,7 @@
 /// One page: an illustration that plays when the page comes into view, a title and a sentence.
 @interface WQMSecurityPage : UIView
 @property (nonatomic, strong) UIView *art;
+@property (nonatomic, strong) UIView *content;
 @property (nonatomic, copy) void (^play)(void);
 @property (nonatomic, copy) void (^reset)(void);
 @end
@@ -21,12 +22,22 @@
     NSArray<WQMSecurityPage *> *_pages;
     NSTimer *_timer;
     NSInteger _current;
+    UILabel *_title;
+    UIButton *_ok;
+    NSLayoutConstraint *_pagerHeight;
 }
 
 - (instancetype)init
 {
     self = [super initWithNibName:nil bundle:nil];
-    if (self) self.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (!self) return nil;
+    self.modalPresentationStyle = UIModalPresentationPageSheet;
+    __weak typeof(self) weakSelf = self;
+    self.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"fit"
+        resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+            return [weakSelf fittingHeightWithin:context.maximumDetentValue];
+        }]];
+    self.sheetPresentationController.prefersGrabberVisible = YES;
     return self;
 }
 
@@ -65,9 +76,10 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
     stack.spacing = 10;
     [stack setCustomSpacing:18 afterView:art];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
+    page.content = stack;
     [page addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [art.heightAnchor constraintEqualToConstant:190],
+        [art.heightAnchor constraintEqualToConstant:180],
         [stack.leadingAnchor constraintEqualToAnchor:page.leadingAnchor constant:20],
         [stack.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-20],
         [stack.topAnchor constraintEqualToAnchor:page.topAnchor constant:8],
@@ -236,40 +248,68 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
     return page;
 }
 
-/// The current data is copied aside before anything is restored.
+/// The current data is copied aside before anything is restored: a copy flies across and lands as the kept copy.
+- (UIView *)copyBox:(NSString *)symbol text:(NSString *)text tint:(UIColor *)tint fill:(UIColor *)fill
+{
+    UIView *box = WQMRounded(fill, 18);
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold]]];
+    icon.tintColor = tint;
+    UILabel *label = WQMTextLabel(text, 12.5, UIFontWeightSemibold, tint == UIColor.labelColor ? UIColor.labelColor : tint);
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 6;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [box addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.centerXAnchor constraintEqualToAnchor:box.centerXAnchor], [stack.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
+        [stack.widthAnchor constraintLessThanOrEqualToAnchor:box.widthAnchor constant:-8],
+        [box.widthAnchor constraintEqualToConstant:96], [box.heightAnchor constraintEqualToConstant:84],
+    ]];
+    return box;
+}
+
 - (WQMSecurityPage *)copyPage
 {
     UIView *art = WQMRounded(UIColor.secondarySystemBackgroundColor, 20);
-    UIView *now = WQMRounded(UIColor.tertiarySystemFillColor, 16), *copy = WQMRounded([UIColor.systemGreenColor colorWithAlphaComponent:0.16], 16);
-    UILabel *nowText = WQMTextLabel(WQML(@"SECURITY_COPY_NOW", @"当前数据"), 12.5, UIFontWeightSemibold, UIColor.labelColor);
-    UILabel *copyText = WQMTextLabel(WQML(@"SECURITY_COPY_SAVED", @"自动留底"), 12.5, UIFontWeightSemibold, UIColor.systemGreenColor);
-    UIView *arrow = WQMRounded(UIColor.labelColor, 1.5);
+    NSString *nowTitle = WQML(@"SECURITY_COPY_NOW", @"当前数据");
+    UIView *now = [self copyBox:@"square.stack.3d.up.fill" text:nowTitle tint:UIColor.labelColor fill:UIColor.tertiarySystemFillColor];
+    UIView *ghost = [self copyBox:@"square.stack.3d.up.fill" text:nowTitle tint:UIColor.labelColor fill:UIColor.tertiarySystemFillColor];
+    UIView *copy = [self copyBox:@"checkmark.shield.fill" text:WQML(@"SECURITY_COPY_SAVED", @"自动留底") tint:UIColor.systemGreenColor
+                            fill:[UIColor.systemGreenColor colorWithAlphaComponent:0.15]];
+    UIImageView *arrow = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.right"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightBold]]];
+    arrow.tintColor = UIColor.tertiaryLabelColor;
     UILabel *caption = WQMTextLabel(WQML(@"SECURITY_COPY_CAPTION", @"恢复之前先存一份"), 12, UIFontWeightRegular, UIColor.tertiaryLabelColor);
-    for (UIView *view in @[now, copy, arrow, caption]) { view.translatesAutoresizingMaskIntoConstraints = NO; [art addSubview:view]; }
-    for (NSArray *pair in @[@[now, nowText], @[copy, copyText]]) {
-        UIView *boxView = pair[0], *content = pair[1];
-        content.translatesAutoresizingMaskIntoConstraints = NO;
-        [boxView addSubview:content];
-        [NSLayoutConstraint activateConstraints:@[[content.centerXAnchor constraintEqualToAnchor:boxView.centerXAnchor],
-                                                  [content.centerYAnchor constraintEqualToAnchor:boxView.centerYAnchor]]];
-    }
+    for (UIView *view in @[arrow, now, copy, ghost, caption]) { view.translatesAutoresizingMaskIntoConstraints = NO; [art addSubview:view]; }
     [NSLayoutConstraint activateConstraints:@[
-        [now.widthAnchor constraintEqualToConstant:92], [now.heightAnchor constraintEqualToConstant:70],
-        [copy.widthAnchor constraintEqualToConstant:92], [copy.heightAnchor constraintEqualToConstant:70],
-        [now.leadingAnchor constraintEqualToAnchor:art.leadingAnchor constant:26], [copy.trailingAnchor constraintEqualToAnchor:art.trailingAnchor constant:-26],
+        [now.trailingAnchor constraintEqualToAnchor:arrow.leadingAnchor constant:-18],
+        [copy.leadingAnchor constraintEqualToAnchor:arrow.trailingAnchor constant:18],
+        [arrow.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],
         [now.centerYAnchor constraintEqualToAnchor:art.centerYAnchor constant:-12], [copy.centerYAnchor constraintEqualToAnchor:now.centerYAnchor],
-        [arrow.leadingAnchor constraintEqualToAnchor:now.trailingAnchor constant:12], [arrow.trailingAnchor constraintEqualToAnchor:copy.leadingAnchor constant:-12],
-        [arrow.centerYAnchor constraintEqualToAnchor:now.centerYAnchor], [arrow.heightAnchor constraintEqualToConstant:3],
+        [arrow.centerYAnchor constraintEqualToAnchor:now.centerYAnchor],
+        [ghost.centerXAnchor constraintEqualToAnchor:now.centerXAnchor], [ghost.centerYAnchor constraintEqualToAnchor:now.centerYAnchor],
         [caption.centerXAnchor constraintEqualToAnchor:art.centerXAnchor], [caption.bottomAnchor constraintEqualToAnchor:art.bottomAnchor constant:-14],
     ]];
-    arrow.layer.anchorPoint = CGPointMake(0, 0.5);
     WQMSecurityPage *page = [self pageWithTitle:WQML(@"SECURITY_PAGE_4_TITLE", @"恢复前先留底")
                                            text:WQML(@"SECURITY_PAGE_4_TEXT", @"恢复前自动保存当前数据，失败会退回原样。") art:art];
-    page.reset = ^{ arrow.transform = CGAffineTransformMakeScale(0.01, 1); copy.alpha = 0; copy.transform = CGAffineTransformMakeScale(0.8, 0.8); };
+    page.reset = ^{
+        ghost.alpha = 0; ghost.transform = CGAffineTransformIdentity;
+        copy.alpha = 0; copy.transform = CGAffineTransformMakeScale(0.85, 0.85);
+        arrow.tintColor = UIColor.tertiaryLabelColor; arrow.transform = CGAffineTransformIdentity;
+    };
     page.play = ^{
-        [UIView animateWithDuration:0.6 delay:0.4 options:UIViewAnimationOptionCurveEaseInOut animations:^{ arrow.transform = CGAffineTransformIdentity; } completion:nil];
-        [UIView animateWithDuration:0.45 delay:0.85 usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:0 animations:^{
+        CGFloat distance = copy.center.x - now.center.x;
+        [UIView animateWithDuration:0.2 delay:0.4 options:0 animations:^{ ghost.alpha = 0.9; } completion:nil];
+        [UIView animateWithDuration:0.7 delay:0.55 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            ghost.transform = CGAffineTransformMakeTranslation(distance, -6);
+            arrow.transform = CGAffineTransformMakeTranslation(4, 0);
+        } completion:nil];
+        [UIView animateWithDuration:0.25 delay:1.2 options:0 animations:^{ ghost.alpha = 0; } completion:nil];
+        [UIView animateWithDuration:0.5 delay:1.15 usingSpringWithDamping:0.6 initialSpringVelocity:0.6 options:0 animations:^{
             copy.alpha = 1; copy.transform = CGAffineTransformIdentity;
+            arrow.tintColor = UIColor.systemGreenColor; arrow.transform = CGAffineTransformIdentity;
         } completion:nil];
     };
     return page;
@@ -328,6 +368,7 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     UILabel *title = WQMTextLabel(WQML(@"SECURITY_TITLE", @"加密如何保护数据"), 22, UIFontWeightBold, UIColor.labelColor);
+    _title = title;
     title.textAlignment = NSTextAlignmentNatural;
     UIButton *close = [UIButton systemButtonWithImage:[UIImage systemImageNamed:@"xmark"] target:self action:@selector(done)];
     close.tintColor = UIColor.secondaryLabelColor;
@@ -359,6 +400,7 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
     UIButton *ok = [UIButton buttonWithConfiguration:configuration primaryAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
         [self done];
     }]];
+    _ok = ok;
 
     for (UIView *view in @[title, close, _pager, _dots, ok]) { view.translatesAutoresizingMaskIntoConstraints = NO; [self.view addSubview:view]; }
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
@@ -369,24 +411,59 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
         [title.trailingAnchor constraintLessThanOrEqualToAnchor:close.leadingAnchor constant:-12],
         [_pager.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [_pager.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_pager.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:16],
-        [_pager.bottomAnchor constraintEqualToAnchor:_dots.topAnchor constant:-8],
+        [_pager.bottomAnchor constraintEqualToAnchor:_dots.topAnchor constant:-4],
         [strip.leadingAnchor constraintEqualToAnchor:_pager.contentLayoutGuide.leadingAnchor],
         [strip.trailingAnchor constraintEqualToAnchor:_pager.contentLayoutGuide.trailingAnchor],
         [strip.topAnchor constraintEqualToAnchor:_pager.contentLayoutGuide.topAnchor],
         [strip.bottomAnchor constraintEqualToAnchor:_pager.contentLayoutGuide.bottomAnchor],
         [strip.heightAnchor constraintEqualToAnchor:_pager.frameLayoutGuide.heightAnchor],
         [_dots.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_dots.bottomAnchor constraintEqualToAnchor:ok.topAnchor constant:-12],
+        [_dots.bottomAnchor constraintEqualToAnchor:ok.topAnchor constant:-10],
         [ok.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20], [ok.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
         [ok.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
     ]];
     for (UIView *page in _pages) [page.widthAnchor constraintEqualToAnchor:_pager.frameLayoutGuide.widthAnchor].active = YES;
+    _pagerHeight = [_pager.heightAnchor constraintEqualToConstant:[self pagerHeightForWidth:CGRectGetWidth(self.view.bounds)]];
+    _pagerHeight.priority = UILayoutPriorityDefaultHigh;   // gives way when the screen is too short
+    _pagerHeight.active = YES;
+}
+
+static CGFloat WQMFitHeight(UIView *view, CGFloat width)
+{
+    return [view systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+               withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
+}
+
+/// The tallest page, so every page fits and the sheet does not jump while paging.
+- (CGFloat)pagerHeightForWidth:(CGFloat)width
+{
+    CGFloat tallest = 0;
+    for (WQMSecurityPage *page in _pages) tallest = MAX(tallest, WQMFitHeight(page.content, width - 40) + 8);
+    return ceil(tallest + 4);
+}
+
+- (CGFloat)fittingHeightWithin:(CGFloat)maximum
+{
+    [self loadViewIfNeeded];
+    CGFloat width = CGRectGetWidth(self.view.bounds);
+    if (width <= 0) width = CGRectGetWidth(self.presentingViewController.view.bounds);
+    CGFloat pager = [self pagerHeightForWidth:width];
+    _pagerHeight.constant = pager;
+    // title top 24 + title + 16 + pager + 4 + dots + 10 + button + 16
+    CGFloat height = 24 + WQMFitHeight(_title, width - 96) + 16 + pager + 4 + _dots.intrinsicContentSize.height + 10
+                   + _ok.intrinsicContentSize.height + 16;
+    return MIN(ceil(height), maximum);
 }
 
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
-    [self showPage:0 animated:NO];
+    NSInteger first = 0;
+#if DEBUG
+    if (getenv("WQM_UI_SECURITY_PAGE")) first = MIN(MAX(atoi(getenv("WQM_UI_SECURITY_PAGE")), 0), (int)_pages.count - 1);
+#endif
+    [self.view layoutIfNeeded];
+    [self showPage:first animated:NO];
     [self restartTimer];
 }
 

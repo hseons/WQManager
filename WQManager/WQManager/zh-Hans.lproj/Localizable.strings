@@ -1097,7 +1097,6 @@
 
 /* Clean: ring, list and hold to confirm */
 "CLEAN_SELECT_LARGE" = "50 MB 以上";
-"CLEAN_SELECT_NONE" = "清空选择";
 "CLEAN_SCANNING_SHORT" = "正在扫描…";
 "CLEAN_PICKED" = "已选";
 "CLEAN_PICKED_APPS" = "已选 %lu 个 App · 共 %lu 个";
@@ -1425,7 +1424,6 @@
 "BACKUP_FLOW_CLOSE_SUBTITLE" = "运行中的数据可能只写了一半";
 "BACKUP_FLOW_RUNNING" = "%@ 正在运行";
 "BACKUP_FLOW_RUNNING_DETAIL" = "关闭后回到这里会自动继续";
-"BACKUP_FLOW_CLOSE_ONCE" = "以后只在它运行时提醒";
 "BACKUP_FLOW_CLOSED_CONTINUE" = "已关闭，继续";
 "BACKUP_FLOW_RECHECK" = "重新检查";
 "BACKUP_FLOW_CLOSED" = "%@ 已关闭";

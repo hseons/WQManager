@@ -24,7 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^viewBackupHandler)(WQMBackupRecord *backup);
 
 #if DEBUG
-/// UI checks: start on one page ("first", "running", "choice", "risk", "progress", "done")
+/// UI checks: start on one page ("first", "running", "choice", "risk", "progress", "done",
+/// "security": the choice with the security pages on top)
 /// without touching any app; progress and done are simulated.
 @property (nonatomic, copy, nullable) NSString *debugStartPage;
 #endif

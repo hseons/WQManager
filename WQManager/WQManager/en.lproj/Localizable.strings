@@ -1097,7 +1097,6 @@
 
 /* Clean: ring, list and hold to confirm */
 "CLEAN_SELECT_LARGE" = "50 MB+";
-"CLEAN_SELECT_NONE" = "Select None";
 "CLEAN_SCANNING_SHORT" = "Scanning…";
 "CLEAN_PICKED" = "Selected";
 "CLEAN_PICKED_APPS" = "%lu of %lu apps selected";
@@ -1425,7 +1424,6 @@
 "BACKUP_FLOW_CLOSE_SUBTITLE" = "Data of a running app may be half written";
 "BACKUP_FLOW_RUNNING" = "%@ is running";
 "BACKUP_FLOW_RUNNING_DETAIL" = "Close it and come back; this continues by itself";
-"BACKUP_FLOW_CLOSE_ONCE" = "Next time only when it is running";
 "BACKUP_FLOW_CLOSED_CONTINUE" = "Closed, Continue";
 "BACKUP_FLOW_RECHECK" = "Check Again";
 "BACKUP_FLOW_CLOSED" = "%@ is closed";

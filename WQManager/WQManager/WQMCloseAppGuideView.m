@@ -4,6 +4,8 @@
 
 static const CFTimeInterval kWQMGuideLoop = 9;
 static const CGFloat kWQMMiniWidth = 128, kWQMMiniHeight = 272;
+/// The phone is drawn at full size and shown smaller, so the card stays short.
+static const CGFloat kWQMPhoneScale = 0.72;
 
 /// A keyframe animation over the whole 9-second loop, eased between keyframes.
 static CAKeyframeAnimation *WQMLoop(NSString *keyPath, NSArray<NSNumber *> *times, NSArray *values)
@@ -53,16 +55,21 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
     self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
     _appName = [appName copy];
-    self.backgroundColor = [UIColor.tertiarySystemFillColor colorWithAlphaComponent:0.6];
+    self.backgroundColor = UIColor.secondarySystemBackgroundColor;
     self.layer.cornerRadius = 24;
     self.layer.cornerCurve = kCACornerCurveContinuous;
 
     // The small phone.
-    UIView *phone = [UIView new];
+    UIView *holder = [UIView new];
+    holder.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *phone = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kWQMMiniWidth + 10, kWQMMiniHeight + 10)];
     phone.backgroundColor = [UIColor colorWithWhite:0.04 alpha:1];
     phone.layer.cornerRadius = 30;
     phone.layer.cornerCurve = kCACornerCurveContinuous;
-    phone.translatesAutoresizingMaskIntoConstraints = NO;
+    phone.layer.anchorPoint = CGPointZero;
+    phone.layer.position = CGPointZero;
+    phone.transform = CGAffineTransformMakeScale(kWQMPhoneScale, kWQMPhoneScale);
+    [holder addSubview:phone];
     _screen = [[UIView alloc] initWithFrame:CGRectMake(5, 5, kWQMMiniWidth, kWQMMiniHeight)];
     _screen.layer.cornerRadius = 25;
     _screen.layer.cornerCurve = kCACornerCurveContinuous;
@@ -119,20 +126,21 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
     _steps = @[one, two, three];
     UIStackView *steps = [[UIStackView alloc] initWithArrangedSubviews:_steps];
     steps.axis = UILayoutConstraintAxisVertical;
-    steps.spacing = 6;
+    steps.spacing = 4;
     steps.translatesAutoresizingMaskIntoConstraints = NO;
 
-    [self addSubview:phone];
+    [self addSubview:holder];
     [self addSubview:steps];
     [NSLayoutConstraint activateConstraints:@[
-        [phone.widthAnchor constraintEqualToConstant:kWQMMiniWidth + 10],
-        [phone.heightAnchor constraintEqualToConstant:kWQMMiniHeight + 10],
-        [phone.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:14],
-        [phone.topAnchor constraintEqualToAnchor:self.topAnchor constant:14],
-        [phone.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-14],
-        [steps.leadingAnchor constraintEqualToAnchor:phone.trailingAnchor constant:12],
-        [steps.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
-        [steps.centerYAnchor constraintEqualToAnchor:phone.centerYAnchor],
+        [holder.widthAnchor constraintEqualToConstant:ceil((kWQMMiniWidth + 10) * kWQMPhoneScale)],
+        [holder.heightAnchor constraintEqualToConstant:ceil((kWQMMiniHeight + 10) * kWQMPhoneScale)],
+        [holder.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
+        [holder.topAnchor constraintEqualToAnchor:self.topAnchor constant:16],
+        [holder.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-16],
+        [steps.leadingAnchor constraintEqualToAnchor:holder.trailingAnchor constant:12],
+        [steps.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10],
+        [steps.centerYAnchor constraintEqualToAnchor:holder.centerYAnchor],
+        [steps.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:12],
     ]];
     [self updateFirstStep];
     return self;
@@ -140,13 +148,13 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
 
 - (NSAttributedString *)boldText:(NSString *)text bold:(NSArray<NSString *> *)parts
 {
-    UIFont *font = WQMScaledFont(14.5, UIFontWeightRegular, UIFontTextStyleSubheadline, 22);
+    UIFont *font = WQMScaledFont(14, UIFontWeightRegular, UIFontTextStyleSubheadline, 22);
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
         NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.labelColor}];
     for (NSString *part in parts) {
         NSRange range = [text rangeOfString:part];
         if (range.location != NSNotFound) {
-            [result addAttribute:NSFontAttributeName value:WQMScaledFont(14.5, UIFontWeightSemibold, UIFontTextStyleSubheadline, 22) range:range];
+            [result addAttribute:NSFontAttributeName value:WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 22) range:range];
         }
     }
     return result;
@@ -157,27 +165,31 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
     UIView *row = [UIView new];
     row.layer.cornerRadius = 13;
     row.layer.cornerCurve = kCACornerCurveContinuous;
-    UILabel *badge = [UILabel new];
-    badge.text = [NSString stringWithFormat:@"%ld", (long)number];
-    badge.textAlignment = NSTextAlignmentCenter;
-    badge.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
-    badge.textColor = UIColor.systemBackgroundColor;
+    // A dark disc with the number on it: a view and a label, so the disc never takes the label's colors.
+    UIView *badge = [UIView new];
     badge.backgroundColor = UIColor.labelColor;
-    badge.layer.cornerRadius = 10.5;
-    badge.clipsToBounds = YES;
+    badge.layer.cornerRadius = 10;
     badge.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *digit = [UILabel new];
+    digit.text = [NSString stringWithFormat:@"%ld", (long)number];
+    digit.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+    digit.textColor = UIColor.systemBackgroundColor;
+    digit.translatesAutoresizingMaskIntoConstraints = NO;
+    [badge addSubview:digit];
+    [NSLayoutConstraint activateConstraints:@[[digit.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+                                              [digit.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor]]];
     label.numberOfLines = 0;
     label.adjustsFontForContentSizeCategory = YES;
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [row addSubview:badge];
     [row addSubview:label];
     [NSLayoutConstraint activateConstraints:@[
-        [badge.widthAnchor constraintEqualToConstant:21],
-        [badge.heightAnchor constraintEqualToConstant:21],
-        [badge.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:9],
+        [badge.widthAnchor constraintEqualToConstant:20],
+        [badge.heightAnchor constraintEqualToConstant:20],
+        [badge.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:8],
         [badge.topAnchor constraintEqualToAnchor:row.topAnchor constant:9],
-        [label.leadingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:9],
-        [label.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-9],
+        [label.leadingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:7],
+        [label.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-6],
         [label.topAnchor constraintEqualToAnchor:row.topAnchor constant:9],
         [label.bottomAnchor constraintEqualToAnchor:row.bottomAnchor constant:-9],
     ]];
