@@ -1,9 +1,32 @@
 #import "WQMBackupCapability.h"
+#import <stdatomic.h>
 #import "WQMBackupStore.h"
+#import "WQMKeyStore.h"
 #import "WQMLanguageManager.h"
+
+static atomic_bool gWQMKeyLost;
+
+void WQMBackupCapabilityRefreshKeyState(void)
+{
+    atomic_store(&gWQMKeyLost, WQMKeyStore.state == WQMKeyStoreStateLost);
+}
+
+BOOL WQMBackupEncryptionKeyLost(void)
+{
+    return atomic_load(&gWQMKeyLost);
+}
+
+void WQMBackupCapabilitySetKeyLostForTesting(BOOL lost)
+{
+    atomic_store(&gWQMKeyLost, lost);
+}
 
 NSString *WQMBackupCannotDoReason(WQMBackupRecord *backup, WQMBackupAction action)
 {
+    // Without the key nothing in an encrypted backup can be read or rewritten; it can only go.
+    if (backup.encrypted && WQMBackupEncryptionKeyLost() && action != WQMBackupActionDelete) {
+        return WQML(@"BACKUP_DETAIL_KEY_LOST", @"这台手机的加密密钥已丢失，打不开这份备份");
+    }
     switch (action) {
         case WQMBackupActionRestore:
         case WQMBackupActionVerify:

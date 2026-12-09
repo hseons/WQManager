@@ -9,6 +9,7 @@
 #import "WQMBackupTimelineView.h"
 #import "WQMFilesViewController.h"
 #import "WQMFlowKit.h"
+#import "WQMKeyStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMRestoreWorkbenchViewController.h"
 #import "WQMTheme.h"
@@ -117,6 +118,9 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
     _actions.changeHandler = ^{ [weakSelf reload]; };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reload)
                                                name:WQMBackupStoreDidChangeNotification object:nil];
+    // A key reset or a key found lost changes what an encrypted backup can do.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reload)
+                                               name:WQMKeyStoreDidChangeNotification object:nil];
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
     [self rebuild];
     [self reload];
@@ -176,6 +180,7 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
         }
 #endif
         NSArray *state = fresh ? WQMBackupVerificationStates(@[fresh])[fresh.path] : nil;
+        WQMBackupCapabilityRefreshKeyState();
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self->_reloadGeneration) return;
             if (!fresh) {
@@ -411,7 +416,10 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     UILabel *size = WQMFlowLabel(sizeLine, 14, UIFontWeightRegular, WQMTheme.textSecondaryColor);
 
     NSMutableArray<UIView *> *chips = [NSMutableArray new];
-    [chips addObject:_backup.encrypted
+    BOOL unopenable = _backup.encrypted && WQMBackupEncryptionKeyLost();
+    [chips addObject:unopenable
+        ? WQMDetailChip(WQML(@"BACKUP_BADGE_UNOPENABLE", @"无法打开"), @"lock.slash.fill", UIColor.systemRedColor, YES)
+        : _backup.encrypted
         ? WQMDetailChip(WQML(@"WORKBENCH_TAG_ENCRYPTED", @"已加密"), @"lock.fill", UIColor.systemGreenColor, YES)
         : WQMDetailChip(WQML(@"BACKUP_DETAIL_NOT_ENCRYPTED", @"未加密"), nil, UIColor.systemOrangeColor, YES)];
     switch (_backup.origin) {
@@ -486,11 +494,13 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     NSString *name = _backup.displayName.length ? _backup.displayName : _backup.bundleIdentifier;
     UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
     configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    configuration.title = state == WQMDetailAppStateLocating
-        ? [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_LOCATING", @"正在查找%@…"), name]
-        : WQML(@"WORKBENCH_RESTORE_TO", @"恢复到这个时间点");
-    configuration.showsActivityIndicator = state == WQMDetailAppStateLocating;
-    BOOL enabled = state == WQMDetailAppStateFound && WQMBackupCanDo(_backup, WQMBackupActionRestore);
+    BOOL restorable = WQMBackupCanDo(_backup, WQMBackupActionRestore);
+    // Looking for the app only matters when the backup itself can be restored.
+    BOOL locating = restorable && state == WQMDetailAppStateLocating;
+    configuration.title = locating ? [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_LOCATING", @"正在查找%@…"), name]
+                                   : WQML(@"WORKBENCH_RESTORE_TO", @"恢复到这个时间点");
+    configuration.showsActivityIndicator = locating;
+    BOOL enabled = restorable && state == WQMDetailAppStateFound;
     configuration.baseBackgroundColor = enabled ? WQMTheme.inverseSurfaceColor : UIColor.tertiarySystemFillColor;
     configuration.baseForegroundColor = enabled ? WQMTheme.inverseTextColor : UIColor.tertiaryLabelColor;
     configuration.imagePadding = 8;
@@ -519,29 +529,13 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
 - (UIView *)restoreNote
 {
     NSString *name = _backup.displayName.length ? _backup.displayName : _backup.bundleIdentifier;
+    // The backup itself cannot be restored (the key is lost): that comes before the app.
+    NSString *reason = WQMBackupCannotDoReason(_backup, WQMBackupActionRestore);
+    if (reason) return [self restoreWarning:reason tint:UIColor.systemRedColor identifier:@"backup.detail.cannot-restore"];
     if (_appState == WQMDetailAppStateMissing) {
         // Why it cannot restore, and that the rest still works.
-        UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"info.circle.fill"
-            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
-        mark.tintColor = UIColor.systemOrangeColor;
-        [mark setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        [mark setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        UILabel *text = WQMFlowLabel([NSString stringWithFormat:WQML(@"BACKUP_DETAIL_APP_MISSING", @"这台设备上没有找到%@，装回后才能恢复。浏览、校验等不受影响。"), name],
-                                     12.5, UIFontWeightRegular, WQMTheme.textSecondaryColor);
-        // Wraps to the card's width (the card is measured before it is placed).
-        text.preferredMaxLayoutWidth = [self heroTextWidth] - 22 - 7 - mark.intrinsicContentSize.width;
-        UIStackView *box = [[UIStackView alloc] initWithArrangedSubviews:@[mark, text]];
-        box.spacing = 7;
-        box.alignment = UIStackViewAlignmentFirstBaseline;
-        box.layoutMargins = UIEdgeInsetsMake(9, 11, 9, 11);
-        box.layoutMarginsRelativeArrangement = YES;
-        box.backgroundColor = UIColor.tertiarySystemFillColor;
-        box.layer.cornerRadius = 12;
-        box.layer.cornerCurve = kCACornerCurveContinuous;
-        box.accessibilityIdentifier = @"backup.detail.app-missing";
-        box.isAccessibilityElement = YES;
-        box.accessibilityLabel = text.text;
-        return box;
+        return [self restoreWarning:[NSString stringWithFormat:WQML(@"BACKUP_DETAIL_APP_MISSING", @"这台设备上没有找到%@，装回后才能恢复。浏览、校验等不受影响。"), name]
+                               tint:UIColor.systemOrangeColor identifier:@"backup.detail.app-missing"];
     }
     NSString *line = _appState == WQMDetailAppStateLocating ? WQML(@"BACKUP_DETAIL_LOCATING_NOTE", @"找到后就能恢复")
                                                            : WQML(@"BACKUP_DETAIL_RESTORE_NOTE", @"先检查备份完整，再看看哪些文件夹会变化");
@@ -549,6 +543,31 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
     label.textAlignment = NSTextAlignmentCenter;
     label.preferredMaxLayoutWidth = [self heroTextWidth];
     return label;
+}
+
+/// A grey box under the button: a mark in `tint` and why the backup cannot be restored now.
+- (UIView *)restoreWarning:(NSString *)message tint:(UIColor *)tint identifier:(NSString *)identifier
+{
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"info.circle.fill"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
+    mark.tintColor = tint;
+    [mark setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [mark setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UILabel *text = WQMFlowLabel(message, 12.5, UIFontWeightRegular, WQMTheme.textSecondaryColor);
+    // Wraps to the card's width (the card is measured before it is placed).
+    text.preferredMaxLayoutWidth = [self heroTextWidth] - 22 - 7 - mark.intrinsicContentSize.width;
+    UIStackView *box = [[UIStackView alloc] initWithArrangedSubviews:@[mark, text]];
+    box.spacing = 7;
+    box.alignment = UIStackViewAlignmentFirstBaseline;
+    box.layoutMargins = UIEdgeInsetsMake(9, 11, 9, 11);
+    box.layoutMarginsRelativeArrangement = YES;
+    box.backgroundColor = UIColor.tertiarySystemFillColor;
+    box.layer.cornerRadius = 12;
+    box.layer.cornerCurve = kCACornerCurveContinuous;
+    box.accessibilityIdentifier = identifier;
+    box.isAccessibilityElement = YES;
+    box.accessibilityLabel = message;
+    return box;
 }
 
 /// Straight to the check before restoring this backup; the timeline is not in the way.
@@ -755,7 +774,9 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
             sourceColor = UIColor.systemOrangeColor;
             break;
     }
-    NSString *encryption = _backup.encrypted ? WQML(@"BACKUP_DETAIL_ENCRYPTED_LINE", @"已加密 · 只有这台手机能打开")
+    BOOL unopenable = _backup.encrypted && WQMBackupEncryptionKeyLost();
+    NSString *encryption = unopenable ? WQML(@"BACKUP_DETAIL_KEY_LOST_LINE", @"已加密 · 密钥已丢失，打不开")
+                         : _backup.encrypted ? WQML(@"BACKUP_DETAIL_ENCRYPTED_LINE", @"已加密 · 只有这台手机能打开")
                                              : WQML(@"BACKUP_DETAIL_PLAIN_LINE", @"未加密 · 拿到备份文件就能读");
     NSString *check = _failedAt ? [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_CHECK_FAILED", @"未通过 · %@"), WQMBackupTimelineDayAndTime(_failedAt)]
                     : _verifiedAt ? [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_CHECK_PASSED", @"通过 · %@"), WQMBackupTimelineDayAndTime(_verifiedAt)]
@@ -765,7 +786,7 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
         @[WQML(@"BACKUP_DETAIL_INFO_SCOPE", @"范围"), scope, WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_FOLDERS", @"文件夹"), [self foldersText].length ? [self foldersText] : @"—", WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_SOURCE", @"来源"), source, sourceColor],
-        @[WQML(@"BACKUP_DETAIL_INFO_ENCRYPTION", @"加密"), encryption, WQMTheme.textPrimaryColor],
+        @[WQML(@"BACKUP_DETAIL_INFO_ENCRYPTION", @"加密"), encryption, unopenable ? UIColor.systemRedColor : WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_CHECK", @"上次校验"), check, _failedAt ? UIColor.systemRedColor : WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_SYSTEM", @"系统"), system, WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_LOCATION", @"位置"), [self locationText], WQMTheme.textPrimaryColor],

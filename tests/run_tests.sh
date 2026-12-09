@@ -297,9 +297,10 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreF
 "$OUTPUT_DIR/WQMBackupSelectionTests"
 
 # What the backup detail page greys out, decided in one place.
-clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" -framework Foundation -framework CoreFoundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupStore.m" \
   "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMBackupCapability.m" \
+  "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication -framework Security -L"$SWIFT_LIBS" \
   "$ROOT/tests/WQMBackupCapabilityTests.m" -o "$OUTPUT_DIR/WQMBackupCapabilityTests"
 "$OUTPUT_DIR/WQMBackupCapabilityTests"
 

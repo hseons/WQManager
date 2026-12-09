@@ -1,6 +1,8 @@
 #import "WQMAppBackupsViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupActionsPresenter.h"
+#import "WQMBackupCapability.h"
+#import "WQMKeyStore.h"
 #import "WQMBackupFileRecoveryViewController.h"
 #import "WQMBackupStore.h"
 #import "WQMBackupTimelineView.h"
@@ -88,6 +90,9 @@
     [WQMAppIconService requestIconForBundleIdentifier:_bundleIdentifier displayName:_displayName];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
                                                name:WQMBackupStoreDidChangeNotification object:nil];
+    // A key found lost turns encrypted backups into "cannot be opened".
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
+                                               name:WQMKeyStoreDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(iconDidResolve:)
                                                name:WQMAppIconDidResolveNotification object:nil];
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
@@ -129,6 +134,7 @@
     NSString *bundleIdentifier = _bundleIdentifier;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<WQMBackupRecord *> *all = [WQMBackupStore allBackups];
+        WQMBackupCapabilityRefreshKeyState();
         NSArray<WQMBackupRecord *> *mine = [all filteredArrayUsingPredicate:
             [NSPredicate predicateWithFormat:@"bundleIdentifier == %@", bundleIdentifier]];
 #if DEBUG

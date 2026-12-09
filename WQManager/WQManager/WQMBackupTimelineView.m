@@ -1,4 +1,5 @@
 #import "WQMBackupTimelineView.h"
+#import "WQMBackupCapability.h"
 #import "WQMBackupStore.h"
 #import "WQMFlowKit.h"
 #import "WQMLanguageManager.h"
@@ -275,10 +276,13 @@ static NSAttributedString *WQMTimelineSymbol(NSString *name, UIColor *color)
         [spoken addObject:WQML(@"BACKUP_DETAIL_PROTECT", @"重要备份")];
     }
     if (backup.encrypted) {
-        NSString *encrypted = WQML(@"WORKBENCH_TAG_ENCRYPTED", @"已加密");
-        [detail appendAttributedString:WQMTimelineSymbol(@"lock.fill", UIColor.systemGreenColor)];
+        // Without the key the backup cannot be opened: red, as in the backup list.
+        BOOL lost = WQMBackupEncryptionKeyLost();
+        NSString *encrypted = lost ? WQML(@"BACKUP_BADGE_UNOPENABLE", @"无法打开") : WQML(@"WORKBENCH_TAG_ENCRYPTED", @"已加密");
+        UIColor *tint = lost ? UIColor.systemRedColor : UIColor.systemGreenColor;
+        [detail appendAttributedString:WQMTimelineSymbol(lost ? @"lock.slash.fill" : @"lock.fill", tint)];
         [detail appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:encrypted]
-            attributes:@{NSFontAttributeName: small, NSForegroundColorAttributeName: UIColor.systemGreenColor}]];
+            attributes:@{NSFontAttributeName: small, NSForegroundColorAttributeName: tint}]];
         [spoken addObject:encrypted];
     }
     NSMutableArray<NSArray *> *parts = [NSMutableArray new];   // @[text, attributes]

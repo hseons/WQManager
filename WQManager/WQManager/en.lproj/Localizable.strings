@@ -1661,6 +1661,8 @@
 "BACKUP_DETAIL_CHECK_FAILED" = "Failed · %@";
 "BACKUP_DETAIL_LIBRARY" = "Library";
 "BACKUP_DETAIL_COPY_HINT" = "Copy the location from ⋯ at the top right.";
+"BACKUP_DETAIL_KEY_LOST" = "This iPhone's encryption key is lost; this backup cannot be opened";
+"BACKUP_DETAIL_KEY_LOST_LINE" = "Encrypted · Key lost, cannot be opened";
 
 /* 新建备份：选 App 页（0.7.1） */
 "BACKUP_PICKER_HAS_BACKUPS" = "%lu backups · latest %@";
