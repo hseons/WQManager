@@ -1,4 +1,5 @@
 #import "WQMRestoreWorkbenchViewController.h"
+#import "WQMKeyAuthenticator.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
@@ -57,6 +58,15 @@
 {
     [_inspection cancel];
     [_progressTimer invalidate];
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    // Leaving the check without restoring: its verification ends here.
+    if (_backup.encrypted && (self.isMovingFromParentViewController || self.navigationController.isBeingDismissed)) {
+        [WQMKeyAuthenticator endOperation];
+    }
 }
 
 #pragma mark Building blocks
@@ -273,6 +283,27 @@ static UILabel *WQMWorkbenchSection(NSString *text)
     _finished = NO;
     _verified = NO;
     [self updateInspection];
+    __weak typeof(self) weakSelf = self;
+    if (_backup.encrypted && !WQMKeyAuthenticator.operationActive) {
+        // Checking opens the backup: with verification on, the owner is asked once here, and
+        // the restore that follows from this page uses the same verification.
+        [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_INSPECT", @"检查加密的备份")
+                                           completion:^(BOOL allowed, NSError *error) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (allowed) { [self inspectVerified]; return; }
+            self->_verified = NO;
+            self->_message = [WQMKeyAuthenticator messageForError:error];
+            self->_finished = YES;
+            [self updateInspection];
+        }];
+        return;
+    }
+    [self inspectVerified];
+}
+
+- (void)inspectVerified
+{
     __weak typeof(self) weakSelf = self;
     _inspection = [WQMRestoreService inspectBackup:_backup targetApp:_app
         completion:^(BOOL verified, NSDictionary<NSString *, NSNumber *> *impacts, NSString *message) {

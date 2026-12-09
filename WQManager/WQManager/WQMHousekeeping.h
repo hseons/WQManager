@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Diagnostics 0.7.0 wrote to Documents, where the Files app shows them. They
 /// are written to Library/Caches since 0.7.1 (docs/BACKUP_ENCRYPTION_PLAN.md §10.3).
 + (void)removeLegacyDiagnosticsIn:(nullable NSString *)documents;
+/// Items in `directory` named `prefix`… last changed before `cutoff` (launch): left by a run
+/// that ended.
++ (void)removeIn:(nullable NSString *)directory prefix:(NSString *)prefix changedBefore:(nullable NSDate *)cutoff;
 
 /// Everything in the staging area last changed before this launch: what interrupted
 /// backups left (plaintext copies, half-written containers). Cleared at once rather than

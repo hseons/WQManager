@@ -241,11 +241,27 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     return hex;
 }
 
-+ (void)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(NSString *)safetyFor
++ (BOOL)removeBackupAtPath:(NSString *)path error:(NSError **)error
+{
+    [WQMBackupStorage prepareDirectories];
+    NSString *discarded = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:
+                           [@".deleting-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    if (rename(path.fileSystemRepresentation, discarded.fileSystemRepresentation) != 0) {
+        if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+        return NO;
+    }
+    int folder = open(path.stringByDeletingLastPathComponent.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (folder >= 0) { (void)fsync(folder); close(folder); }
+    [WQMBackupRegistry removeEntryForPath:path];
+    [NSFileManager.defaultManager removeItemAtPath:discarded error:NULL];
+    return YES;
+}
+
++ (BOOL)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(NSString *)safetyFor
 {
     NSString *fingerprint = record.encrypted ? record.manifestFingerprint
                                              : [WQMBackupRegistry contentDigestOfFingerprint:record.manifestFingerprint];
-    if (!fingerprint.length) return;
+    if (!fingerprint.length) return NO;
     WQMBackupRegistryEntry *entry = [WQMBackupRegistryEntry new];
     entry.relativePath = record.path;
     entry.origin = origin;
@@ -261,8 +277,8 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     entry.totalBytes = record.totalBytes;
     entry.note = record.note ?: @"";
     entry.protectedBackup = record.protectedBackup;
-    [WQMBackupRegistry registerEntry:entry];
     record.origin = origin;
+    return [WQMBackupRegistry registerEntry:entry];
 }
 
 + (void)adoptLegacyBackups:(NSArray<NSString *> *)relativePaths

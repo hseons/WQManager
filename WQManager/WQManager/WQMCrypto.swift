@@ -332,15 +332,23 @@ import Security
     /// The key stored under `tag`, or nil. `context`: an LAContext the user already
     /// passed, so using a key with userPresence does not ask again (§5.4).
     @objc public static func enclaveKey(tag: Data, context: LAContext?) -> SecKey? {
+        return enclaveKey(tag: tag, context: context, status: nil)
+    }
+
+    /// As enclaveKey(tag:context:); `status` says why nothing came back: errSecItemNotFound
+    /// when there is no such key, anything else when the keychain could not be asked now
+    /// (a locked phone). A key that could not be looked up is not a key that is gone.
+    @objc public static func enclaveKey(tag: Data, context: LAContext?, status: UnsafeMutablePointer<OSStatus>?) -> SecKey? {
         var query: [String: Any] = [kSecClass as String: kSecClassKey,
                                     kSecAttrApplicationTag as String: tag,
                                     kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
                                     kSecReturnRef as String: true]
         if let context { query[kSecUseAuthenticationContext as String] = context }
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let found = result, CFGetTypeID(found) == SecKeyGetTypeID() else { return nil }
-        return (found as! SecKey)
+        let found = SecItemCopyMatching(query as CFDictionary, &result)
+        status?.pointee = found
+        guard found == errSecSuccess, let key = result, CFGetTypeID(key) == SecKeyGetTypeID() else { return nil }
+        return (key as! SecKey)
     }
 
     @objc public static func deleteEnclaveKey(tag: Data) {

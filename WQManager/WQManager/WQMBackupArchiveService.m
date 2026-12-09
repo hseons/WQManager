@@ -342,7 +342,7 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
         operation.bytes = verified.totalBytes;
         [WQMOperationStore updateRecord:operation];
         NSError *error = nil;
-        [NSFileManager.defaultManager removeItemAtPath:verified.path error:&error];
+        [WQMBackupStore removeBackupAtPath:verified.path error:&error];
         operation.status = error ? WQMOperationStatusFailure : WQMOperationStatusSuccess;
         operation.finishedAt = NSDate.date;
         operation.errorMessage = error.localizedDescription ?: @"";
@@ -350,10 +350,7 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
             ? WQML(@"ARCHIVE_DELETE_FAILED", @"删除备份失败")
             : WQML(@"ARCHIVE_DELETED", @"备份已删除");
         [WQMOperationStore updateRecord:operation];
-        if (!error) {
-            [WQMBackupRegistry removeEntryForPath:verified.path];
-            [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
-        }
+        if (!error) [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         finish(error == nil, error);
     });
 }

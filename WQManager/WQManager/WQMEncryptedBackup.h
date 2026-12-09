@@ -36,6 +36,12 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic, copy) NSDictionary<NSString *, NSData *> *extendedAttributes;
 /// The file's data protection class, or -1 when it could not be read.
 @property (nonatomic) NSInteger protectionClass;
+/// The harmless user flags (hidden, no dump, opaque); 0 when none. Not recorded by
+/// containers written before 0.7.1's fidelity check, which then simply leave them unset.
+@property (nonatomic) unsigned int flags;
+/// Creation time; 0 when not recorded.
+@property (nonatomic) long long createdSeconds;
+@property (nonatomic) long createdNanoseconds;
 /// Files: the data block, a random 32-character hex identifier.
 @property (nonatomic, copy, nullable) NSString *blockID;
 /// Files: SHA-256 of the plaintext.
@@ -72,7 +78,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic, copy, readonly) NSString *backupID;
 /// What the unencrypted backup keeps in manifest.plist.
 @property (nonatomic, copy, readonly) NSDictionary *summary;
-/// The content key K. For re-wrapping (export, key reset); wipe copies after use.
+/// The content key K, for re-wrapping (export, key reset): a copy each time, to use and let
+/// go at once. The one this object works with is wiped when the object goes.
 @property (nonatomic, copy, readonly) NSData *contentKey;
 
 /// Folder name under the library that holds encrypted backups.
@@ -135,6 +142,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 
 /// New summary (note, protected flag), under a new random identifier (§6.3).
 - (BOOL)replaceSummary:(NSDictionary *)summary error:(NSError *_Nullable *_Nullable)error;
+/// The header's key wraps as they are (the device wrap, later password wraps).
+@property (nonatomic, readonly) NSArray<NSDictionary *> *keyWraps;
 /// New key wraps (export, key reset), made with +wrapContentKey:… for this backup.
 - (BOOL)replaceKeyWraps:(NSArray<NSDictionary *> *)wraps error:(NSError *_Nullable *_Nullable)error;
 

@@ -10,6 +10,8 @@
 #import "WQAccessSafety.h"
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
+#import "WQMEncryptedBackupReader.h"
+#import "WQMRestoreService.h"
 #import "WQMPerf.h"
 
 #import <errno.h>
@@ -138,7 +140,12 @@ static NSArray<NSString *> *WQMBackupSettleCopy(NSString *source, NSString *dest
             NSString *from = [source stringByAppendingPathComponent:relative];
             NSString *to = [destination stringByAppendingPathComponent:relative];
             if (!sourceFacts[relative]) {
-                [fm removeItemAtPath:to error:nil];
+                // Only what the source really no longer has. A copy listed under another
+                // spelling of its source's name (composed or decomposed characters name the
+                // same entry to the file system) is not an extra: removing it would leave
+                // the backup without that entry, noted as one that "kept changing".
+                struct stat gone;
+                if (lstat(from.fileSystemRepresentation, &gone) != 0 && errno == ENOENT) [fm removeItemAtPath:to error:nil];
             } else {
                 NSString *copyError = nil;
                 if (!wq_copy_entry(from, to, &copyError))
@@ -264,11 +271,142 @@ static BOOL WQMSyncDirectory(NSString *path)
                     writeError.localizedDescription ?: @""];
         return nil;
     }
-    [NSFileManager.defaultManager removeItemAtPath:staging error:nil];
+    // The plaintext staging copy goes once the container is registered (-backupApp:…): removing
+    // many files takes a while, and an interruption then must not leave it unregistered.
     plain.path = path;
     plain.encrypted = YES;
     plain.manifestFingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
     return plain;
+}
+
+#pragma mark Encrypting a backup that exists
+
+static NSError *WQMEncryptExistingError(NSString *message)
+{
+    return [NSError errorWithDomain:@"WQMBackupService" code:20 userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
++ (void)encryptExistingBackup:(WQMBackupRecord *)backup
+                     progress:(void (^)(double))progress
+                   completion:(void (^)(WQMBackupRecord *, NSError *))completion
+{
+    void (^report)(double) = ^(double fraction) {
+        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(MAX(0, MIN(1, fraction))); });
+    };
+    void (^finish)(WQMBackupRecord *, NSError *) = ^(WQMBackupRecord *record, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(record, error); });
+    };
+    WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
+        if (backup.encrypted) {
+            finish(nil, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_ALREADY", @"这份备份已经加密。")));
+            return;
+        }
+        NSString *root = [WQMBackupStore backupRoot].stringByStandardizingPath;
+        NSString *path = backup.path.stringByStandardizingPath;
+        NSString *relative = [path hasPrefix:[root stringByAppendingString:@"/"]] ? [path substringFromIndex:root.length + 1] : @"";
+        if (relative.pathComponents.count != 2 || [relative hasPrefix:@"_"] || [relative.lastPathComponent hasPrefix:@"."]) {
+            finish(nil, WQMEncryptExistingError(WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 WQManager 的备份目录内")));
+            return;
+        }
+        for (NSString *pending in [WQMRestoreService pendingRecoveryBackupPaths]) {
+            if ([pending.stringByStandardizingPath isEqualToString:path]) {
+                finish(nil, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_PENDING", @"上次中断的恢复还要用这份备份，修复之后再加密。")));
+                return;
+            }
+        }
+        NSString *loadError = nil;
+        WQMBackupRecord *fresh = [WQMBackupRecord recordAtPath:path error:&loadError];
+        if (!fresh || ![fresh.manifestFingerprint isEqualToString:backup.manifestFingerprint]) {
+            finish(nil, WQMEncryptExistingError(loadError ?: WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效")));
+            return;
+        }
+        // The content first: encrypting a backup that no longer matches its manifest would
+        // seal the damage in (the hashes go into the encrypted summary as they are).
+        unsigned long long total = MAX(fresh.totalBytes, 1ULL);
+        __block unsigned long long read = 0;
+        for (NSString *part in fresh.parts) {
+            BOOL exists = NO;
+            NSString *failure = nil;
+            NSString *hash = WQAppsSupportTreeContentSignaturePaced([path stringByAppendingPathComponent:part], &exists,
+                ^(unsigned long long bytes) {
+                    [load consumeBytes:bytes];
+                    read += bytes;
+                    report(0.3 * read / total);
+                }, &failure);
+            if (!hash || !exists || ![hash isEqualToString:fresh.partHashes[part]]) {
+                finish(nil, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_DAMAGED", @"备份内容与清单不一致，没有加密。")));
+                return;
+            }
+        }
+        unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(path);
+        if (freeBytes < fresh.totalBytes + WQM_MIN_FREE_SPACE) {
+            finish(nil, WQMEncryptExistingError([NSString stringWithFormat:
+                WQML(@"BACKUP_ERROR_ENCRYPT_SPACE", @"可用空间不足以加密：需要 %@，当前 %@。"),
+                WQMFormatBytes(fresh.totalBytes + WQM_MIN_FREE_SPACE), WQMFormatBytes(freeBytes)]));
+            return;
+        }
+        NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:kWQMBackupManifestName]];
+        NSError *keyError = nil;
+        NSMutableData *deviceKey = [manifest isKindOfClass:NSDictionary.class]
+            ? [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&keyError] : nil;
+        if (!deviceKey) {
+            finish(nil, WQMEncryptExistingError(keyError ? [WQMEncryptedBackupReader messageForError:keyError]
+                                                         : WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效")));
+            return;
+        }
+        // Where it came from stays: a safety backup stays one, one not registered here is
+        // treated as imported rather than becoming "made here" by being encrypted.
+        WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:path];
+        WQMBackupOrigin origin = fresh.origin == WQMBackupOriginUnverified ? WQMBackupOriginImported : fresh.origin;
+        NSString *safetyFor = origin == WQMBackupOriginSafety ? entry.safetyFor : nil;
+        __block unsigned long long sealed = 0;
+        NSError *writeError = nil;
+        NSString *container = [WQMEncryptedBackup writeFromDirectory:path parts:fresh.parts summary:manifest
+                                                           deviceKey:deviceKey keyVersion:WQMKeyStore.keyVersion
+                                                             library:WQMBackupStore.backupRoot
+                                                             staging:WQMBackupStorage.stagingPath stats:nil
+                                                            progress:^BOOL(int64_t bytes) {
+            [load consumeBytes:(unsigned long long)bytes];
+            @synchronized (manifest) {
+                sealed += (unsigned long long)bytes;
+                report(0.3 + 0.7 * MIN(1.0, (double)sealed / (2.0 * total)));   // written, then read back
+            }
+            return YES;
+        } error:&writeError];
+        [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
+        if (!container) {
+            finish(nil, WQMEncryptExistingError([NSString stringWithFormat:WQML(@"BACKUP_ERROR_ENCRYPT", @"加密失败：%@"),
+                                                 [WQMEncryptedBackupReader messageForError:writeError]]));
+            return;
+        }
+        WQMBackupRecord *encrypted = [WQMBackupRecord recordAtPath:path error:nil] ?: fresh;
+        encrypted.path = container;
+        encrypted.encrypted = YES;
+        encrypted.manifestFingerprint = [WQMBackupStore encryptedFingerprintAtPath:container];
+        [WQMBackupStore registerBackup:encrypted origin:origin safetyFor:safetyFor];
+        // Read back and checked by the write: record it like a check.
+        [WQMBackupStore recordContentVerifiedForPath:container error:NULL];
+        // The plaintext goes only now: first out of the library in one rename (into staging,
+        // which launch housekeeping empties), so it is either listed and registered or gone.
+        NSString *discarded = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:
+                               [kWQMBackupStagingPrefix stringByAppendingString:NSUUID.UUID.UUIDString]];
+        if (rename(path.fileSystemRepresentation, discarded.fileSystemRepresentation) != 0) {
+            wq_log(@"backup %@: encrypted, but the plaintext %@ could not be removed (errno %d)", fresh.bundleIdentifier, relative, errno);
+            [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+            report(1);
+            finish(encrypted, WQMEncryptExistingError(WQML(@"ENCRYPT_EXISTING_PLAIN_LEFT",
+                                                           @"已生成加密的备份，但原来未加密的备份没能删除，请在列表里手动删除。")));
+            return;
+        }
+        (void)WQMSyncDirectory(path.stringByDeletingLastPathComponent);
+        [WQMBackupRegistry removeEntryForPath:path];
+        [NSFileManager.defaultManager removeItemAtPath:discarded error:nil];
+        wq_log(@"backup %@: encrypted the existing %@ into %@", fresh.bundleIdentifier, relative, container.lastPathComponent);
+        [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+        report(1);
+        finish(encrypted, nil);
+    });
 }
 
 - (void)backupApp:(WQMAppModel *)app
@@ -608,6 +746,7 @@ static BOOL WQMSyncDirectory(NSString *path)
         }
 
         [WQMBackupStore registerBackup:record origin:self.origin safetyFor:self.safetyFor];
+        if (encrypt && [fm fileExistsAtPath:staging]) [fm removeItemAtPath:staging error:nil];
         wq_log(@"backup %@: OK (%@%@)", app.bundleIdentifier, encrypt ? @"encrypted " : @"", finalPath);
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         finish(record, nil);

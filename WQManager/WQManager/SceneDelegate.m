@@ -136,6 +136,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             });
         }
         [WQMHousekeeping runAtLaunch];
+        [WQMRestoreService finishCompletedRestoresAtLaunch];
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];

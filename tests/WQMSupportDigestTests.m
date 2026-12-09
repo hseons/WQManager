@@ -156,6 +156,45 @@ int main(void)
                   @"the copy has the files and leaves the special ones out");
         WQMAssert(![NSFileManager.defaultManager copyItemAtPath:mixed toPath:[special stringByAppendingPathComponent:@"plain-copy"] error:NULL],
                   @"(a plain copy fails on them, which is why backups use this one)");
+        // WQMExactPath: an entry made through it keeps the bytes of a name with composed
+        // characters, which -fileSystemRepresentation stores decomposed; a tree copied
+        // entry by entry under exact names has the content signature of its source.
+        {
+            NSString *names = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"names-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+            NSString *from = [names stringByAppendingPathComponent:@"from"], *exact = [names stringByAppendingPathComponent:@"exact"];
+            NSString *rewritten = [names stringByAppendingPathComponent:@"rewritten"];
+            for (NSString *each in @[from, exact, rewritten]) [fm createDirectoryAtPath:each withIntermediateDirectories:YES attributes:nil error:nil];
+            const char *stored[] = {"caf\xc3\xa9.txt", "\xed\x95\x9c\xea\xb8\x80.txt", "\xe3\x81\x8c.txt", "\xe4\xb8\xad\xe6\x96\x87.txt", "plain.txt"};
+            for (NSUInteger index = 0; index < 5; index++) {
+                char path[PATH_MAX];
+                snprintf(path, sizeof(path), "%s/%s", from.fileSystemRepresentation, stored[index]);
+                FILE *file = fopen(path, "w");
+                if (file) { fputs("x", file); fclose(file); }
+            }
+            NSArray<NSString *> *listed = [fm contentsOfDirectoryAtPath:from error:nil];
+            WQMAssert(listed.count == 5, @"the named files are listed");
+            for (NSString *name in listed) {
+                // as wq_copy_contents_impl and wq_copy_entry install a copy: made aside, renamed into place
+                for (NSString *into in @[exact, rewritten]) {
+                    NSString *aside = [into stringByAppendingPathComponent:@".aside"];
+                    [fm copyItemAtPath:[from stringByAppendingPathComponent:name] toPath:aside error:nil];
+                    NSString *destination = [into stringByAppendingPathComponent:name];
+                    rename(aside.fileSystemRepresentation, into == exact ? WQMExactPath(destination) : destination.fileSystemRepresentation);
+                }
+            }
+            NSArray<NSString *> *source = WQAppsSupportCompleteTreePaths(from, nil, NULL);
+            WQMAssert([WQAppsSupportCompleteTreePaths(exact, nil, NULL) isEqualToArray:source], @"entries installed under exact names are listed as their source is");
+            BOOL there = NO;
+            NSString *signature = WQAppsSupportTreeContentSignature(from, &there, NULL);
+            WQMAssert(signature && [WQAppsSupportTreeContentSignature(exact, &there, NULL) isEqualToString:signature],
+                      @"and the copy has the content signature of its source");
+            // Why it matters: through -fileSystemRepresentation the same copy is another tree.
+            WQMAssert(![WQAppsSupportCompleteTreePaths(rewritten, nil, NULL) isEqualToArray:source] &&
+                      ![WQAppsSupportTreeContentSignature(rewritten, &there, NULL) isEqualToString:signature],
+                      @"through -fileSystemRepresentation the names are rewritten and the signature differs (this is what WQMExactPath avoids)");
+            [fm removeItemAtPath:names error:nil];
+        }
+
         [fm removeItemAtPath:special error:nil];
     }
 

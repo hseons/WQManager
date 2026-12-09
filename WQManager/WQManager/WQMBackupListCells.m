@@ -551,6 +551,26 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 
 /// Encryption and origin marks after the kind (docs/BACKUP_ENCRYPTION_PLAN.md §7.4).
 /// 0.7.0 backups (legacy) carry none beyond "unencrypted": nothing is wrong with them.
+/// Whether the key is lost, for every row of a list: looked up once, again only after the key
+/// or the library changed, or the app came back to the foreground (main thread).
+static BOOL WQMBackupKeyLost(void)
+{
+    static BOOL known, lost;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void (^forget)(NSNotification *) = ^(__unused NSNotification *note) { known = NO; };
+        for (NSNotificationName name in @[WQMKeyStoreDidChangeNotification, WQMBackupStoreDidChangeNotification,
+                                          UIApplicationWillEnterForegroundNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:forget];
+        }
+    });
+    if (!known) {
+        lost = WQMKeyStore.state == WQMKeyStoreStateLost;
+        known = YES;
+    }
+    return lost;
+}
+
 static NSAttributedString *WQMBackupBadges(WQMBackupRecord *backup, UIFont *font)
 {
     NSMutableAttributedString *badges = [NSMutableAttributedString new];
@@ -561,7 +581,7 @@ static NSAttributedString *WQMBackupBadges(WQMBackupRecord *backup, UIFont *font
         [badges appendAttributedString:[[NSAttributedString alloc] initWithString:text
             attributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: color}]];
     };
-    if (backup.encrypted && WQMKeyStore.state == WQMKeyStoreStateLost) {
+    if (backup.encrypted && WQMBackupKeyLost()) {
         add(WQML(@"BACKUP_BADGE_UNOPENABLE", @"无法打开"), UIColor.systemRedColor);
     } else if (backup.encrypted) {
         add(WQML(@"BACKUP_BADGE_ENCRYPTED", @"🔒 已加密"), UIColor.systemGreenColor);

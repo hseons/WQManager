@@ -1666,3 +1666,46 @@
 "BACKUP_PICKER_HAS_BACKUPS" = "%lu backups · latest %@";
 "BACKUP_PICKER_TOTAL" = "%lu apps";
 "BACKUP_PICKER_FOUND" = "%lu found";
+
+/* Reading encrypted backups (0.7.1, S4b-3) */
+"READER_ERROR_DAMAGED" = "The encrypted backup is damaged or was changed.";
+"READER_ERROR_NO_FILE" = "That file is not in the backup.";
+"READER_ERROR_TEMPORARY" = "Could not prepare a temporary place.";
+"ENCRYPT_EXISTING_ALREADY" = "This backup is already encrypted.";
+"ENCRYPT_EXISTING_PENDING" = "An interrupted restore still needs this backup; repair it first, then encrypt.";
+"ENCRYPT_EXISTING_DAMAGED" = "The backup does not match its manifest, so it was not encrypted.";
+
+/* Encryption verification (S5) */
+"PROOF_FACE_ID" = "Face ID";
+"PROOF_TOUCH_ID" = "Touch ID";
+"PROOF_PASSCODE" = "passcode";
+"VERIFY_TITLE" = "Not Verified";
+"VERIFY_CANCELLED" = "Not verified, so the encrypted backup was not opened.";
+"VERIFY_NO_PASSCODE" = "This iPhone has no passcode.";
+"VERIFY_FAILED" = "Verification failed.";
+"VERIFY_REASON_BACKUP" = "Create an encrypted backup";
+"VERIFY_REASON_RESTORE" = "Restore an encrypted backup";
+"VERIFY_REASON_INSPECT" = "Check an encrypted backup";
+"VERIFY_REASON_TURN_ON" = "Turn on verification for encrypted backups";
+"NO_PASSCODE_TITLE" = "This iPhone has no passcode";
+"NO_PASSCODE_DETAIL" = "Backups are less protected. Set one in Settings › Face ID & Passcode.";
+"PROTECT_TITLE" = "Protect Encrypted Backups";
+"PROTECT_SUBTITLE" = "Before the first encrypted backup, choose whether to add a check";
+"PROTECT_ROW_1" = "Verify with %@ before viewing or restoring";
+"PROTECT_ROW_1_DETAIL" = "Your passcode works too";
+"PROTECT_ROW_1_PASSCODE" = "Once for each operation";
+"PROTECT_ROW_2" = "Safe even if someone has your unlocked iPhone";
+"PROTECT_ROW_2_DETAIL" = "Only you can open encrypted backups";
+"PROTECT_ROW_3" = "No check just to see the list";
+"PROTECT_ROW_3_DETAIL" = "Change it any time in Settings";
+"PROTECT_ON" = "Turn On (Recommended)";
+"PROTECT_LATER" = "Not Now";
+"PROTECT_OFF_TITLE" = "Skip %@ Protection?";
+"PROTECT_OFF_MESSAGE" = "Anyone with your unlocked iPhone could open encrypted backups.";
+"PROTECT_OFF_CONFIRM" = "Skip";
+"KEY_CREATE_FAILED_TITLE" = "Could Not Create the Encryption Key";
+
+/* S4 review fixes */
+"RESTORE_ERROR_SAFETY_UNREGISTERED" = "Could not record the data saved before restoring, so the app was not changed. Try again.";
+"RESTORE_SAFETY_PENDING_NOTE" = "The data from before the restore could not be added to the backup list yet. It will be added the next time you open the app.";
+"ENCRYPT_EXISTING_PLAIN_LEFT" = "The encrypted backup was created, but the unencrypted one could not be deleted. Delete it from the list.";

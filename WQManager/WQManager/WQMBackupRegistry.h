@@ -45,9 +45,16 @@ typedef NS_ENUM(NSInteger, WQMBackupOrigin) {
 /// Both the current and the previous version were unreadable: every backup shows as
 /// unverified until something is registered again.
 @property (class, nonatomic, readonly) BOOL damaged;
+/// What is loaded may lack recent entries: the current version was unreadable and the
+/// previous one stood in (it predates the last write), or both were unreadable. A missing
+/// entry then proves nothing; a rollback goes by the manifest and its place (decision 27).
+@property (class, nonatomic, readonly) BOOL incomplete;
+/// The last write reached the disk: what is loaded is what a relaunch will read.
+@property (class, nonatomic, readonly) BOOL saved;
 
 + (nullable WQMBackupRegistryEntry *)entryForPath:(NSString *)path;
-+ (void)registerEntry:(WQMBackupRegistryEntry *)entry;
+/// NO when the new version could not be written (the entry is still in memory).
++ (BOOL)registerEntry:(WQMBackupRegistryEntry *)entry;
 + (void)removeEntryForPath:(NSString *)path;
 /// The registered origin when `fingerprint` still matches, else Unverified.
 + (WQMBackupOrigin)originForPath:(NSString *)path fingerprint:(nullable NSString *)fingerprint;

@@ -72,7 +72,12 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 /// SHA-256 (hex) of header.plist ‖ summary.enc: an encrypted backup's fingerprint.
 + (nullable NSString *)encryptedFingerprintAtPath:(NSString *)path;
 /// Registers a backup this app just wrote (§9.3).
-+ (void)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(nullable NSString *)safetyFor;
+/// NO when it could not be recorded on disk.
++ (BOOL)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(nullable NSString *)safetyFor;
+/// Deletes a backup in the library: first out of it in one rename (into staging, which launch
+/// housekeeping empties), then its registry row, then its files. An interruption leaves it
+/// either whole and listed or out of the library, never half deleted in it.
++ (BOOL)removeBackupAtPath:(NSString *)path error:(NSError *_Nullable *_Nullable)error;
 /// Backups moved in from 0.7.0 (library-relative "bundle/name") not yet registered
 /// are registered as legacy (decision 28).
 + (void)adoptLegacyBackups:(NSArray<NSString *> *)relativePaths;

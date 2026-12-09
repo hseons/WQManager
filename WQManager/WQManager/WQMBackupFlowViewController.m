@@ -11,6 +11,10 @@
 #import "WQMTheme.h"
 #import "WQAccess.h"
 #import "WQMFlowKit.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyProtectionArtView.h"
+#import "WQMKeyStore.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 static NSString *const kWQMCloseGuideSeenKey = @"WQMBackupCloseGuideSeen";
 
@@ -215,7 +219,14 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     __weak typeof(self) weakSelf = self;
     UIButton *start = WQMFlowButton(WQML(@"BACKUP_START", @"开始备份"), YES, ^{ [weakSelf startTapped]; });
     start.accessibilityIdentifier = @"backupFlow.start";
-    UIStackView *page = [self column:@[header, _encryptOption, _plainOption, learn, self.spacer, start]];
+    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:header];
+    // Without a passcode the protection of every file, and of the key, is weaker (§5.5).
+    if (WQMKeyAuthenticator.passcodeMissing) {
+        [views addObject:WQMFlowChip(UIColor.systemOrangeColor, @"!", WQML(@"NO_PASSCODE_TITLE", @"这台手机没有设置锁屏密码"),
+                                     WQML(@"NO_PASSCODE_DETAIL", @"备份的保护会变弱。建议在 设置 › 面容 ID 与密码 中设置。"))];
+    }
+    [views addObjectsFromArray:@[_encryptOption, _plainOption, learn, self.spacer, start]];
+    UIStackView *page = [self column:views];
     [page setCustomSpacing:18 afterView:header];
     page.accessibilityIdentifier = @"backupFlow.choice";
     [self showPage:page];
@@ -238,8 +249,132 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
 
 - (void)startTapped
 {
-    if (_encrypt) [self run];
+    if (_encrypt) [self prepareKeyThenRun];
     else [self showRisk];
+}
+
+#pragma mark The key: asked about once, verified once per backup
+
+/// The first encrypted backup makes the key: the person decides first whether opening it
+/// needs Face ID, Touch ID or the passcode (§5.4). Afterwards, with verification on, one
+/// verification covers the whole backup.
+- (void)prepareKeyThenRun
+{
+    WQMKeyStoreState state = WQMKeyStore.state;
+    BOOL firstKey = state == WQMKeyStoreStateNone || state == WQMKeyStoreStateLost;
+    if (firstKey && WQMKeyAuthenticator.deviceProof != WQMDeviceProofNone) {
+        [self showProtectionQuestion];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_BACKUP", @"创建加密的备份")
+                                       completion:^(BOOL allowed, NSError *error) {
+        if (allowed) [weakSelf run];
+        else [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+    }];
+}
+
+- (UIView *)protectionRow:(NSString *)symbol tint:(UIColor *)tint title:(NSString *)title detail:(NSString *)detail
+{
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]]];
+    icon.tintColor = tint;
+    icon.contentMode = UIViewContentModeCenter;
+    [icon.widthAnchor constraintEqualToConstant:26].active = YES;
+    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[WQMFlowLabel(title, 14.5, UIFontWeightSemibold, UIColor.labelColor),
+                                                                         WQMFlowLabel(detail, 12.5, UIFontWeightRegular, UIColor.secondaryLabelColor)]];
+    texts.axis = UILayoutConstraintAxisVertical;
+    texts.spacing = 1;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, texts]];
+    row.spacing = 11;
+    row.alignment = UIStackViewAlignmentCenter;
+    return row;
+}
+
+- (void)showProtectionQuestion
+{
+    [self showProtectionQuestionFor:WQMKeyAuthenticator.deviceProof name:WQMKeyAuthenticator.proofName];
+}
+
+- (void)showProtectionQuestionFor:(WQMDeviceProof)proof name:(NSString *)proofName
+{
+    NSString *symbol = proof == WQMDeviceProofFaceID ? @"faceid" : proof == WQMDeviceProofTouchID ? @"touchid"
+                     : proof == WQMDeviceProofOpticID ? @"opticid" : @"lock.rectangle";
+    UIView *header = [self headerWithTitle:WQML(@"PROTECT_TITLE", @"保护加密的备份")
+                                  subtitle:WQML(@"PROTECT_SUBTITLE", @"第一次加密前，选一下要不要多一道验证") closable:YES];
+    WQMKeyProtectionArtView *art = [[WQMKeyProtectionArtView alloc] initWithProof:proof];
+    UIStackView *card = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self protectionRow:symbol tint:UIColor.systemIndigoColor
+                      title:[NSString stringWithFormat:WQML(@"PROTECT_ROW_1", @"查看或恢复前，先验证%@"), proofName]
+                     detail:proof == WQMDeviceProofPasscode ? WQML(@"PROTECT_ROW_1_PASSCODE", @"每次操作验证一次")
+                                                            : WQML(@"PROTECT_ROW_1_DETAIL", @"也可以用锁屏密码")],
+        [self protectionRow:@"checkmark.shield.fill" tint:UIColor.systemGreenColor title:WQML(@"PROTECT_ROW_2", @"别人拿到你解锁的手机，也打不开")
+                     detail:WQML(@"PROTECT_ROW_2_DETAIL", @"只有你本人能打开加密的备份")],
+        [self protectionRow:@"list.bullet" tint:UIColor.secondaryLabelColor title:WQML(@"PROTECT_ROW_3", @"平时看列表不用验证")
+                     detail:WQML(@"PROTECT_ROW_3_DETAIL", @"随时可以在设置里更改")]]];
+    card.axis = UILayoutConstraintAxisVertical;
+    card.spacing = 11;
+    card.layoutMargins = UIEdgeInsetsMake(12, 14, 12, 14);
+    card.layoutMarginsRelativeArrangement = YES;
+    card.backgroundColor = UIColor.tertiarySystemFillColor;
+    card.layer.cornerRadius = 18;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    __weak typeof(self) weakSelf = self;
+    UIButton *on = WQMFlowButton(WQML(@"PROTECT_ON", @"开启（推荐）"), YES, ^{ [weakSelf makeFirstKeyWithVerification:YES]; });
+    on.accessibilityIdentifier = @"backupFlow.protect.on";
+    UIButton *off = WQMFlowButton(WQML(@"PROTECT_LATER", @"暂不使用"), NO, ^{ [weakSelf confirmNoProtection]; });
+    off.accessibilityIdentifier = @"backupFlow.protect.off";
+    UIStackView *page = [self column:@[header, art, card, self.spacer, on, off]];
+    page.accessibilityIdentifier = @"backupFlow.protect";
+    [self showPage:page];
+    [art startAnimating];
+}
+
+- (void)confirmNoProtection
+{
+    NSString *proofName = WQMKeyAuthenticator.proofName;
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:WQML(@"PROTECT_OFF_TITLE", @"不使用%@保护？"), proofName]
+                         message:WQML(@"PROTECT_OFF_MESSAGE", @"别人拿到你解锁的手机时，可以直接打开加密的备份。")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *cancel = [UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil];
+    [alert addAction:cancel];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"PROTECT_OFF_CONFIRM", @"不使用") style:UIAlertActionStyleDestructive
+                                            handler:^(__unused UIAlertAction *action) { [weakSelf makeFirstKeyWithVerification:NO]; }]];
+    alert.preferredAction = cancel;
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+/// Verified first when verification is wanted; the same verification then covers the backup.
+- (void)makeFirstKeyWithVerification:(BOOL)verification
+{
+    __weak typeof(self) weakSelf = self;
+    void (^make)(LAContext *) = ^(LAContext *context) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            NSMutableData *key = [WQMKeyStore createDeviceKeyWithVerification:verification context:context error:&error];
+            BOOL made = key != nil;
+            [key resetBytesInRange:NSMakeRange(0, key.length)];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!made) {
+                    [WQMAlertPresenter presentAlertWithTitle:WQML(@"KEY_CREATE_FAILED_TITLE", @"没能创建加密密钥")
+                                                     message:error.localizedDescription ?: WQML(@"UNKNOWN_ERROR", @"未知错误")];
+                    return;
+                }
+                if (context) [WQMKeyAuthenticator adoptOperationContext:context];
+                [weakSelf run];
+            });
+        });
+    };
+    if (!verification) { make(nil); return; }
+    [WQMKeyAuthenticator verifyWithReason:WQML(@"VERIFY_REASON_TURN_ON", @"开启加密备份的验证")
+                               completion:^(LAContext *context, NSError *error) {
+        if (context) make(context);
+        else if (error.code != LAErrorUserCancel) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+        }
+    }];
 }
 
 #pragma mark Not encrypting: three confirmations
@@ -514,6 +649,7 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
 - (void)finishedWithBackup:(WQMBackupRecord *)backup error:(NSError *)error
 {
     _running = NO;
+    [WQMKeyAuthenticator endOperation];
     [_tipTimer invalidate];
     _tipTimer = nil;
     [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -649,6 +785,10 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     if ([page isEqualToString:@"first"]) [self showGuide:WQMGuideStateFirst];
     else if ([page isEqualToString:@"running"]) [self showGuide:WQMGuideStateRunning];
     else if ([page isEqualToString:@"risk"]) { [self setEncrypt:NO]; [self showRisk]; }
+    // protect-face | protect-touch | protect-code: the first-time question for each kind of phone.
+    else if ([page isEqualToString:@"protect-face"]) [self showProtectionQuestionFor:WQMDeviceProofFaceID name:WQML(@"PROOF_FACE_ID", @"面容 ID")];
+    else if ([page isEqualToString:@"protect-touch"]) [self showProtectionQuestionFor:WQMDeviceProofTouchID name:WQML(@"PROOF_TOUCH_ID", @"触控 ID")];
+    else if ([page isEqualToString:@"protect-code"]) [self showProtectionQuestionFor:WQMDeviceProofPasscode name:WQML(@"PROOF_PASSCODE", @"锁屏密码")];
     else if ([page isEqualToString:@"progress"] || [page isEqualToString:@"done"]) [self debugProgressEndingInDone:[page isEqualToString:@"done"]];
     else if ([page hasPrefix:@"security"]) {
         [self showChoice];
