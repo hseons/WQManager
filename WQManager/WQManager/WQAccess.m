@@ -1921,13 +1921,19 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
         if (ok) ok = wq_directory_current(srcDir, source) && wq_directory_current(dstDir, destination) && wq_directory_current(stagePath, stage);
         BOOL installed = NO;
         if (ok) {
+            // Under exactly the name the source has (WQMExactPath): through
+            // -fileSystemRepresentation a composed character (é, 한, が) would be
+            // stored decomposed, the copy would be listed under another name than
+            // its source, and the content signature, which covers names, would
+            // describe a tree the app never had.
+            const char *installName = WQMExactPath(name);
             struct stat previous;
-            BOOL exists = fstatat(destination, name.fileSystemRepresentation, &previous, AT_SYMLINK_NOFOLLOW) == 0;
+            BOOL exists = fstatat(destination, installName, &previous, AT_SYMLINK_NOFOLLOW) == 0;
             if (!exists && errno != ENOENT) ok = NO;
             if (ok) {
                 // Swap retains the previous destination at stage/New until the
                 // copy has completed and the new namespace has been flushed.
-                installed = renameatx_np(stage, "New", destination, name.fileSystemRepresentation, exists ? RENAME_SWAP : RENAME_EXCL) == 0;
+                installed = renameatx_np(stage, "New", destination, installName, exists ? RENAME_SWAP : RENAME_EXCL) == 0;
                 ok = installed && fsync(destination) == 0 && fsync(stage) == 0;
             }
         }
@@ -1981,11 +1987,12 @@ BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
         if (errorText) *errorText = error.localizedDescription ?: wq_errno(errno);
         return NO;
     }
+    // The copy gets exactly the name asked for (WQMExactPath), as in wq_copy_contents_impl.
     struct stat existing;
-    BOOL exists = lstat(dst.fileSystemRepresentation, &existing) == 0;
+    BOOL exists = lstat(WQMExactPath(dst), &existing) == 0;
     // Swap when something is already there, so the old copy is never lost
     // before the new one is in place; then drop the old one.
-    if (renamex_np(staged.fileSystemRepresentation, dst.fileSystemRepresentation,
+    if (renamex_np(staged.fileSystemRepresentation, WQMExactPath(dst),
                    exists ? RENAME_SWAP : RENAME_EXCL) != 0) {
         if (errorText) *errorText = wq_errno(errno);
         [fm removeItemAtPath:staged error:nil];

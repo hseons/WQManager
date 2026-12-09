@@ -78,7 +78,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic, copy, readonly) NSString *backupID;
 /// What the unencrypted backup keeps in manifest.plist.
 @property (nonatomic, copy, readonly) NSDictionary *summary;
-/// The content key K. For re-wrapping (export, key reset); wipe copies after use.
+/// The content key K, for re-wrapping (export, key reset): a copy each time, to use and let
+/// go at once. The one this object works with is wiped when the object goes.
 @property (nonatomic, copy, readonly) NSData *contentKey;
 
 /// Folder name under the library that holds encrypted backups.

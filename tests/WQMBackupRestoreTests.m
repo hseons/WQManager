@@ -17,6 +17,8 @@
 #import "WQMEncryptedBackupReader.h"
 #import "WQMKeyChange.h"
 #import "WQMHousekeeping.h"
+#import "WQMFileCopy.h"
+#include <dirent.h>
 #import <stdarg.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
@@ -86,6 +88,21 @@ static void TouchKeepChanging(NSString *copiedFrom) {
     NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:keepChanging];
     [handle seekToEndOfFile]; [handle writeData:[@"+" dataUsingEncoding:NSUTF8StringEncoding]]; [handle closeFile];
 }
+/// Set: copies are installed through -fileSystemRepresentation, as they were before
+/// WQMExactPath: a name with composed characters is then stored decomposed.
+static BOOL rewriteCopiedNames;
+/// As the app's copies are made (wq_copy_contents_impl, wq_copy_entry): aside first, then
+/// renamed into place under exactly the name asked for; never over something there.
+static BOOL InstallCopy(NSString *source, NSString *destination, NSError **error) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *aside = [destination.stringByDeletingLastPathComponent stringByAppendingPathComponent:[@".aside-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    if (![fm copyItemAtPath:source toPath:aside error:error]) return NO;
+    const char *place = rewriteCopiedNames ? destination.fileSystemRepresentation : WQMExactPath(destination);
+    if (renamex_np(aside.fileSystemRepresentation, place, RENAME_EXCL) == 0) return YES;
+    if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:@{NSLocalizedDescriptionKey: @(strerror(errno))}];
+    [fm removeItemAtPath:aside error:nil];
+    return NO;
+}
 BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), NSString **reason) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error;
@@ -94,7 +111,7 @@ BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, N
     if (!children) { if (reason) *reason = error.localizedDescription; return NO; }
     for (NSString *child in children) {
         if ([excluded containsObject:child]) continue;
-        if (![fm copyItemAtPath:[source stringByAppendingPathComponent:child] toPath:[destination stringByAppendingPathComponent:child] error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
+        if (!InstallCopy([source stringByAppendingPathComponent:child], [destination stringByAppendingPathComponent:child], &error)) { if (reason) *reason = error.localizedDescription; return NO; }
         if (consume) consume();
         if (loosenNextCopy) {
             NSString *copied = [destination stringByAppendingPathComponent:child];
@@ -126,7 +143,7 @@ BOOL wq_copy_entry(NSString *source, NSString *destination, NSString **reason) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error;
     [fm removeItemAtPath:destination error:nil];
-    if (![fm copyItemAtPath:source toPath:destination error:&error]) { if (reason) *reason = error.localizedDescription; return NO; }
+    if (!InstallCopy(source, destination, &error)) { if (reason) *reason = error.localizedDescription; return NO; }
     TouchKeepChanging(source);
     return YES;
 }
@@ -426,6 +443,117 @@ static int LaunchChild(NSString *base)
     }
     return 0;
 }
+
+#pragma mark Names with composed characters
+
+// An app that makes its files without Foundation (a game engine, a cross-platform framework,
+// an unpacked archive) stores names like "한글.txt" or "café.txt" composed.
+// -fileSystemRepresentation writes them decomposed; the file system takes either spelling
+// for the same entry but keeps the one it was given. A backup has to keep the bytes: its
+// content signature covers names, and its entry-by-entry check compares listings.
+
+/// Every name under `directory` as stored ("a/b" inside folders), as hex, sorted.
+static NSArray<NSString *> *StoredNames(NSString *directory)
+{
+    NSMutableArray<NSString *> *names = [NSMutableArray new];
+    NSMutableArray<NSArray<NSString *> *> *pending = [NSMutableArray arrayWithObject:@[directory, @""]];
+    while (pending.count) {
+        NSString *path = pending.lastObject[0], *prefix = pending.lastObject[1];
+        [pending removeLastObject];
+        DIR *opened = opendir(path.fileSystemRepresentation);
+        struct dirent *entry;
+        while (opened && (entry = readdir(opened))) {
+            if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+            NSMutableString *name = [prefix mutableCopy];
+            for (const unsigned char *byte = (const unsigned char *)entry->d_name; *byte; byte++) [name appendFormat:@"%02x", *byte];
+            [names addObject:name];
+            if (entry->d_type == DT_DIR) {
+                char below[PATH_MAX];
+                snprintf(below, sizeof(below), "%s/%s", path.fileSystemRepresentation, entry->d_name);
+                [pending addObject:@[[NSFileManager.defaultManager stringWithFileSystemRepresentation:below length:strlen(below)], [name stringByAppendingString:@"/"]]];
+            }
+        }
+        if (opened) closedir(opened);
+    }
+    return [names sortedArrayUsingSelector:@selector(compare:)];
+}
+
+static void RawWrite(NSString *directory, const char *name, const char *text)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s", directory.fileSystemRepresentation, name);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { (void)write(fd, text, strlen(text)); close(fd); }
+}
+
+static void NamesWithComposedCharacters(void)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    const char *korean = "\xed\x95\x9c\xea\xb8\x80", *accented = "caf\xc3\xa9.txt", *kana = "\xe3\x81\x8c.txt";
+    // 0: unencrypted; 1: encrypted; 2: unencrypted, with copies that rewrite names as they did.
+    for (int pass = 0; pass < 3; pass++) {
+        NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"names-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        UseRoots(base);
+        NSString *container = [base stringByAppendingPathComponent:@"NamedContainer"];
+        containerRoot = container;
+        NSString *preferences = [container stringByAppendingPathComponent:@"Library/Preferences"];
+        [fm createDirectoryAtPath:[preferences stringByAppendingPathComponent:@"sub"] withIntermediateDirectories:YES attributes:nil error:nil];
+        char name[PATH_MAX];
+        RawWrite(preferences, "plain.txt", "one");
+        snprintf(name, sizeof(name), "%s.txt", korean);
+        RawWrite(preferences, name, "two");                               // directly under the part
+        RawWrite(preferences, accented, "three");
+        snprintf(name, sizeof(name), "%s/%s-dir", preferences.fileSystemRepresentation, korean);
+        mkdir(name, 0755);                                                // a folder directly under the part
+        RawWrite([fm stringWithFileSystemRepresentation:name length:strlen(name)], "inner.txt", "four");
+        RawWrite([preferences stringByAppendingPathComponent:@"sub"], kana, "five");   // one level down
+        NSArray<NSString *> *before = StoredNames(preferences);
+        Check(before.count == 7, @"the named fixture is in place");
+
+        rewriteCopiedNames = pass == 2;
+        WQMBackupService *service = [WQMBackupService new];
+        service.encrypt = pass == 1;
+        __block WQMBackupRecord *backup = nil;
+        __block BOOL finished = NO;
+        [service backupApp:CrashApp(container) selection:[WQMBackupScopeDescriptor descriptorForPaths:@[@"Library/Preferences"]]
+                    reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; }];
+        NSString *kind = pass == 1 ? @"an encrypted" : @"an unencrypted";
+        Check(Wait(^BOOL{ return finished; }) && backup, [NSString stringWithFormat:@"%@ backup of names with composed characters is made", kind]);
+        if (!backup) { rewriteCopiedNames = NO; continue; }
+
+        if (pass == 2) {
+            // The guard on its own: even a copy listed under another spelling of its source's
+            // name is never taken for an extra and removed.
+            NSArray<NSString *> *held = StoredNames([backup.path stringByAppendingPathComponent:@"Library/Preferences"]);
+            Check(held.count == before.count, [NSString stringWithFormat:@"a copy under another spelling of its name stays in the backup (%lu of %lu entries)",
+                                               (unsigned long)held.count, (unsigned long)before.count]);
+            rewriteCopiedNames = NO;
+            [fm removeItemAtPath:base error:nil];
+            continue;
+        }
+        if (!backup.encrypted) {
+            NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:[backup.path stringByAppendingPathComponent:@"manifest.plist"]];
+            Check(!manifest[@"ChangedDuringBackup"], @"nothing is noted as having kept changing");
+            Check([StoredNames([backup.path stringByAppendingPathComponent:@"Library/Preferences"]) isEqualToArray:before],
+                  @"the backup holds every entry under the bytes of its name");
+        }
+        // The app changes, then is restored.
+        RawWrite(preferences, "plain.txt", "changed");
+        snprintf(name, sizeof(name), "%s/%s.txt", preferences.fileSystemRepresentation, korean);
+        unlink(name);
+        __block BOOL restored = NO;
+        __block NSString *said = nil;
+        finished = NO;
+        [[WQMRestoreService new] restoreBackup:backup toApp:CrashApp(container) targetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restored = success; said = message; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && restored, [NSString stringWithFormat:@"%@ backup of such names restores (%@)", kind, said]);
+        Check([StoredNames(preferences) isEqualToArray:before], @"and the app has every entry back under the bytes of its name");
+        Check([Read([preferences stringByAppendingPathComponent:@"plain.txt"]) isEqualToString:@"one"], @"with the content of the backup");
+        [fm removeItemAtPath:base error:nil];
+    }
+    rewriteCopiedNames = NO;
+}
+
 
 static void KilledWhileRestoring(BOOL encryptedSource)
 {
@@ -1071,6 +1199,7 @@ int main(int argc, char **argv) { @autoreleasepool {
               @"a deleted backup leaves nothing behind once deletion finishes");
         }
     }
+    NamesWithComposedCharacters();
     KilledWhileRestoring(NO);
     KilledWhileRestoring(YES);
     WQMLoadProfileSetCurrent(previous);

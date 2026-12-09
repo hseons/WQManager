@@ -2,6 +2,9 @@
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
 #import "WQManager-Swift.h"
+#import "WQAppsSupport.h"
+#include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 
@@ -49,6 +52,50 @@ static WQMEncryptedEntry *WQMEntry(NSArray<WQMEncryptedEntry *> *entries, NSStri
 {
     for (WQMEncryptedEntry *entry in entries) if ([entry.path isEqualToString:path]) return entry;
     return nil;
+}
+
+/// Every name under `directory` as the bytes the file system stores ("a/b" for what is
+/// inside a folder), sorted.
+static NSArray<NSData *> *WQMStoredNames(NSString *directory)
+{
+    NSMutableArray<NSData *> *names = [NSMutableArray new];
+    NSMutableArray<NSArray *> *pending = [NSMutableArray arrayWithObject:@[[NSData dataWithBytes:directory.fileSystemRepresentation length:strlen(directory.fileSystemRepresentation)], NSData.data]];
+    while (pending.count) {
+        NSData *path = pending.lastObject[0], *prefix = pending.lastObject[1];
+        [pending removeLastObject];
+        NSMutableData *cPath = [path mutableCopy];
+        [cPath appendBytes:"" length:1];
+        DIR *opened = opendir(cPath.bytes);
+        struct dirent *entry;
+        while (opened && (entry = readdir(opened))) {
+            if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+            NSMutableData *name = [prefix mutableCopy];
+            [name appendBytes:entry->d_name length:strlen(entry->d_name)];
+            [names addObject:name];
+            if (entry->d_type != DT_DIR) continue;
+            NSMutableData *below = [path mutableCopy], *under = [name mutableCopy];
+            [below appendBytes:"/" length:1];
+            [below appendBytes:entry->d_name length:strlen(entry->d_name)];
+            [under appendBytes:"/" length:1];
+            [pending addObject:@[below, under]];
+        }
+        if (opened) closedir(opened);
+    }
+    [names sortUsingComparator:^NSComparisonResult(NSData *a, NSData *b) {
+        int order = memcmp(a.bytes, b.bytes, MIN(a.length, b.length));
+        return order < 0 ? NSOrderedAscending : order > 0 ? NSOrderedDescending : [@(a.length) compare:@(b.length)];
+    }];
+    return names;
+}
+
+/// A file made under exactly these name bytes, as an app does that does not go through
+/// Foundation (a game engine, a cross-platform framework, an unpacked archive).
+static void WQMWriteRaw(NSString *directory, const char *name, const char *text)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s", directory.fileSystemRepresentation, name);
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd >= 0) { (void)write(fd, text, strlen(text)); close(fd); }
 }
 
 static NSString *WQMDamagedPath(NSError *error)
@@ -317,6 +364,82 @@ int main(void)
             WQMAssert(![WQMEncryptedBackup isSafeRelativePath:bad], [@"refused path: " stringByAppendingString:bad]);
         }
         WQMAssert([WQMEncryptedBackup isSafeRelativePath:@"Documents/a b/c.txt"], @"ordinary paths are fine");
+
+        // Names with composed characters (é, 한, が) come back byte for byte, and so does
+        // where a link points: the content signature a restore is held to covers both.
+        // -fileSystemRepresentation would store them decomposed, and the restore be refused.
+        {
+            NSString *named = [scratch stringByAppendingPathComponent:@"named"];
+            NSString *documents = [named stringByAppendingPathComponent:@"Documents"];
+            [fm createDirectoryAtPath:documents withIntermediateDirectories:YES attributes:nil error:NULL];
+            const char *accented = "caf\xc3\xa9.txt", *korean = "\xed\x95\x9c\xea\xb8\x80", *kana = "\xe3\x81\x8c.txt";
+            WQMWriteRaw(documents, accented, "one");
+            char folder[PATH_MAX], target[PATH_MAX], link[PATH_MAX];
+            snprintf(folder, sizeof(folder), "%s/%s", documents.fileSystemRepresentation, korean);
+            mkdir(folder, 0755);
+            WQMWriteRaw(@(folder), kana, "two");
+            snprintf(target, sizeof(target), "%s/%s", korean, kana);
+            snprintf(link, sizeof(link), "%s/link", documents.fileSystemRepresentation);
+            symlink(target, link);
+            NSArray<NSData *> *original = WQMStoredNames(documents);
+            WQMAssert(original.count == 4, @"the named fixture is in place");
+            BOOL exists = NO;
+            NSString *signature = WQAppsSupportTreeContentSignature(documents, &exists, NULL);
+            error = nil;
+            NSString *container = [WQMEncryptedBackup writeFromDirectory:named parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                                 library:library staging:staging stats:nil progress:nil error:&error];
+            WQMEncryptedBackup *opened = container ? [WQMEncryptedBackup openAtPath:container deviceKey:deviceKey error:&error] : nil;
+            NSString *restoredNamed = [scratch stringByAppendingPathComponent:@"named-restored"];
+            [fm createDirectoryAtPath:restoredNamed withIntermediateDirectories:YES attributes:nil error:NULL];
+            WQMAssert(opened && [opened restoreToDirectory:restoredNamed progress:nil error:&error],
+                      [NSString stringWithFormat:@"names with composed characters are written and restored (%@)", error]);
+            NSString *restoredDocuments = [restoredNamed stringByAppendingPathComponent:@"Documents"];
+            WQMAssert([WQMStoredNames(restoredDocuments) isEqualToArray:original], @"every name comes back with the bytes it had");
+            char pointed[PATH_MAX] = {0};
+            snprintf(link, sizeof(link), "%s/link", restoredDocuments.fileSystemRepresentation);
+            ssize_t length = readlink(link, pointed, sizeof(pointed) - 1);
+            WQMAssert(length == (ssize_t)strlen(target) && !memcmp(pointed, target, strlen(target)), @"a link points where it did, byte for byte");
+            NSString *restoredSignature = WQAppsSupportTreeContentSignature(restoredDocuments, &exists, NULL);
+            WQMAssert(signature && [restoredSignature isEqualToString:signature],
+                      @"the restored tree has the content signature of the original, so a restore is not refused");
+            // One file taken out alone keeps its name too.
+            WQMEncryptedEntry *single = nil;
+            for (WQMEncryptedEntry *entry in [opened entriesWithError:NULL]) {
+                if (entry.type == WQMEncryptedEntryTypeFile && [entry.path.lastPathComponent hasPrefix:@"caf"]) single = entry;
+            }
+            NSString *alone = [scratch stringByAppendingPathComponent:@"named-alone"];
+            [fm createDirectoryAtPath:alone withIntermediateDirectories:YES attributes:nil error:NULL];
+            WQMAssert(single && [opened extractEntry:single toPath:[alone stringByAppendingPathComponent:single.path.lastPathComponent] error:NULL] &&
+                      [WQMStoredNames(alone).firstObject isEqualToData:[NSData dataWithBytes:accented length:strlen(accented)]],
+                      @"a single extracted file keeps the bytes of its name");
+        }
+
+        // A part that is not there is simply absent (above); one that cannot be looked at
+        // stops the write instead of leaving a container without it.
+        {
+            NSString *odd = [scratch stringByAppendingPathComponent:@"odd"];
+            WQMWrite([odd stringByAppendingPathComponent:@"Documents"], WQMPattern(8, 1));   // a file where a folder is expected
+            NSUInteger published = [fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count;
+            error = nil;
+            WQMAssert(![WQMEncryptedBackup writeFromDirectory:odd parts:@[@"Documents/Inbox"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                      library:library staging:staging stats:nil progress:nil error:&error] &&
+                      error.code == WQMEncryptedBackupErrorIO, @"a part that cannot be looked at stops the write");
+            WQMAssert([fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count == published &&
+                      [fm contentsOfDirectoryAtPath:staging error:NULL].count == 0, @"and nothing is published or left in staging");
+        }
+
+        // K is handed out as a copy; the one the backup works with goes with it.
+        {
+            NSString *any = [WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
+                                                           library:library staging:staging stats:nil progress:nil error:NULL];
+            NSData *handed = nil;
+            @autoreleasepool {
+                WQMEncryptedBackup *held = [WQMEncryptedBackup openAtPath:any deviceKey:deviceKey error:NULL];
+                handed = held.contentKey;
+                WQMAssert(handed.length == 32 && handed != held.contentKey && [handed isEqualToData:held.contentKey], @"K is handed out as a copy");
+            }
+            WQMAssert([WQMEncryptedBackup openAtPath:any contentKey:handed error:NULL] != nil, @"a copy handed out still opens the backup after it is gone");
+        }
 
         [fm removeItemAtPath:scratch error:NULL];
         if (gFailures == 0) fprintf(stdout, "WQMEncryptedBackupTests: all checks passed\n");

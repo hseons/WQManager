@@ -1,5 +1,6 @@
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
+#import "WQMFileCopy.h"
 #import "WQManager-Swift.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <TargetConditionals.h>
@@ -163,6 +164,22 @@ static id WQMOpenMetadata(NSString *path, NSString *label, NSData *contentKey, N
     return plist;
 }
 
+/// Makes `relative` under `root`, with any folder above it that is missing, each under
+/// exactly the name the file table gives (WQMExactPath). `made` remembers what is there.
+static BOOL WQMMakeDirectories(NSString *root, NSString *relative, NSMutableSet<NSString *> *made)
+{
+    if (!relative.length || [made containsObject:relative]) return YES;
+    NSString *path = root, *done = @"";
+    for (NSString *component in [relative componentsSeparatedByString:@"/"]) {
+        path = [path stringByAppendingPathComponent:component];
+        done = done.length ? [NSString stringWithFormat:@"%@/%@", done, component] : component;
+        if ([made containsObject:done]) continue;
+        if (mkdir(WQMExactPath(path), 0755) != 0 && errno != EEXIST) return NO;
+        [made addObject:done];
+    }
+    return YES;
+}
+
 #pragma mark - Extended attributes and other metadata
 
 static NSDictionary<NSString *, NSData *> *WQMReadXattrs(int fd)
@@ -324,11 +341,30 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
 @property (nonatomic, copy, readwrite) NSString *path;
 @property (nonatomic, copy, readwrite) NSString *backupID;
 @property (nonatomic, copy, readwrite) NSDictionary *summary;
-@property (nonatomic, copy, readwrite) NSData *contentKey;
+@property (nonatomic, copy, readwrite) NSData *contentKey;   // stored wipeable, see the accessors
 @property (nonatomic, copy) NSDictionary *header;
 @end
 
 @implementation WQMEncryptedBackup
+@synthesize contentKey = _contentKey;
+
+// K is held once, in memory this object wipes when it goes (§10.2); what -contentKey
+// hands out is a copy for the caller to use and let go.
+- (void)setContentKey:(NSData *)contentKey
+{
+    _contentKey = [contentKey mutableCopy];
+}
+
+- (NSData *)contentKey
+{
+    return [_contentKey copy];
+}
+
+- (void)dealloc
+{
+    NSMutableData *held = (NSMutableData *)_contentKey;
+    if ([held isKindOfClass:NSMutableData.class]) [held resetBytesInRange:NSMakeRange(0, held.length)];
+}
 
 + (NSString *)libraryFolderName
 {
@@ -525,8 +561,15 @@ static double WQMSeconds(uint64_t start)
     close(fd);
     entry.type = WQMEncryptedEntryTypeDirectory;
     [rows addObject:entry.dictionary];
-    NSArray *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:full error:NULL]
-                      sortedArrayUsingSelector:@selector(compare:)];
+    // A folder that cannot be listed is an error: taken as empty, the backup would be
+    // written, checked against its own file table and published without what is in it.
+    NSError *listError = nil;
+    NSArray *listed = [NSFileManager.defaultManager contentsOfDirectoryAtPath:full error:&listError];
+    if (!listed) {
+        if (error) *error = WQMEBError(WQMEncryptedBackupErrorIO, relative, listError);
+        return NO;
+    }
+    NSArray *names = [listed sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *name in names) {
         if (![self walkPath:[relative stringByAppendingPathComponent:name] source:source rows:rows files:files error:error]) return NO;
     }
@@ -632,7 +675,12 @@ static double WQMSeconds(uint64_t start)
             break;
         }
         struct stat info;
-        if (lstat([source stringByAppendingPathComponent:part].fileSystemRepresentation, &info) != 0) continue;
+        if (lstat([source stringByAppendingPathComponent:part].fileSystemRepresentation, &info) != 0) {
+            if (errno == ENOENT) continue;   // the app has no such folder: simply absent
+            if (error) *error = WQMEBPosix(part);
+            ok = NO;
+            break;
+        }
         ok = [self walkPath:part source:source rows:rows files:files error:error];
     }
     stats.walkSeconds = WQMSeconds(walkStart);
@@ -722,7 +770,7 @@ static double WQMSeconds(uint64_t start)
 
 - (NSArray<WQMEncryptedEntry *> *)entriesWithError:(NSError **)error
 {
-    NSDictionary *index = WQMOpenMetadata([self.path stringByAppendingPathComponent:kWQMIndexFile], @"index:", self.contentKey, error);
+    NSDictionary *index = WQMOpenMetadata([self.path stringByAppendingPathComponent:kWQMIndexFile], @"index:", _contentKey, error);
     NSArray *rows = [index isKindOfClass:NSDictionary.class] ? index[@"Entries"] : nil;
     if (![rows isKindOfClass:NSArray.class]) {
         if (index && error) *error = WQMEBError(WQMEncryptedBackupErrorDamaged, kWQMIndexFile, nil);
@@ -776,7 +824,7 @@ static double WQMSeconds(uint64_t start)
     }
     NSData *digest = nil;
     NSError *cryptoError = nil;
-    NSNumber *length = [WQMCrypto decryptStreamFrom:input to:output key:WQMDerive(self.contentKey, @"file:", WQMUTF8(entry.blockID))
+    NSNumber *length = [WQMCrypto decryptStreamFrom:input to:output key:WQMDerive(_contentKey, @"file:", WQMUTF8(entry.blockID))
                                              digest:&digest progress:progress error:&cryptoError];
     close(input);
     if (!length) {
@@ -797,7 +845,7 @@ static double WQMSeconds(uint64_t start)
         if (error) *error = WQMEBError(WQMEncryptedBackupErrorFormat, entry.path, nil);
         return NO;
     }
-    int output = open(destination.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int output = open(WQMExactPath(destination), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (output < 0) {
         if (error) *error = WQMEBPosix(destination);
         return NO;
@@ -808,7 +856,7 @@ static double WQMSeconds(uint64_t start)
         if (error) *error = WQMEBPosix(destination);
         ok = NO;
     }
-    if (!ok) unlink(destination.fileSystemRepresentation);
+    if (!ok) unlink(WQMExactPath(destination));
     return ok;
 }
 
@@ -833,11 +881,13 @@ static double WQMSeconds(uint64_t start)
     NSArray<WQMEncryptedEntry *> *sorted = [entries sortedArrayUsingComparator:^NSComparisonResult(WQMEncryptedEntry *a, WQMEncryptedEntry *b) {
         return [a.path compare:b.path];
     }];
+    // Every entry is made under exactly the name the file table holds (WQMExactPath): the
+    // content signature the restore is held to covers names, byte for byte.
+    NSMutableSet<NSString *> *made = [NSMutableSet new];
     // Folders first, then files, links last: nothing is written through a link.
     for (WQMEncryptedEntry *entry in sorted) {
         if (entry.type != WQMEncryptedEntryTypeDirectory) continue;
-        if (![manager createDirectoryAtPath:[destination stringByAppendingPathComponent:entry.path]
-                withIntermediateDirectories:YES attributes:nil error:NULL]) {
+        if (!WQMMakeDirectories(destination, entry.path, made)) {
             if (error) *error = WQMEBPosix(entry.path);
             return NO;
         }
@@ -845,8 +895,8 @@ static double WQMSeconds(uint64_t start)
     for (WQMEncryptedEntry *entry in sorted) {
         if (entry.type != WQMEncryptedEntryTypeFile) continue;
         NSString *target = [destination stringByAppendingPathComponent:entry.path];
-        [manager createDirectoryAtPath:target.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
-        int output = open(target.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        (void)WQMMakeDirectories(destination, entry.path.stringByDeletingLastPathComponent, made);
+        int output = open(WQMExactPath(target), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (output < 0) {
             if (error) *error = WQMEBPosix(entry.path);
             return NO;
@@ -859,18 +909,19 @@ static double WQMSeconds(uint64_t start)
     for (WQMEncryptedEntry *entry in sorted) {
         if (entry.type != WQMEncryptedEntryTypeLink) continue;
         NSString *target = [destination stringByAppendingPathComponent:entry.path];
-        [manager createDirectoryAtPath:target.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
-        if (symlink(entry.linkTarget.fileSystemRepresentation, target.fileSystemRepresentation) != 0) {
+        (void)WQMMakeDirectories(destination, entry.path.stringByDeletingLastPathComponent, made);
+        // Where the link points is kept byte for byte too: the signature covers it.
+        if (symlink(WQMExactPath(entry.linkTarget), WQMExactPath(target)) != 0) {
             if (error) *error = WQMEBPosix(entry.path);
             return NO;
         }
         struct timespec times[2] = {{0, UTIME_OMIT}, {(time_t)entry.modifiedSeconds, entry.modifiedNanoseconds}};
-        if (utimensat(AT_FDCWD, target.fileSystemRepresentation, times, AT_SYMLINK_NOFOLLOW) != 0) [failed addObject:entry.path];
+        if (utimensat(AT_FDCWD, WQMExactPath(target), times, AT_SYMLINK_NOFOLLOW) != 0) [failed addObject:entry.path];
     }
     // Folder attributes last, deepest first: writing inside changes a folder's time.
     for (WQMEncryptedEntry *entry in sorted.reverseObjectEnumerator) {
         if (entry.type != WQMEncryptedEntryTypeDirectory) continue;
-        int fd = open([destination stringByAppendingPathComponent:entry.path].fileSystemRepresentation,
+        int fd = open(WQMExactPath([destination stringByAppendingPathComponent:entry.path]),
                       O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (fd < 0) {
             [failed addObject:entry.path];
@@ -911,7 +962,7 @@ static double WQMSeconds(uint64_t start)
 
 - (BOOL)replaceSummary:(NSDictionary *)summary error:(NSError **)error
 {
-    NSData *sealed = WQMSealMetadata(summary, @"summary:", self.contentKey, error);
+    NSData *sealed = WQMSealMetadata(summary, @"summary:", _contentKey, error);
     if (!sealed || !WQMReplaceFile([self.path stringByAppendingPathComponent:kWQMSummaryFile], sealed, error)) return NO;
     self.summary = summary;
     return YES;

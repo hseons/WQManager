@@ -140,7 +140,12 @@ static NSArray<NSString *> *WQMBackupSettleCopy(NSString *source, NSString *dest
             NSString *from = [source stringByAppendingPathComponent:relative];
             NSString *to = [destination stringByAppendingPathComponent:relative];
             if (!sourceFacts[relative]) {
-                [fm removeItemAtPath:to error:nil];
+                // Only what the source really no longer has. A copy listed under another
+                // spelling of its source's name (composed or decomposed characters name the
+                // same entry to the file system) is not an extra: removing it would leave
+                // the backup without that entry, noted as one that "kept changing".
+                struct stat gone;
+                if (lstat(from.fileSystemRepresentation, &gone) != 0 && errno == ENOENT) [fm removeItemAtPath:to error:nil];
             } else {
                 NSString *copyError = nil;
                 if (!wq_copy_entry(from, to, &copyError))
