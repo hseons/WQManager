@@ -82,7 +82,9 @@ clang \
 clang \
   -fobjc-arc \
   -fblocks \
+  -fmodules \
   -I"$SOURCE_DIR" \
+  -I"$SWIFT_OUT" \
   -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" \
   "$SOURCE_DIR/WQMAppModel.m" \
@@ -91,7 +93,9 @@ clang \
   "$SOURCE_DIR/WQMOperationStore.m" \
   -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" "$SOURCE_DIR/WQMBackupArchiveService.m" \
   "$ROOT/tests/WQMBackupArchiveTests.m" \
-  "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" -o "$OUTPUT_DIR/WQMBackupArchiveTests"
+  "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" \
+  "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication -framework Security -L"$SWIFT_LIBS" \
+  -o "$OUTPUT_DIR/WQMBackupArchiveTests"
 
 "$OUTPUT_DIR/WQMBackupArchiveTests"
 

@@ -32,7 +32,9 @@ NSString *WQMBackupCannotDoReason(WQMBackupRecord *backup, WQMBackupAction actio
         case WQMBackupActionVerify:
             return nil;
         case WQMBackupActionDelete:
-            // Protection is what keeps a backup from being deleted by mistake.
+            // Protection is what keeps a backup from being deleted by mistake. An encrypted one
+            // whose key is lost can no longer be opened, nor its protection turned off: it may go.
+            if (backup.encrypted && WQMBackupEncryptionKeyLost()) return nil;
             return backup.protectedBackup ? WQML(@"BACKUP_DETAIL_DELETE_PROTECTED", @"先关闭「重要备份」才能删除") : nil;
         case WQMBackupActionBrowse:
         case WQMBackupActionFindFiles:

@@ -1663,6 +1663,7 @@
 "BACKUP_DETAIL_COPY_HINT" = "位置可在右上角 ⋯ 里复制。";
 "BACKUP_DETAIL_KEY_LOST" = "这台手机的加密密钥已丢失，打不开这份备份";
 "BACKUP_DETAIL_KEY_LOST_LINE" = "已加密 · 密钥已丢失，打不开";
+"DELETE_BACKUP_PROTECTED_UNOPENABLE" = "这份备份设为了重要备份，但加密密钥已丢失，已经打不开了。";
 
 /* 新建备份：选 App 页（0.7.1） */
 "BACKUP_PICKER_HAS_BACKUPS" = "已有 %lu 份 · 最近 %@";

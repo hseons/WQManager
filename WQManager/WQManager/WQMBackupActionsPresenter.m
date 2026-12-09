@@ -10,6 +10,7 @@
 #import "WQMRestoreConfirmationPresenter.h"
 #import "WQAccess.h"
 #import "WQMBackupArchiveService.h"
+#import "WQMBackupCapability.h"
 #import "WQMBackupDetailViewController.h"
 #import "WQMBackupListCells.h"
 #import "WQMBackupStore.h"
@@ -430,9 +431,10 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)confirmDeleteBackup:(WQMBackupRecord *)backup
 {
-    if (backup.protectedBackup) {
-        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_PROTECTED", @"重要备份已保护")
-                                         message:WQML(@"BACKUP_PROTECTED_DELETE", @"请先取消重要备份保护，再删除这份备份。")];
+    // The same rule as the greyed row: protection blocks it unless the backup can no longer be opened.
+    NSString *reason = WQMBackupCannotDoReason(backup, WQMBackupActionDelete);
+    if (reason) {
+        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_PROTECTED", @"重要备份已保护") message:reason];
         return;
     }
     NSString *operation = [@"delete-backup:" stringByAppendingString:backup.path];
@@ -443,6 +445,11 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                                  WQML(@"DELETE_BACKUP_MESSAGE",
                                       @"将永久删除 %@ 的 %@ 备份。\n\n删除后无法恢复。"),
                                  backup.displayName, backup.scopeName];
+    if (backup.protectedBackup) {
+        // Only an encrypted backup whose key is lost gets here while protected: say so.
+        confirmation.scopeMessage = [confirmation.scopeMessage stringByAppendingFormat:@"\n\n%@",
+            WQML(@"DELETE_BACKUP_PROTECTED_UNOPENABLE", @"这份备份设为了重要备份，但加密密钥已丢失，已经打不开了。")];
+    }
     confirmation.continueTitle = WQML(@"CONTINUE", @"继续");
     confirmation.continueStyle = UIAlertActionStyleDestructive;
     confirmation.finalTitle = WQML(@"DELETE_BACKUP_FINAL_TITLE", @"最终确认：删除备份");

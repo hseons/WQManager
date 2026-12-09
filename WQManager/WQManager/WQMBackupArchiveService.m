@@ -1,5 +1,6 @@
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupStore.h"
+#import "WQMKeyStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMOperationStore.h"
 #import "WQAppsSupport.h"
@@ -331,7 +332,10 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
                                                          @"备份记录无效")));
             return;
         }
-        if (verified.protectedBackup) {
+        // Protection keeps a backup from being deleted, except an encrypted one whose key is
+        // lost: it can no longer be opened, nor can its protection be turned off. The key is
+        // read here, not taken from the page.
+        if (verified.protectedBackup && !(verified.encrypted && WQMKeyStore.state == WQMKeyStoreStateLost)) {
             finish(NO, WQMArchiveError(8, WQML(@"BACKUP_PROTECTED_DELETE", @"请先取消重要备份保护，再删除这份备份。")));
             return;
         }

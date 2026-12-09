@@ -48,6 +48,15 @@ int main(void) { @autoreleasepool {
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
         Check(WQMBackupCanDo(backup, all[i]), @"a lost key does not touch a backup that is not encrypted");
     }
+    // Protected and encrypted, key lost: neither protection nor anything else can be changed, so it may go.
+    backup.encrypted = YES;
+    backup.protectedBackup = YES;
+    Check(WQMBackupCanDo(backup, WQMBackupActionDelete), @"a protected encrypted backup whose key is lost can be deleted");
+    Check(!WQMBackupCanDo(backup, WQMBackupActionProtect), @"its protection still cannot be turned off");
+    backup.encrypted = NO;
+    Check(!WQMBackupCanDo(backup, WQMBackupActionDelete), @"a lost key does not lift protection from a backup that is not encrypted");
     WQMBackupCapabilitySetKeyLostForTesting(NO);
+    backup.encrypted = YES;
+    Check(!WQMBackupCanDo(backup, WQMBackupActionDelete), @"with the key, protection still blocks deleting an encrypted backup");
     [fm removeItemAtPath:root error:nil];
 } printf("WQM backup capability tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }
