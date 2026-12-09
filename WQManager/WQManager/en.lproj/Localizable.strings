@@ -1612,3 +1612,5 @@
 "WORKBENCH_EMPTY_DETAIL" = "Empty now, and not in the backup";
 "WORKBENCH_UNKNOWN_BADGE" = "Unknown";
 "RESTORE_ERROR_TARGET_BUSY" = "The app's data changed after it was saved; it may still be running in the background. Swipe it away in the app switcher and try again.";
+"WORKBENCH_TODAY" = "Today";
+"WORKBENCH_YESTERDAY" = "Yesterday";

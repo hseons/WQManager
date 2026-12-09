@@ -1612,3 +1612,5 @@
 "WORKBENCH_EMPTY_DETAIL" = "现在是空的，备份里也没有";
 "WORKBENCH_UNKNOWN_BADGE" = "未知";
 "RESTORE_ERROR_TARGET_BUSY" = "保存当前数据之后，App 的数据又变了，它可能还在后台运行。从多任务里划掉它，再试一次。";
+"WORKBENCH_TODAY" = "今天";
+"WORKBENCH_YESTERDAY" = "昨天";
