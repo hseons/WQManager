@@ -533,6 +533,7 @@ static BOOL WQMSyncDirectory(NSString *path)
             @"SourceInode": @(app.containerInode),
         } mutableCopy];
         if (excludedPaths.count) manifest[@"ExcludedPaths"] = excludedPaths;
+        if (self.safetyFor.length) manifest[@"SafetyFor"] = self.safetyFor;
         if (changedDuringBackup.count) {
             manifest[@"ChangedDuringBackupCount"] = @(changedDuringBackup.count);
             manifest[@"ChangedDuringBackup"] = changedDuringBackup.count > 200
@@ -548,13 +549,29 @@ static BOOL WQMSyncDirectory(NSString *path)
 
         WQMBackupRecord *record = nil;
         NSString *finalPath = nil;
-        BOOL encrypt = self.encrypt && self.origin != WQMBackupOriginSafety;
+        BOOL encrypt = self.encrypt && self.origin != WQMBackupOriginSafety && !self.destinationPath.length;
         [self reportPhase:WQMBackupPhaseCopy fraction:1];
         [self reportPhase:WQMBackupPhaseCheck fraction:1];
         if (!failure && encrypt) {
             // Encrypted: the plaintext copy never enters the library (§6.7 step 3).
             record = [self encryptStaging:staging app:app load:load report:report failure:&failure];
             if (record) finalPath = record.path;
+        } else if (!failure && self.destinationPath.length) {
+            // A given place (a restore's safety backup): exactly there, never next to something.
+            root = self.destinationPath.stringByDeletingLastPathComponent;
+            finalPath = self.destinationPath;
+            if (![fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&fileError]) {
+                failure = fileError.localizedDescription ?: WQML(@"BACKUP_ERROR_SYNC", @"无法将备份写入磁盘");
+                finalPath = nil;
+            } else if (rename(staging.fileSystemRepresentation, finalPath.fileSystemRepresentation) != 0) {
+                failure = [NSString stringWithFormat:WQML(@"BACKUP_ERROR_PUBLISH", @"无法发布备份（errno %d）"), errno];
+                finalPath = nil;   // something else was there: not ours to remove
+            } else {
+                (void)WQMSyncDirectory(root);
+                NSString *validationError = nil;
+                record = [WQMBackupRecord recordAtPath:finalPath error:&validationError];
+                if (!record) failure = validationError ?: WQML(@"BACKUP_ERROR_VALIDATION", @"备份校验失败");
+            }
         } else if (!failure) {
             if (![fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&fileError]) {
                 failure = fileError.localizedDescription ?: WQML(@"BACKUP_ERROR_SYNC", @"无法将备份写入磁盘");
@@ -588,7 +605,7 @@ static BOOL WQMSyncDirectory(NSString *path)
             return;
         }
 
-        [WQMBackupStore registerBackup:record origin:self.origin safetyFor:nil];
+        [WQMBackupStore registerBackup:record origin:self.origin safetyFor:self.safetyFor];
         wq_log(@"backup %@: OK (%@%@)", app.bundleIdentifier, encrypt ? @"encrypted " : @"", finalPath);
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         finish(record, nil);

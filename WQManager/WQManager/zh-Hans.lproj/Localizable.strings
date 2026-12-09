@@ -1507,3 +1507,22 @@
 "SECURITY_PAGE_5_TEXT" = "建议设置恢复密码，并开启面容 ID 验证。";
 "SECURITY_TITLE" = "加密如何保护数据";
 "SECURITY_OK" = "知道了";
+
+/* Restoring encrypted backups (0.7.1, S4b) */
+"RESTORE_ERROR_OTHER_KEY" = "这份备份是用另一台手机或另一个密钥加密的，无法在这里打开。";
+"RESTORE_ERROR_ENCRYPTED_DAMAGED" = "加密备份已损坏或被改动，没有恢复。";
+"RESTORE_ERROR_DECRYPT" = "无法读取加密备份：%@";
+"RESTORE_ERROR_KEY_LOST" = "这台手机的加密密钥已丢失，无法打开加密备份。";
+"RESTORE_ERROR_KEY_FAILED" = "无法取得加密密钥：%@";
+"RESTORE_ERROR_DECRYPT_SPACE" = "可用空间不足以解密：需要 %@，当前 %@。未修改目标 App。";
+"RECOVERY_UNTRUSTED_SAFETYFOR" = "清单里的恢复标识不符";
+"RECOVERY_UNTRUSTED_REGISTRY" = "登记表里没有这份安全备份，或它已被改动";
+"RECOVERY_UNTRUSTED_SOURCE" = "它不是从这个 App 容器备份的";
+"RECOVERY_ERROR_SAFETY_UNTRUSTED" = "找到的安全备份不能用来回滚：%@。";
+"RECOVERY_UNTRUSTED_NOT_SAFETY" = "它不是自动安全备份";
+"RESTORE_SAFETY_NO_SPACE" = "可用空间不足";
+"RESTORE_SAFETY_NO_KEY" = "取不到加密密钥";
+"RESTORE_PROGRESS_KEEP_SAFETY" = "正在加密安全备份…";
+"RESTORE_SAFETY_PLAIN_NOTE" = "安全备份未能加密（%@），已以未加密的形式保留。";
+"RESTORE_PROGRESS_DECRYPT" = "正在解密并校验备份…";
+"ENCRYPTED_BACKUP_LIMITED" = "加密备份暂时只能恢复和删除。";

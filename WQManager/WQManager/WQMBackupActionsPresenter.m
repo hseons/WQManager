@@ -101,8 +101,13 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
     __weak typeof(self) weakSelf = self;
     __weak UIViewController *weakHost = host;
     if (backup.encrypted) {
-        // S4a: encrypted backups can be made, listed and deleted; reading them comes with S4b.
-        sheet.message = [sheet.message stringByAppendingFormat:@"\n%@", WQML(@"ENCRYPTED_BACKUP_NOT_YET", @"加密备份暂不支持这项操作。")];
+        // S4b-1: encrypted backups can be restored; browsing, checking and the rest follow (S4b-3).
+        sheet.message = [sheet.message stringByAppendingFormat:@"\n%@",
+                         WQML(@"ENCRYPTED_BACKUP_LIMITED", @"加密备份暂时只能恢复和删除。")];
+        [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *action) {
+            [weakSelf openWorkbenchForBackups:@[backup]];
+        }]];
         if (!backup.protectedBackup) {
             [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"DELETE_BACKUP", @"删除备份") style:UIAlertActionStyleDestructive
                                                     handler:^(__unused UIAlertAction *action) { [weakSelf confirmDeleteBackup:backup]; }]];

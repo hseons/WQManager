@@ -26,6 +26,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL encrypt;
 /// How the new backup is registered (§9.3): Local, or Safety before a restore.
 @property (nonatomic) WQMBackupOrigin origin;
+/// A safety backup's RestoreID, written into the manifest and the registry (§9.3).
+@property (nonatomic, copy, nullable) NSString *safetyFor;
+/// Publish the plaintext backup at exactly this path (which must not exist) instead of
+/// the library: a restore keeps its safety backup in Staging/Safety-<RestoreID> (§9.1).
+@property (nonatomic, copy, nullable) NSString *destinationPath;
 /// Phase and how far it is (0–1), on the main queue. Fractions only grow.
 @property (nonatomic, copy, nullable) void (^phaseHandler)(WQMBackupPhase phase, double fraction);
 

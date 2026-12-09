@@ -15,8 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Everything in the staging area last changed before this launch: what interrupted
 /// backups left (plaintext copies, half-written containers). Cleared at once rather than
 /// after an hour (docs/BACKUP_ENCRYPTION_PLAN.md §6.7 step 5); work started in this
-/// launch is newer and stays.
-+ (void)removeStagingIn:(nullable NSString *)stagingRoot changedBefore:(NSDate *)cutoff;
+/// launch is newer and stays. A Safety-<RestoreID> folder a journal in `recoveryRoot`
+/// names is kept: an interrupted restore rolls back from it (§9.1, §9.3).
++ (void)removeStagingIn:(nullable NSString *)stagingRoot keepingFor:(nullable NSString *)recoveryRoot
+          changedBefore:(NSDate *)cutoff;
 
 /// Testable core. Only entries older than `maxAge` are removed.
 + (void)runWithStagingRoot:(nullable NSString *)stagingRoot

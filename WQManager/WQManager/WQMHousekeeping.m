@@ -13,7 +13,7 @@
     NSDate *launched = NSDate.date;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [self removeLegacyDiagnosticsIn:documents];
-        [self removeStagingIn:stagingRoot changedBefore:launched];
+        [self removeStagingIn:stagingRoot keepingFor:recoveryRoot changedBefore:launched];
         [self runWithStagingRoot:stagingRoot
                     recoveryRoot:recoveryRoot
                    temporaryRoot:temporaryRoot
@@ -42,11 +42,29 @@
     [WQMSharedInbox purgeStaleItemsOlderThan:maxAge freedBytes:NULL];
 }
 
-+ (void)removeStagingIn:(NSString *)stagingRoot changedBefore:(NSDate *)cutoff
+/// Safety-<RestoreID> folders a restore journal still names: the only copy a rollback,
+/// or the move into the library after a finished restore, can use (§9.1, §9.3).
++ (NSSet<NSString *> *)journaledStagingNamesIn:(NSString *)recoveryRoot
+{
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:recoveryRoot error:nil] ?: @[]) {
+        if (![name.pathExtension isEqualToString:@"plist"] || [name hasPrefix:@"."]) continue;
+        NSDictionary *journal = [NSDictionary dictionaryWithContentsOfFile:[recoveryRoot stringByAppendingPathComponent:name]];
+        id restoreID = [journal isKindOfClass:NSDictionary.class] ? journal[@"RestoreID"] : nil;
+        if ([restoreID isKindOfClass:NSString.class] && [[NSUUID alloc] initWithUUIDString:restoreID]) {
+            [names addObject:[@"Safety-" stringByAppendingString:restoreID]];
+        }
+    }
+    return names;
+}
+
++ (void)removeStagingIn:(NSString *)stagingRoot keepingFor:(NSString *)recoveryRoot changedBefore:(NSDate *)cutoff
 {
     if (!stagingRoot.length || !cutoff) return;
     NSFileManager *fm = NSFileManager.defaultManager;
+    NSSet<NSString *> *kept = recoveryRoot.length ? [self journaledStagingNamesIn:recoveryRoot] : [NSSet set];
     for (NSString *name in [fm contentsOfDirectoryAtPath:stagingRoot error:nil] ?: @[]) {
+        if ([kept containsObject:name]) continue;
         NSString *path = [stagingRoot stringByAppendingPathComponent:name];
         NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate];
         if ([modified isKindOfClass:NSDate.class] && [modified compare:cutoff] == NSOrderedAscending) {

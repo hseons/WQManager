@@ -409,12 +409,20 @@ int main(void) { @autoreleasepool {
         Check(Wait(^BOOL{ return finished; }) && !verified && impacts.count == 0, @"changed backup bytes fail verification");
     }
     {
-        // Safety backups made before restores are registered as such and stay plaintext.
-        NSUInteger safeties = 0;
+        // A finished restore moves its safety backup from staging into the library, encrypted,
+        // registered as safety with its RestoreID (§9.1 step 6, §9.3).
+        NSUInteger safeties = 0, sealedSafeties = 0;
         for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
-            if (record.origin == WQMBackupOriginSafety) { safeties++; Check(!record.encrypted, @"safety backups stay plaintext"); }
+            if (record.origin != WQMBackupOriginSafety) continue;
+            safeties++;
+            WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:record.path];
+            if (record.encrypted && [[NSUUID alloc] initWithUUIDString:entry.safetyFor ?: @""]) sealedSafeties++;
         }
-        Check(safeties > 0, @"restores register their safety backups as safety");
+        Check(safeties > 0 && sealedSafeties == safeties,
+              @"restores keep their safety backups in the library, encrypted and registered with the RestoreID");
+        NSPredicate *restoreStaging = [NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'Restore-' OR SELF BEGINSWITH 'Safety-'"];
+        Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil]
+                  filteredArrayUsingPredicate:restoreStaging].count == 0, @"finished restores leave nothing in staging");
 
         // An encrypted backup: container in _encrypted, registered, listed without a key, deletable.
         // Its own container: the cases above leave links and moved folders in the shared one.
@@ -464,11 +472,119 @@ int main(void) { @autoreleasepool {
               [[WQMBackupRecord encryptedRecordAtPath:sealed.path].displayName isEqual:@"已加密的备份"],
               @"a changed container is unverified and shows nothing about itself");
         [original writeToFile:summaryPath atomically:YES];
-        __block BOOL restoredEncrypted = YES;
+        // Restoring it (§9.1): decrypted into staging and checked, with a safety backup first.
+        NSString *sealedValue = [sealedRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
+        Write(sealedValue, @"changed after the backup");
+        __block BOOL inspected = NO;
+        __block NSDictionary<NSString *, NSNumber *> *sealedImpacts = nil;
+        finished = NO;
+        [WQMRestoreService inspectBackup:listed targetApp:sealedApp
+            completion:^(BOOL ok, NSDictionary<NSString *, NSNumber *> *result, NSString *message) {
+            inspected = ok; sealedImpacts = result; finished = YES;
+        }];
+        Check(Wait(^BOOL{ return finished; }) && inspected &&
+              [sealedImpacts[@"Library/Preferences"] isEqual:@(WQMRestorePartImpactReplace)] &&
+              [listed.parts isEqual:@[@"Library/Preferences"]],
+              @"the workbench check decrypts and verifies an encrypted backup and lists its parts");
+        __block BOOL restoredEncrypted = NO;
         finished = NO;
         [[WQMRestoreService new] restoreBackup:listed toApp:sealedApp targetConfirmedClosed:NO progress:nil
-            completion:^(BOOL success, NSString *message, NSError *error) { restoredEncrypted = success; finished = YES; }];
-        Check(Wait(^BOOL{ return finished; }) && !restoredEncrypted, @"restoring an encrypted backup is refused until S4b");
+            completion:^(BOOL success, NSString *message, NSError *error) {
+            restoredEncrypted = success; finished = YES;
+            if (!success) fprintf(stderr, "encrypted restore error: %s\n", message.UTF8String);
+        }];
+        Check(Wait(^BOOL{ return finished; }) && restoredEncrypted && [Read(sealedValue) isEqual:@"sealed value"],
+              @"an encrypted backup restores");
+        Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil]
+                  filteredArrayUsingPredicate:restoreStaging].count == 0,
+              @"neither the decrypted copy nor the staged safety backup is left in staging");
+        WQMBackupRecord *keptSafety = nil;
+        for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
+            if (record.encrypted && record.origin == WQMBackupOriginSafety && [record.bundleIdentifier isEqual:@"com.fixture.sealed"]) keptSafety = record;
+        }
+        Check(keptSafety && [[NSUUID alloc] initWithUUIDString:[WQMBackupRegistry entryForPath:keptSafety.path].safetyFor ?: @""],
+              @"the safety backup of an encrypted restore is encrypted into the library with its RestoreID");
+
+        // A changed block: refused before the app is touched.
+        NSString *blocks = [sealed.path stringByAppendingPathComponent:@"data"];
+        NSString *block = nil;
+        for (NSString *leaf in [NSFileManager.defaultManager subpathsOfDirectoryAtPath:blocks error:nil]) {
+            BOOL directory = NO;
+            NSString *candidate = [blocks stringByAppendingPathComponent:leaf];
+            if ([NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&directory] && !directory) { block = candidate; break; }
+        }
+        NSData *blockData = block ? [NSData dataWithContentsOfFile:block] : nil;
+        Check(blockData.length > 0, @"the encrypted backup has a data block");
+        if (blockData.length) {
+            NSMutableData *flipped = [blockData mutableCopy];
+            ((uint8_t *)flipped.mutableBytes)[flipped.length - 1] ^= 1;
+            [flipped writeToFile:block atomically:YES];
+            Write(sealedValue, @"must stay");
+            finished = NO; restoredEncrypted = YES;
+            [[WQMRestoreService new] restoreBackup:listed toApp:sealedApp targetConfirmedClosed:NO progress:nil
+                completion:^(BOOL success, NSString *message, NSError *error) { restoredEncrypted = success; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && !restoredEncrypted && [Read(sealedValue) isEqual:@"must stay"],
+                  @"a changed encrypted backup is refused and the app is left alone");
+            [blockData writeToFile:block atomically:YES];
+            Check([[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil]
+                      filteredArrayUsingPredicate:restoreStaging].count == 0, @"a refused restore leaves nothing in staging");
+        }
+
+        // Apply and rollback both fail: the journal names a RestoreID and the safety backup
+        // waits in Staging/Safety-<RestoreID>.
+        failTargetCopies = 2; finished = NO;
+        [[WQMRestoreService new] restoreBackup:listed toApp:sealedApp targetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && [WQMRestoreService activeRecoverySummary] != nil,
+              @"an interrupted encrypted restore keeps its journal");
+        NSString *recoveryRoot = [base stringByAppendingPathComponent:@"Recovery"];
+        NSString *journalFile = nil;
+        NSDictionary *journal = nil;
+        for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:recoveryRoot error:nil]) {
+            NSDictionary *candidate = [NSDictionary dictionaryWithContentsOfFile:[recoveryRoot stringByAppendingPathComponent:name]];
+            if ([candidate[@"State"] isEqual:@"Active"]) { journal = candidate; journalFile = [recoveryRoot stringByAppendingPathComponent:name]; }
+        }
+        NSString *restoreID = journal[@"RestoreID"];
+        NSString *stagedSafety = restoreID ? [WQMBackupStorage.stagingPath stringByAppendingPathComponent:[@"Safety-" stringByAppendingString:restoreID]] : nil;
+        Check(stagedSafety && [NSFileManager.defaultManager fileExistsAtPath:stagedSafety],
+              @"the journal's RestoreID names the safety backup waiting in staging");
+        __block BOOL recovered = YES;
+        void (^recover)(void) = ^{
+            finished = NO; recovered = YES;
+            [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:NO progress:nil
+                completion:^(BOOL success, NSString *message, NSError *error) { recovered = success; finished = YES; }];
+        };
+        if (stagedSafety) {
+            // Not in the registry (put there by someone else): not a rollback source.
+            WQMBackupRegistryEntry *stagedEntry = [WQMBackupRegistry entryForPath:stagedSafety];
+            [WQMBackupRegistry removeEntryForPath:stagedSafety];
+            recover();
+            Check(Wait(^BOOL{ return finished; }) && !recovered && [WQMRestoreService activeRecoverySummary] != nil,
+                  @"a staged safety backup the registry does not list is refused");
+            if (stagedEntry) [WQMBackupRegistry registerEntry:stagedEntry];
+            // The journal says where to look only through its RestoreID: another one finds nothing.
+            NSMutableDictionary *forged = [journal mutableCopy];
+            forged[@"RestoreID"] = NSUUID.UUID.UUIDString;
+            [forged writeToFile:journalFile atomically:YES];
+            recover();
+            Check(Wait(^BOOL{ return finished; }) && !recovered, @"a journal with another RestoreID finds no safety backup");
+            [journal writeToFile:journalFile atomically:YES];
+            // A safety backup whose manifest names another restore is refused too.
+            NSString *manifestPath = [stagedSafety stringByAppendingPathComponent:@"manifest.plist"];
+            NSData *manifestBytes = [NSData dataWithContentsOfFile:manifestPath];
+            NSMutableDictionary *other = [[NSDictionary dictionaryWithContentsOfFile:manifestPath] mutableCopy];
+            other[@"SafetyFor"] = NSUUID.UUID.UUIDString;
+            [other writeToFile:manifestPath atomically:YES];
+            recover();
+            Check(Wait(^BOOL{ return finished; }) && !recovered, @"a safety backup made for another restore is refused");
+            [manifestBytes writeToFile:manifestPath atomically:YES];
+            // Registered, its own RestoreID, this container: the rollback goes through.
+            recover();
+            Check(Wait(^BOOL{ return finished; }) && recovered && [Read(sealedValue) isEqual:@"must stay"] &&
+                  [WQMRestoreService activeRecoverySummary] == nil, @"the interrupted encrypted restore rolls back from its staged safety backup");
+            Check(![NSFileManager.defaultManager fileExistsAtPath:stagedSafety],
+                  @"after the rollback the safety backup moves out of staging");
+        }
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];

@@ -81,10 +81,21 @@ int main(void)
         NSString *earlierContainer = WQMMakeDirectory(staging, @"Encrypt-earlier", 60);
         NSDate *launched = [NSDate dateWithTimeIntervalSinceNow:-30];
         NSString *current = WQMMakeDirectory(staging, @".incomplete-current", 0);
-        [WQMHousekeeping removeStagingIn:staging changedBefore:launched];
+        // A restore interrupted in an earlier run: its journal names Safety-<RestoreID>.
+        NSString *restoreID = NSUUID.UUID.UUIDString, *orphanID = NSUUID.UUID.UUIDString;
+        NSString *journals = WQMMakeDirectory(root, @"RecoveryNow", 0);
+        [@{@"Format": @"WQMRestoreJournal", @"State": @"Active", @"RestoreID": restoreID}
+            writeToFile:[journals stringByAppendingPathComponent:@"j.plist"] atomically:YES];
+        NSString *journaledSafety = WQMMakeDirectory(staging, [@"Safety-" stringByAppendingString:restoreID], 60);
+        NSString *orphanSafety = WQMMakeDirectory(staging, [@"Safety-" stringByAppendingString:orphanID], 60);
+        NSString *decrypted = WQMMakeDirectory(staging, [@"Restore-" stringByAppendingString:restoreID], 60);
+        [WQMHousekeeping removeStagingIn:staging keepingFor:journals changedBefore:launched];
         WQMAssert(![fm fileExistsAtPath:earlierCopy] && ![fm fileExistsAtPath:earlierContainer],
                   @"staging from before this launch is cleared at once, whatever its age");
         WQMAssert([fm fileExistsAtPath:current], @"staging of this launch is kept");
+        WQMAssert([fm fileExistsAtPath:journaledSafety], @"a safety backup a journal names is kept for the rollback");
+        WQMAssert(![fm fileExistsAtPath:orphanSafety], @"a safety backup no journal names is removed");
+        WQMAssert(![fm fileExistsAtPath:decrypted], @"a decrypted copy left by an interrupted restore is removed");
 
         // Diagnostics left in Documents by 0.7.0 go; everything else stays.
         NSString *documents = WQMMakeDirectory(root, @"Documents", 0);

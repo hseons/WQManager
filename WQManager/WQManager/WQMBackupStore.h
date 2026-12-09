@@ -31,6 +31,13 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 @property (nonatomic) BOOL encrypted;
 /// Checked against the registry each time the record is loaded.
 @property (nonatomic) WQMBackupOrigin origin;
+/// The RestoreID a safety backup was made for (manifest "SafetyFor"); nil otherwise.
+/// Never trusted alone: a rollback also checks the registry (§9.3).
+@property (nonatomic, copy, nullable) NSString *safetyFor;
+/// The app container the backup was read from (manifest SourceDevice and SourceInode);
+/// 0 when the manifest does not say.
+@property (nonatomic) long long sourceDevice;
+@property (nonatomic) unsigned long long sourceInode;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

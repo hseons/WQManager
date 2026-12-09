@@ -1507,3 +1507,22 @@
 "SECURITY_PAGE_5_TEXT" = "Set a recovery password and turn on Face ID verification.";
 "SECURITY_TITLE" = "How Encryption Protects Your Data";
 "SECURITY_OK" = "Got It";
+
+/* Restoring encrypted backups (0.7.1, S4b) */
+"RESTORE_ERROR_OTHER_KEY" = "This backup was encrypted on another iPhone or with another key and cannot be opened here.";
+"RESTORE_ERROR_ENCRYPTED_DAMAGED" = "The encrypted backup is damaged or was changed. Nothing was restored.";
+"RESTORE_ERROR_DECRYPT" = "Could not read the encrypted backup: %@";
+"RESTORE_ERROR_KEY_LOST" = "This iPhone's encryption key is gone, so encrypted backups cannot be opened.";
+"RESTORE_ERROR_KEY_FAILED" = "Could not get the encryption key: %@";
+"RESTORE_ERROR_DECRYPT_SPACE" = "Not enough free space to decrypt: needs %@, %@ available. The app was not changed.";
+"RECOVERY_UNTRUSTED_SAFETYFOR" = "its restore identifier does not match";
+"RECOVERY_UNTRUSTED_REGISTRY" = "it is not registered as this restore's safety backup, or it was changed";
+"RECOVERY_UNTRUSTED_SOURCE" = "it was not backed up from this app container";
+"RECOVERY_ERROR_SAFETY_UNTRUSTED" = "The safety backup found cannot be used to roll back: %@.";
+"RECOVERY_UNTRUSTED_NOT_SAFETY" = "it is not an automatic safety backup";
+"RESTORE_SAFETY_NO_SPACE" = "not enough free space";
+"RESTORE_SAFETY_NO_KEY" = "the encryption key is unavailable";
+"RESTORE_PROGRESS_KEEP_SAFETY" = "Encrypting the safety backup…";
+"RESTORE_SAFETY_PLAIN_NOTE" = "The safety backup could not be encrypted (%@) and was kept unencrypted.";
+"RESTORE_PROGRESS_DECRYPT" = "Decrypting and checking the backup…";
+"ENCRYPTED_BACKUP_LIMITED" = "Encrypted backups can only be restored or deleted for now.";

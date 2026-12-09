@@ -128,6 +128,11 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     record.protectedBackup = WQAppsSupportIsBool(manifest[@"Protected"]) && [manifest[@"Protected"] boolValue];
     record.reason = [manifest[@"Reason"] isKindOfClass:NSString.class]
         ? manifest[@"Reason"] : @"";
+    record.safetyFor = [manifest[@"SafetyFor"] isKindOfClass:NSString.class] && [manifest[@"SafetyFor"] length]
+        ? manifest[@"SafetyFor"] : nil;
+    record.sourceDevice = [manifest[@"SourceDevice"] isKindOfClass:NSNumber.class] ? [manifest[@"SourceDevice"] longLongValue] : 0;
+    record.sourceInode = [manifest[@"SourceInode"] isKindOfClass:NSNumber.class]
+        ? [manifest[@"SourceInode"] unsignedLongLongValue] : 0;
     record.parts = canonical;
     record.partHashes = hashes;
     record.systemVersion = [manifest[@"SystemVersion"] isKindOfClass:NSString.class]
