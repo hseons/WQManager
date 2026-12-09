@@ -1054,20 +1054,18 @@
     XCUIElement *cancel = [app.buttons matchingPredicate:closeSearch].firstMatch;
     if (cancel.exists) [cancel tap];
 
-    // One app's page: its versions, the restore center and file recovery for it.
+    // One app's page: its numbers, its backups on a timeline, and file recovery for it.
     group = [table.cells matchingIdentifier:@"backups.group"].firstMatch;
     XCTAssertTrue([group waitForExistenceWithTimeout:10]);
     NSString *name = [group.label componentsSeparatedByString:@"，"].firstObject;
     [group tap];
-    XCTAssertTrue([app.tables[@"app.backups.table"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.scrollViews[@"app.backups.scroll"] waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     XCTAssertTrue([app.staticTexts[name] exists], @"the page is about %@", name);
-    XCTAssertTrue([app.cells matchingIdentifier:@"backups.backup"].firstMatch.exists);
+    XCTAssertTrue(app.otherElements[@"app.backups.stats"].exists, @"count, size and latest in one card");
+    XCUIElement *newest = [app descendantsMatchingType:XCUIElementTypeAny][@"app.backups.version.0"];
+    XCTAssertTrue([newest waitForExistenceWithTimeout:10], @"the newest backup on the timeline");
+    XCTAssertFalse(app.buttons[@"app.backups.workbench"].exists, @"the page is the timeline itself: no restore center button");
     [self attachScreenshot:app name:@"backups-app-page"];
-    XCUIElement *workbench = app.buttons[@"app.backups.workbench"];
-    XCTAssertTrue(workbench.exists);
-    [workbench tap];
-    XCTAssertTrue([app.cells[@"restore.version.0"] waitForExistenceWithTimeout:10]);
-    [app.navigationBars.buttons.firstMatch tap];
     XCUIElement *find = app.buttons[@"app.backups.find-files"];
     XCTAssertTrue([find waitForExistenceWithTimeout:10]);
     [find tap];
@@ -1199,7 +1197,7 @@
         }
         if ([identifier isEqualToString:@"app.overview.backups"]) {
             // The tile opens this app's own backups page on the Backups tab.
-            XCTAssertTrue([app.tables[@"app.backups.table"] waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+            XCTAssertTrue([app.scrollViews[@"app.backups.scroll"] waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
             [app.tabBars.buttons[@"应用"] tap];
         } else if (app.otherElements[@"space.lens.screen"].exists) {
             [app.buttons[@"上一级"] tap];
