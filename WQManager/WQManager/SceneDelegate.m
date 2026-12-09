@@ -29,9 +29,7 @@
 #import "WQMRestoreService.h"
 #import "WQMStorageService.h"
 #import "WQMBackupStore.h"
-#if DEBUG
 #import "WQMLongOperationBanner.h"
-#endif
 
 @interface SceneDelegate ()
 
