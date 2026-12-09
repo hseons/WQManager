@@ -1,4 +1,5 @@
 #import "WQMRestoreFlowViewController.h"
+#import "WQMKeyAuthenticator.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
 #import "WQMRestoreService.h"
@@ -300,7 +301,7 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     hold.releaseTitle = WQML(@"RESTORE_FLOW_HOLD_DONE", @"开始恢复");
     hold.enabled = [self mayStart];
     hold.accessibilityIdentifier = @"restoreFlow.hold";
-    hold.completed = ^{ [weakSelf run]; };
+    hold.completed = ^{ [weakSelf verifyThen:@selector(run)]; };
     [views addObject:hold];
     [views addObject:WQMFlowButton(WQML(@"CANCEL", @"取消"), NO, ^{ [weakSelf closeTapped]; })];
     UIStackView *page = [self column:views];
@@ -332,7 +333,7 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
                                 12.5, UIFontWeightRegular, UIColor.secondaryLabelColor);
     [views addObject:why];
     [views addObject:self.spacer];
-    UIButton *back = WQMFlowButton(WQML(@"RESTORE_REPAIR_ACTION", @"退回恢复前的样子"), YES, ^{ [weakSelf runRepair]; });
+    UIButton *back = WQMFlowButton(WQML(@"RESTORE_REPAIR_ACTION", @"退回恢复前的样子"), YES, ^{ [weakSelf verifyThen:@selector(runRepair)]; });
     back.enabled = [self mayStart];
     back.accessibilityIdentifier = @"restoreFlow.repair";
     [views addObject:back];
@@ -361,8 +362,27 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     return YES;
 }
 
+/// With verification on, the owner is asked once; that covers opening the backup and keeping
+/// what is there now (§5.4).
+- (void)verifyThen:(SEL)action
+{
+    __weak typeof(self) weakSelf = self;
+    [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_RESTORE", @"恢复加密的备份")
+                                       completion:^(BOOL allowed, NSError *error) {
+        typeof(self) self = weakSelf;
+        if (!self) return;
+        if (!allowed) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+            return;
+        }
+        if (action == @selector(run)) [self run];
+        else [self runRepair];
+    }];
+}
+
 - (void)endRunning
 {
+    [WQMKeyAuthenticator endOperation];
     _running = NO;
     self.modalInPresentation = NO;
     [UIApplication sharedApplication].idleTimerDisabled = NO;

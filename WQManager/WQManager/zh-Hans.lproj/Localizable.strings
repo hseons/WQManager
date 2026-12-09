@@ -1622,3 +1622,33 @@
 "ENCRYPT_EXISTING_ALREADY" = "这份备份已经加密。";
 "ENCRYPT_EXISTING_PENDING" = "上次中断的恢复还要用这份备份，修复之后再加密。";
 "ENCRYPT_EXISTING_DAMAGED" = "备份内容与清单不一致，没有加密。";
+
+/* Encryption verification (S5) */
+"PROOF_FACE_ID" = "面容 ID";
+"PROOF_TOUCH_ID" = "触控 ID";
+"PROOF_PASSCODE" = "锁屏密码";
+"VERIFY_TITLE" = "没有通过验证";
+"VERIFY_CANCELLED" = "没有验证，未打开加密备份。";
+"VERIFY_NO_PASSCODE" = "这台手机没有设置锁屏密码。";
+"VERIFY_FAILED" = "验证没有通过。";
+"VERIFY_REASON_BACKUP" = "创建加密的备份";
+"VERIFY_REASON_RESTORE" = "恢复加密的备份";
+"VERIFY_REASON_INSPECT" = "检查加密的备份";
+"VERIFY_REASON_TURN_ON" = "开启加密备份的验证";
+"NO_PASSCODE_TITLE" = "这台手机没有设置锁屏密码";
+"NO_PASSCODE_DETAIL" = "备份的保护会变弱。建议在 设置 › 面容 ID 与密码 中设置。";
+"PROTECT_TITLE" = "保护加密的备份";
+"PROTECT_SUBTITLE" = "第一次加密前，选一下要不要多一道验证";
+"PROTECT_ROW_1" = "查看或恢复前，先验证%@";
+"PROTECT_ROW_1_DETAIL" = "也可以用锁屏密码";
+"PROTECT_ROW_1_PASSCODE" = "每次操作验证一次";
+"PROTECT_ROW_2" = "别人拿到你解锁的手机，也打不开";
+"PROTECT_ROW_2_DETAIL" = "只有你本人能打开加密的备份";
+"PROTECT_ROW_3" = "平时看列表不用验证";
+"PROTECT_ROW_3_DETAIL" = "随时可以在设置里更改";
+"PROTECT_ON" = "开启（推荐）";
+"PROTECT_LATER" = "暂不使用";
+"PROTECT_OFF_TITLE" = "不使用%@保护？";
+"PROTECT_OFF_MESSAGE" = "别人拿到你解锁的手机时，可以直接打开加密的备份。";
+"PROTECT_OFF_CONFIRM" = "不使用";
+"KEY_CREATE_FAILED_TITLE" = "没能创建加密密钥";
