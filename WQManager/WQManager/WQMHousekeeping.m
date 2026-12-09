@@ -9,7 +9,9 @@
     NSString *stagingRoot = WQMBackupStorage.stagingPath;
     NSString *recoveryRoot = WQMBackupStorage.recoveryPath;
     NSString *temporaryRoot = NSTemporaryDirectory();
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [self removeLegacyDiagnosticsIn:documents];
         [self runWithStagingRoot:stagingRoot
                     recoveryRoot:recoveryRoot
                    temporaryRoot:temporaryRoot
@@ -36,6 +38,20 @@
     [self sweepDirectory:temporaryRoot prefix:@"WQMSharedImport-" suffix:nil maxAge:maxAge];
     [self sweepDirectory:temporaryRoot prefix:@"WQMInspect-" suffix:nil maxAge:maxAge];
     [WQMSharedInbox purgeStaleItemsOlderThan:maxAge freedBytes:NULL];
+}
+
++ (void)removeLegacyDiagnosticsIn:(NSString *)documents
+{
+    if (!documents.length) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:documents error:nil] ?: @[]) {
+        BOOL diagnostic = [name isEqualToString:@"perf-latest.log"] || [name isEqualToString:@"scan-diag-latest.log"] ||
+            [name isEqualToString:@"icon-cache-sample.isdata"] ||
+            ([name hasPrefix:@"icon-diag-"] && [name hasSuffix:@".log"]) ||
+            ([name hasPrefix:@"icon-dump-"] && [name hasSuffix:@".bin"]) ||
+            ([name hasPrefix:@"icon-result-"] && [name hasSuffix:@".png"]);
+        if (diagnostic) [fm removeItemAtPath:[documents stringByAppendingPathComponent:name] error:nil];
+    }
 }
 
 + (void)sweepDirectory:(NSString *)directory

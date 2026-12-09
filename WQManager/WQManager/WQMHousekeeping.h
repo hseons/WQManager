@@ -8,6 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)runAtLaunch;
 
+/// Diagnostics 0.7.0 wrote to Documents, where the Files app shows them. They
+/// are written to Library/Caches since 0.7.1 (docs/BACKUP_ENCRYPTION_PLAN.md §10.3).
++ (void)removeLegacyDiagnosticsIn:(nullable NSString *)documents;
+
 /// Testable core. Only entries older than `maxAge` are removed.
 + (void)runWithStagingRoot:(nullable NSString *)stagingRoot
               recoveryRoot:(nullable NSString *)recoveryRoot

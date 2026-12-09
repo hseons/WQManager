@@ -75,6 +75,16 @@ int main(void)
         WQMAssert([fm fileExistsAtPath:freshDataExport], @"fresh data export dir should be kept");
         WQMAssert([fm fileExistsAtPath:unrelated], @"unrelated temp content must be kept");
 
+        // Diagnostics left in Documents by 0.7.0 go; everything else stays.
+        NSString *documents = WQMMakeDirectory(root, @"Documents", 0);
+        for (NSString *name in @[@"perf-latest.log", @"scan-diag-latest.log", @"icon-diag-20261201.log",
+                                 @"icon-dump-com.example.bin", @"icon-result-com.example.png", @"notes.txt", @"run-probe"]) {
+            [@"x" writeToFile:[documents stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        [WQMHousekeeping removeLegacyDiagnosticsIn:documents];
+        NSArray *left = [[fm contentsOfDirectoryAtPath:documents error:nil] sortedArrayUsingSelector:@selector(compare:)];
+        WQMAssert([left isEqualToArray:@[@"notes.txt", @"run-probe"]], @"only 0.7.0 diagnostics are removed from Documents");
+
         [fm removeItemAtPath:root error:nil];
 
         if (gFailures == 0) fprintf(stdout, "WQMHousekeepingTests: all checks passed\n");
