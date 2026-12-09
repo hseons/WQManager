@@ -1,4 +1,5 @@
 #import "WQMCleanConfirmViewController.h"
+#import "WQMAppIconView.h"
 #import "WQMAppIconService.h"
 #import "WQMCacheService.h"
 #import "WQMLanguageManager.h"
@@ -203,21 +204,12 @@
         WQMCleanItem *item = _items[index];
         [names addObject:item.name ?: item.bundleIdentifier ?: @""];
         if (index >= 6) continue;
-        UIImageView *icon = [[UIImageView alloc] initWithImage:
-            [WQMAppIconService iconForBundleIdentifier:item.bundleIdentifier displayName:item.name]];
-        icon.contentMode = UIViewContentModeScaleAspectFill;
-        icon.layer.cornerRadius = 8;
-        icon.layer.cornerCurve = kCACornerCurveContinuous;
-        icon.layer.borderWidth = 2;
-        icon.layer.borderColor = UIColor.systemBackgroundColor.CGColor;
-        // The ring between icons follows the sheet's background when the appearance changes.
-        [icon registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(UIImageView *view, __unused UITraitCollection *previous) {
-            view.layer.borderColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
-        }];
-        icon.clipsToBounds = YES;
-        [icon.widthAnchor constraintEqualToConstant:32].active = YES;
-        [icon.heightAnchor constraintEqualToConstant:32].active = YES;
+        WQMAppIconView *icon = [[WQMAppIconView alloc] initWithSide:32];
+        icon.cornerRatio = 8.0 / 32;
+        // The ring between overlapping icons is the sheet's background, in light and dark.
+        icon.borderWidth = 2;
+        icon.borderColor = UIColor.systemBackgroundColor;
+        [icon showBundleIdentifier:item.bundleIdentifier displayName:item.name];
         [icons addArrangedSubview:icon];
     }
     if (_items.count > 6) {

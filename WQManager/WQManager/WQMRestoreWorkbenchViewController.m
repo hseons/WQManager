@@ -1,4 +1,5 @@
 #import "WQMRestoreWorkbenchViewController.h"
+#import "WQMAppIconView.h"
 #import "WQMKeyAuthenticator.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
@@ -176,13 +177,9 @@ static UILabel *WQMWorkbenchSection(NSString *text)
     WQMBackupRecord *first = _backups.firstObject;
     NSString *bundleID = _app.bundleIdentifier ?: first.bundleIdentifier;
     NSString *name = _app.displayName ?: first.displayName ?: bundleID;
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[WQMAppIconService iconForBundleIdentifier:bundleID displayName:name]];
-    icon.layer.cornerRadius = 14;
-    icon.layer.cornerCurve = kCACornerCurveContinuous;
-    icon.clipsToBounds = YES;
-    [icon.widthAnchor constraintEqualToConstant:58].active = YES;
-    [icon.heightAnchor constraintEqualToConstant:58].active = YES;
-    [WQMAppIconService requestIconForBundleIdentifier:bundleID displayName:name];
+    WQMAppIconView *icon = [[WQMAppIconView alloc] initWithSide:58];
+    icon.cornerRatio = 14.0 / 58;
+    [icon showBundleIdentifier:bundleID displayName:name];
     NSString *count = [NSString localizedStringWithFormat:WQML(@"BACKUP_RECOVERY_VERSION_COUNT", @"%lu 份备份"), (unsigned long)_backups.count];
     NSString *line = _restore ? [NSString stringWithFormat:@"%@ · %@", count, WQML(@"WORKBENCH_PICK_TIME", @"选一个时间点恢复")]
                               : [NSString stringWithFormat:@"%@ · %@", count, WQML(@"WORKBENCH_VIEW_ONLY", @"从「应用」打开这个 App 才能恢复")];

@@ -261,10 +261,6 @@ static BOOL WQMUIHidesFixtureSpinner(void);
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard:)];
     dismissTap.cancelsTouchesInView = NO;
     [self.tableView addGestureRecognizer:dismissTap];
-    [NSNotificationCenter.defaultCenter addObserver:self
-                                           selector:@selector(appIconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification
-                                             object:nil];
     // 从备份页恢复或回滚后，索引里的体积已经过期：标记一下，回到本页时重扫，
     // 免得用户看到恢复前的旧数字。
     [NSNotificationCenter.defaultCenter addObserver:self
@@ -516,6 +512,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     WQMAppCacheSnapshot *cache = [WQMAppCache load];
     if (cache.apps.count) {
         _apps = cache.apps;
+        [WQMAppIconService prewarmIconsForBundleIdentifiers:[_apps valueForKey:@"bundleIdentifier"]];
         _cacheLoadedAt = cache.updatedAt;
         _scanning = NO;
         _status = [self cacheStatusForDate:cache.updatedAt];
@@ -600,6 +597,8 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         self->_scanCancellation = nil;
         if (result.apps.count && !result.cancelled) {
             self->_apps = result.apps;
+            // Every icon ready on disk before another page needs it.
+            [WQMAppIconService prewarmIconsForBundleIdentifiers:[result.apps valueForKey:@"bundleIdentifier"]];
             self->_status = result.status;
             self->_statusStale = NO;
             self->_cacheLoadedAt = NSDate.date;
@@ -792,20 +791,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             break;
         }
     }
-}
-
-- (void)appIconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length) return;
-    NSUInteger index = [_visibleApps indexOfObjectPassingTest:
-        ^BOOL(WQMAppModel *app, NSUInteger __unused idx, BOOL *__unused stop) {
-            return [app.bundleIdentifier isEqualToString:bundleIdentifier];
-        }];
-    if (index == NSNotFound || index >= (NSUInteger)[self.tableView numberOfRowsInSection:0]) return;
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
-    WQMAppRowCell *cell = (WQMAppRowCell *)[self.tableView cellForRowAtIndexPath:indexPath];
-    if (cell) [cell refreshIconWithApp:_visibleApps[index]];
 }
 
 - (void)reloadAppListForDataChange
@@ -1502,8 +1487,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     if (![cell isKindOfClass:WQMAppRowCell.class] || indexPath.row >= (NSInteger)_visibleApps.count ||
         !_animatedApps) return;
     WQMAppModel *app = _visibleApps[(NSUInteger)indexPath.row];
-    [WQMAppIconService requestIconForBundleIdentifier:app.bundleIdentifier
-                                          displayName:app.displayName];
     NSString *key = app.bundleIdentifier.length ? app.bundleIdentifier : app.containerPath;
     if ([_animatedApps containsObject:key]) return;
     [_animatedApps addObject:key];

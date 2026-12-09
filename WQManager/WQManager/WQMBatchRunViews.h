@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "WQMBackupQueue.h"
+#import "WQMAppIconView.h"
 
 @class WQMAppModel;
 
@@ -7,9 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Pieces of the batch backup's run page (mu/WQManager-批量备份进度与结果-demo-v3.html).
 
-/// An app icon as a rounded square, from the icon service (a letter tile until it loads).
-@interface WQMBatchAppIconView : UIImageView
-- (instancetype)initWithSide:(CGFloat)side;
+/// An app icon as a rounded square (the shared WQMAppIconView, which asks for it and follows it).
+@interface WQMBatchAppIconView : WQMAppIconView
 - (void)showApp:(nullable WQMAppModel *)app;
 @end
 

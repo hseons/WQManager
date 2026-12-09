@@ -258,8 +258,6 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     [self installCleanBar];
     self.refreshControl = [UIRefreshControl new];
     [self.refreshControl addTarget:self action:@selector(scan) forControlEvents:UIControlEventValueChanged];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appIconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contentSizeDidChange)
                                                name:UIContentSizeCategoryDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(operationStoreDidChange:)
@@ -756,24 +754,6 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         }];
     } else {
         [self.tableView performBatchUpdates:update completion:announce];
-    }
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
-{
-    if (indexPath.row >= (NSInteger)_eligible.count) return;
-    WQMCleanItem *item = _eligible[(NSUInteger)indexPath.row];
-    [WQMAppIconService requestIconForBundleIdentifier:item.bundleIdentifier displayName:item.name];
-}
-
-- (void)appIconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length) return;
-    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
-        if (indexPath.row >= (NSInteger)_eligible.count) continue;
-        if (![_eligible[(NSUInteger)indexPath.row].bundleIdentifier isEqualToString:bundleIdentifier]) continue;
-        [(WQMCleanerRowCell *)[self.tableView cellForRowAtIndexPath:indexPath] refreshIcon];
     }
 }
 

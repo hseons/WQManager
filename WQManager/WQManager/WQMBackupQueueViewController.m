@@ -38,8 +38,6 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 @property (nonatomic, readonly) BOOL available;
 - (void)configureWithApp:(nullable WQMAppModel *)app checked:(BOOL)checked available:(BOOL)available;
 - (void)setChecked:(BOOL)checked animated:(BOOL)animated;
-/// The icon came in: replace the skeleton (or keep the final letter tile).
-- (void)refreshIcon;
 @end
 
 @implementation WQMBatchTile {
@@ -106,12 +104,6 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
     return self;
 }
 
-- (void)refreshIcon
-{
-    if (!self.appKey.length) return;
-    [_disc showIconForBundleIdentifier:self.appKey displayName:_displayName animated:YES];
-}
-
 - (void)configureWithApp:(WQMAppModel *)app checked:(BOOL)checked available:(BOOL)available
 {
     self.transform = CGAffineTransformIdentity;
@@ -130,10 +122,8 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
     self.userInteractionEnabled = available;
     self.isAccessibilityElement = YES;
     _displayName = [app.displayName copy];
-    // The grid asks for its own icons: apps never shown on the Apps tab had none
-    // cached and stayed letter tiles. Loading shows a skeleton; the icon pops in.
+    // The disc asks for the icon and follows it: a skeleton while loading, then it pops in.
     [_disc showIconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName animated:NO];
-    [WQMAppIconService requestIconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
     _nameLabel.text = app.displayName;
     _sizeLabel.text = !WQMBatchAppAvailable(app) ? WQML(@"BATCH_RESTRICTED", @"受限")
         : (app.sizeKnown ? WQMFormatBytes(app.dataSize) : (app.formattedSize ?: @"—"));
@@ -409,29 +399,9 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 
 #pragma mark View
 
-/// Only the tiles on screen that show this app change; the grid is not reloaded.
-- (void)iconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length || !self.isViewLoaded) return;
-    if (_showingRun) {
-        [self updateRunHeader];
-        for (NSIndexPath *path in self.tableView.indexPathsForVisibleRows) [self configureRunCellAtIndexPath:path];
-        return;
-    }
-    for (UITableViewCell *cell in self.tableView.visibleCells) {
-        if (![cell isKindOfClass:WQMBatchGridCell.class]) continue;
-        for (WQMBatchTile *tile in ((WQMBatchGridCell *)cell).tiles) {
-            if ([tile.appKey isEqualToString:bundleIdentifier]) [tile refreshIcon];
-        }
-    }
-}
-
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(iconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification object:nil];
     self.title = WQML(@"BATCH_BACKUP", @"批量备份");
     WQMInstallLeadingTitle(self);
     self.view.tintColor = WQMTheme.accentColor;

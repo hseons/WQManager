@@ -1,4 +1,5 @@
 #import "WQMAppBackupsViewController.h"
+#import "WQMAppIconView.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMBackupCapability.h"
@@ -22,7 +23,7 @@
     WQMBackupActionsPresenter *_actions;
     UIScrollView *_scroll;
     UIStackView *_content;
-    UIImageView *_icon;
+    WQMAppIconView *_icon;
     UIView *_emptyTitleView;
 }
 
@@ -87,14 +88,11 @@
     _actions = [[WQMBackupActionsPresenter alloc] initWithHost:self];
     __weak typeof(self) weakSelf = self;
     _actions.changeHandler = ^{ [weakSelf reloadBackups]; };
-    [WQMAppIconService requestIconForBundleIdentifier:_bundleIdentifier displayName:_displayName];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
                                                name:WQMBackupStoreDidChangeNotification object:nil];
     // A key found lost turns encrypted backups into "cannot be opened".
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
                                                name:WQMKeyStoreDidChangeNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(iconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification object:nil];
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
     [self rebuild];
     [self reloadBackups];
@@ -113,12 +111,6 @@
     CGFloat top = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
     UIView *titleView = top > 70 ? nil : _emptyTitleView;
     if (self.navigationItem.titleView != titleView) self.navigationItem.titleView = titleView;
-}
-
-- (void)iconDidResolve:(NSNotification *)notification
-{
-    if (![notification.userInfo[WQMAppIconBundleIdentifierKey] isEqual:_bundleIdentifier]) return;
-    _icon.image = [WQMAppIconService iconForBundleIdentifier:_bundleIdentifier displayName:_displayName];
 }
 
 - (BOOL)largeText
@@ -194,13 +186,9 @@
 - (UIView *)header
 {
     BOOL large = [self largeText];
-    _icon = [[UIImageView alloc] initWithImage:[WQMAppIconService iconForBundleIdentifier:_bundleIdentifier displayName:_displayName]];
-    _icon.contentMode = UIViewContentModeScaleAspectFit;
-    _icon.layer.cornerRadius = 15;
-    _icon.layer.cornerCurve = kCACornerCurveContinuous;
-    _icon.clipsToBounds = YES;
-    [_icon.widthAnchor constraintEqualToConstant:62].active = YES;
-    [_icon.heightAnchor constraintEqualToConstant:62].active = YES;
+    _icon = [[WQMAppIconView alloc] initWithSide:62];
+    _icon.cornerRatio = 15.0 / 62;
+    [_icon showBundleIdentifier:_bundleIdentifier displayName:_displayName];
 
     UILabel *name = WQMFlowLabel(_displayName, 24, UIFontWeightBold, WQMTheme.textPrimaryColor);
     name.font = WQMScaledFont(24, UIFontWeightBold, UIFontTextStyleTitle1, 44);

@@ -1,4 +1,5 @@
 //
+#import "WQMAppIconView.h"
 //  WQMAppPickerViewController.m
 //  WQManager
 //
@@ -24,7 +25,7 @@ static const CGFloat kWQMPickerIconSide = 44;
 /// One app: its icon at a fixed size with a hairline round it, the name, "size · Bundle ID",
 /// and, when it has backups, how many and how recent (mu/WQManager-新建备份选App-demo.html).
 @interface WQMAppPickerCell : UITableViewCell
-@property (nonatomic, strong, readonly) UIImageView *iconView;
+@property (nonatomic, strong, readonly) WQMAppIconView *iconView;
 - (void)configureWithApp:(WQMAppModel *)app backups:(nullable NSArray *)backups;
 @end
 
@@ -48,12 +49,12 @@ static const CGFloat kWQMPickerIconSide = 44;
         self.separatorInset = UIEdgeInsetsMake(0, 14 + kWQMPickerIconSide + 12, 0, 0);
 
         // The icons come rounded: the view only adds the hairline, so nothing is clipped.
-        _iconView = [UIImageView new];
-        _iconView.contentMode = UIViewContentModeScaleAspectFit;
-        _iconView.layer.cornerRadius = round(kWQMPickerIconSide * 0.225);
-        _iconView.layer.cornerCurve = kCACornerCurveContinuous;
-        _iconView.layer.borderWidth = 0.5;
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        // Fixed at 44 pt with a hairline: the icon swaps itself in when it arrives, the row is
+        // never reloaded for it (scrolling stays smooth).
+        _iconView = [[WQMAppIconView alloc] initWithSide:kWQMPickerIconSide];
+        _iconView.cornerRatio = 0.225;
+        _iconView.borderWidth = 0.5;
+        _iconView.borderColor = UIColor.separatorColor;
 
         _name = [UILabel new];
         _name.font = WQMScaledFont(16, UIFontWeightSemibold, UIFontTextStyleBody, 26);
@@ -108,8 +109,6 @@ static const CGFloat kWQMPickerIconSide = 44;
         NSLayoutConstraint *iconTop = [_iconView.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:10];
         [NSLayoutConstraint activateConstraints:@[
             [_iconView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14],
-            [_iconView.widthAnchor constraintEqualToConstant:kWQMPickerIconSide],
-            [_iconView.heightAnchor constraintEqualToConstant:kWQMPickerIconSide],
             [_iconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
             iconTop,
             [_texts.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12],
@@ -125,11 +124,9 @@ static const CGFloat kWQMPickerIconSide = 44;
     return self;
 }
 
-/// The hairline is a layer colour: resolve it for light or dark. Larger text puts the
-/// size and the Bundle ID on lines of their own.
+/// Larger text puts the size and the Bundle ID on lines of their own.
 - (void)traitsDidChange
 {
-    _iconView.layer.borderColor = [UIColor.separatorColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
     _line.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _line.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentFirstBaseline;
@@ -146,7 +143,7 @@ static const CGFloat kWQMPickerIconSide = 44;
     _name.text = name;
     _size.text = app.sizeKnown ? app.formattedSize : WQML(@"APP_SIZE_UNKNOWN", @"大小未知");
     _identifier.text = app.bundleIdentifier ?: @"";
-    _iconView.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
+    [_iconView showBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
     NSUInteger count = [backups.firstObject unsignedIntegerValue];
     NSString *backupText = nil;
     if (count) {
@@ -177,12 +174,8 @@ static const CGFloat kWQMPickerIconSide = 44;
 @property (nonatomic, copy, nullable) void (^completion)(WQMAppModel *app);
 @property (nonatomic, copy) NSArray<WQMAppModel *> *apps;
 @property (nonatomic, copy) NSArray<WQMAppModel *> *visibleApps;
-/// Row of each visible app by Bundle ID, to find the row an icon belongs to.
-@property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *visibleRows;
 /// Backups of each app by Bundle ID: @[count, newest date].
 @property (nonatomic, copy) NSDictionary<NSString *, NSArray *> *backupsByApp;
-/// Icons already asked for while the page is open: each is asked for once.
-@property (nonatomic, strong) NSMutableSet<NSString *> *requestedIcons;
 @property (nonatomic, copy) NSString *query;
 @property (nonatomic, copy) NSString *scanStatus;
 @property (nonatomic) BOOL loaded;
@@ -205,9 +198,7 @@ static const CGFloat kWQMPickerIconSide = 44;
         _completion = [completion copy];
         _apps = @[];
         _visibleApps = @[];
-        _visibleRows = @{};
         _backupsByApp = @{};
-        _requestedIcons = [NSMutableSet new];
         _query = @"";
         _scanStatus = @"";
     }
@@ -246,10 +237,6 @@ static const CGFloat kWQMPickerIconSide = 44;
     self.countLabel.adjustsFontForContentSizeCategory = YES;
     self.countLabel.textColor = WQMTheme.textSecondaryColor;
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(iconDidResolve:)
-                                                 name:WQMAppIconDidResolveNotification
-                                               object:nil];
 
     [self loadCachedApps];
 #if DEBUG
@@ -398,11 +385,6 @@ static NSDictionary<NSString *, NSArray *> *WQMPickerBackupsByApp(void)
         }
         self.visibleApps = matches;
     }
-    NSMutableDictionary<NSString *, NSNumber *> *rows = [NSMutableDictionary new];
-    [self.visibleApps enumerateObjectsUsingBlock:^(WQMAppModel *app, NSUInteger index, __unused BOOL *stop) {
-        if (app.bundleIdentifier.length && !rows[app.bundleIdentifier]) rows[app.bundleIdentifier] = @(index);
-    }];
-    self.visibleRows = rows;
     [self updateCount];
     [self.tableView reloadData];
 }
@@ -448,11 +430,6 @@ static NSDictionary<NSString *, NSArray *> *WQMPickerBackupsByApp(void)
     WQMAppModel *app = self.visibleApps[indexPath.row];
     [cell configureWithApp:app backups:self.backupsByApp[app.bundleIdentifier ?: @""]];
     cell.accessibilityIdentifier = [NSString stringWithFormat:@"backups.picker.%ld", (long)indexPath.row];
-    // Asked for once while the page is open; the answer comes back through iconDidResolve:.
-    if (app.bundleIdentifier.length && ![self.requestedIcons containsObject:app.bundleIdentifier]) {
-        [self.requestedIcons addObject:app.bundleIdentifier];
-        [WQMAppIconService requestIconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
-    }
     return cell;
 }
 
@@ -561,19 +538,6 @@ static NSDictionary<NSString *, NSArray *> *WQMPickerBackupsByApp(void)
     [self dismissViewControllerAnimated:YES completion:^{
         if (completion) completion(app);
     }];
-}
-
-/// An icon arrived: swap it into its row if that row is on screen. The row is not reloaded,
-/// so icons arriving while the list scrolls do not make it lay out again.
-- (void)iconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    NSNumber *row = bundleIdentifier.length ? self.visibleRows[bundleIdentifier] : nil;
-    if (!row || row.integerValue >= (NSInteger)self.visibleApps.count) return;
-    WQMAppPickerCell *cell = (WQMAppPickerCell *)[self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row.integerValue inSection:0]];
-    if (![cell isKindOfClass:WQMAppPickerCell.class]) return;
-    WQMAppModel *app = self.visibleApps[row.unsignedIntegerValue];
-    cell.iconView.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
 }
 
 @end

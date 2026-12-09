@@ -18,23 +18,9 @@ static UIColor *WQMBatchCardColor(void) { return UIColor.secondarySystemGroupedB
 
 @implementation WQMBatchAppIconView
 
-- (instancetype)initWithSide:(CGFloat)side
-{
-    self = [super initWithFrame:CGRectMake(0, 0, side, side)];
-    if (!self) return nil;
-    self.translatesAutoresizingMaskIntoConstraints = NO;
-    self.contentMode = UIViewContentModeScaleAspectFill;
-    self.layer.cornerRadius = round(side * 0.235);
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.clipsToBounds = YES;
-    [NSLayoutConstraint activateConstraints:@[[self.widthAnchor constraintEqualToConstant:side],
-                                              [self.heightAnchor constraintEqualToConstant:side]]];
-    return self;
-}
-
 - (void)showApp:(WQMAppModel *)app
 {
-    self.image = app ? [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName] : nil;
+    [self showBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
 }
 
 @end

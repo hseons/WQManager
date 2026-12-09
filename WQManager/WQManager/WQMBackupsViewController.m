@@ -547,8 +547,6 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     [self.refreshControl addTarget:self action:@selector(reloadBackups) forControlEvents:UIControlEventValueChanged];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
                                                name:WQMBackupStoreDidChangeNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(iconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contentSizeDidChange)
                                                name:UIContentSizeCategoryDidChangeNotification object:nil];
 #if DEBUG
@@ -1039,20 +1037,6 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     [self rebuildItems];
 }
 
-- (void)iconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length) return;
-    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
-        if (indexPath.row >= (NSInteger)_items.count) continue;
-        WQMBackupsItem *item = _items[(NSUInteger)indexPath.row];
-        NSString *owner = item.group.bundleIdentifier ?: item.backup.bundleIdentifier;
-        if (![owner isEqualToString:bundleIdentifier]) continue;
-        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
-        if ([cell respondsToSelector:@selector(refreshIcon)]) [(id)cell refreshIcon];
-    }
-}
-
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
     [self updateModeDocking];
@@ -1179,17 +1163,6 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
         }
     }
     return [UITableViewCell new];
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
-{
-    if (indexPath.row >= (NSInteger)_items.count) return;
-    WQMBackupsItem *item = _items[(NSUInteger)indexPath.row];
-    if (item.kind == WQMBackupsItemGroup) {
-        [WQMAppIconService requestIconForBundleIdentifier:item.group.bundleIdentifier displayName:item.group.displayName];
-    } else if (item.kind == WQMBackupsItemTimeline) {
-        [WQMAppIconService requestIconForBundleIdentifier:item.backup.bundleIdentifier displayName:item.backup.displayName];
-    }
 }
 
 - (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath
