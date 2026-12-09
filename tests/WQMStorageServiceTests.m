@@ -79,6 +79,9 @@ int main(void)
               ofItemAtPath:sharedImport error:nil];
 
         [WQMStorageService setRootsForTesting:backupRoot temporaryRoot:tempRoot];
+        // An encrypted backup: not a bundle folder, never counted invalid or cleaned up.
+        NSString *encrypted = [backupRoot stringByAppendingPathComponent:@"_encrypted/0B5E7C2A-0000-4000-8000-000000000001"];
+        [fm createDirectoryAtPath:encrypted withIntermediateDirectories:YES attributes:nil error:nil];
 
         WQMStorageBreakdown *breakdown = [WQMStorageService breakdown];
         WQMAssert(breakdown.backupCount == 3, @"three valid backups should be counted");
@@ -114,6 +117,7 @@ int main(void)
                                           excluding:[NSSet set]
                                          freedBytes:NULL error:NULL];
         WQMAssert(![fm fileExistsAtPath:incomplete], @"incomplete directory should be deleted");
+        WQMAssert([fm fileExistsAtPath:encrypted], @"cleanup leaves encrypted backups alone");
 
         unsigned long long deleted = 0;
         NSUInteger removed = [WQMStorageService pruneSafetyBackupsKeeping:1

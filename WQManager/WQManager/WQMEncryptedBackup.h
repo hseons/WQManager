@@ -1,0 +1,119 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+FOUNDATION_EXPORT NSErrorDomain const WQMEncryptedBackupErrorDomain;
+
+typedef NS_ENUM(NSInteger, WQMEncryptedBackupError) {
+    /// Not an encrypted backup, or a container version this build does not know.
+    WQMEncryptedBackupErrorFormat = 1,
+    /// Made with another device key (its KeyID differs): not damage.
+    WQMEncryptedBackupErrorOtherKey,
+    /// Something does not authenticate, is missing, or is there without being listed.
+    WQMEncryptedBackupErrorDamaged,
+    /// A listed path would lead out of the backup or through a link.
+    WQMEncryptedBackupErrorUnsafePath,
+    WQMEncryptedBackupErrorIO,
+    WQMEncryptedBackupErrorCancelled,
+};
+
+typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
+    WQMEncryptedEntryTypeFile = 0,
+    WQMEncryptedEntryTypeDirectory,
+    WQMEncryptedEntryTypeLink,
+};
+
+/// One row of the file table (docs/BACKUP_ENCRYPTION_PLAN.md §6.3).
+@interface WQMEncryptedEntry : NSObject
+/// Relative to the backup, e.g. "Documents/notes.txt".
+@property (nonatomic, copy) NSString *path;
+@property (nonatomic) WQMEncryptedEntryType type;
+@property (nonatomic) unsigned long long size;
+@property (nonatomic) long long modifiedSeconds;
+@property (nonatomic) long modifiedNanoseconds;
+@property (nonatomic) unsigned short mode;
+@property (nonatomic, copy, nullable) NSString *linkTarget;
+@property (nonatomic, copy) NSDictionary<NSString *, NSData *> *extendedAttributes;
+/// The file's data protection class, or -1 when it could not be read.
+@property (nonatomic) NSInteger protectionClass;
+/// Files: the data block, a random 32-character hex identifier.
+@property (nonatomic, copy, nullable) NSString *blockID;
+/// Files: SHA-256 of the plaintext.
+@property (nonatomic, copy, nullable) NSData *sha256;
+@end
+
+/// An encrypted backup (§6): header.plist in the clear, summary.enc and index.enc,
+/// and one data block per regular file under data/. Each piece has its own key derived
+/// from the backup's content key K, which only the header's key wraps give out.
+@interface WQMEncryptedBackup : NSObject
+
+@property (nonatomic, copy, readonly) NSString *path;
+@property (nonatomic, copy, readonly) NSString *backupID;
+/// What the unencrypted backup keeps in manifest.plist.
+@property (nonatomic, copy, readonly) NSDictionary *summary;
+/// The content key K. For re-wrapping (export, key reset); wipe copies after use.
+@property (nonatomic, copy, readonly) NSData *contentKey;
+
+/// Folder name under the library that holds encrypted backups.
+@property (class, nonatomic, readonly) NSString *libraryFolderName;
+
++ (BOOL)isContainerAtPath:(NSString *)path;
+/// The KeyID of the device wrap, read without any key; nil without one.
++ (nullable NSData *)deviceKeyIDAtPath:(NSString *)path;
+
+/// Encrypts the `parts` of `source` (a staging tree) into a new container built in
+/// `staging`, then moves it to <library>/_encrypted/<BackupID>. Returns that path.
+/// `summary` is stored as given; the caller puts PartHashes and the rest in it.
+/// `progress` gets plaintext bytes done; returning NO cancels.
++ (nullable NSString *)writeFromDirectory:(NSString *)source
+                                    parts:(NSArray<NSString *> *)parts
+                                  summary:(NSDictionary *)summary
+                                deviceKey:(NSData *)deviceKey
+                               keyVersion:(NSUInteger)keyVersion
+                                  library:(NSString *)library
+                                  staging:(NSString *)staging
+                                 progress:(nullable BOOL (^)(int64_t bytes))progress
+                                    error:(NSError *_Nullable *_Nullable)error;
+
+/// Opens with this device's key M.
++ (nullable instancetype)openAtPath:(NSString *)path deviceKey:(NSData *)deviceKey
+                              error:(NSError *_Nullable *_Nullable)error;
+/// Opens with K, already taken from a password or transfer wrap.
++ (nullable instancetype)openAtPath:(NSString *)path contentKey:(NSData *)contentKey
+                              error:(NSError *_Nullable *_Nullable)error;
+
+/// A key wrap for the header: K sealed with `wrappingKey`, bound to the backup and
+/// the kind. `fields` adds kind-specific entries (KeyVersion and KeyID; KDF, Salt
+/// and Iterations).
++ (nullable NSDictionary *)wrapContentKey:(NSData *)contentKey backupID:(NSString *)backupID
+                                     kind:(NSString *)kind wrappingKey:(NSData *)wrappingKey
+                                   fields:(nullable NSDictionary *)fields error:(NSError *_Nullable *_Nullable)error;
++ (nullable NSData *)unwrapContentKey:(NSDictionary *)wrap backupID:(NSString *)backupID
+                          wrappingKey:(NSData *)wrappingKey error:(NSError *_Nullable *_Nullable)error;
+
+- (nullable NSArray<WQMEncryptedEntry *> *)entriesWithError:(NSError *_Nullable *_Nullable)error;
+/// One file, decrypted to `destination` (which must not exist), with its attributes.
+- (BOOL)extractEntry:(WQMEncryptedEntry *)entry toPath:(NSString *)destination
+               error:(NSError *_Nullable *_Nullable)error;
+/// Everything, into the empty folder `destination`, with modes, times, extended
+/// attributes and protection classes as they were.
+- (BOOL)restoreToDirectory:(NSString *)destination progress:(nullable BOOL (^)(int64_t bytes))progress
+                     error:(NSError *_Nullable *_Nullable)error;
+/// Decrypts every block without writing it out and checks size and SHA-256 against
+/// the file table; refuses blocks that are missing or not listed (§6.5).
+- (BOOL)verifyWithProgress:(nullable BOOL (^)(int64_t bytes))progress error:(NSError *_Nullable *_Nullable)error;
+
+/// New summary (note, protected flag), under a new random identifier (§6.3).
+- (BOOL)replaceSummary:(NSDictionary *)summary error:(NSError *_Nullable *_Nullable)error;
+/// New key wraps (export, key reset), made with +wrapContentKey:… for this backup.
+- (BOOL)replaceKeyWraps:(NSArray<NSDictionary *> *)wraps error:(NSError *_Nullable *_Nullable)error;
+
+/// SHA-256 of header.plist and summary.enc: changes when either does (§6.3).
+- (nullable NSData *)fingerprint;
+
+/// A file-table path that stays inside the backup.
++ (BOOL)isSafeRelativePath:(NSString *)path;
+
+@end
+
+NS_ASSUME_NONNULL_END

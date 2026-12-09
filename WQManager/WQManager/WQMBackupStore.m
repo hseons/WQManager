@@ -221,7 +221,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     NSMutableArray<WQMBackupRecord *> *records = [NSMutableArray new];
     NSArray<NSString *> *bundleDirectories = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     for (NSString *bundleDirectory in bundleDirectories) {
-        if ([bundleDirectory hasPrefix:@"."]) continue;
+        if ([bundleDirectory hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleDirectory]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleDirectory];
         NSArray<NSString *> *backupDirectories = [fm contentsOfDirectoryAtPath:bundlePath error:nil] ?: @[];
         for (NSString *backupDirectory in backupDirectories) {
@@ -333,7 +333,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     if (!bundleDirectories) return @[];
     NSMutableArray<NSDictionary<NSString *, id> *> *anomalies = [NSMutableArray new];
     for (NSString *bundleDirectory in bundleDirectories) {
-        if ([bundleDirectory hasPrefix:@"."]) continue;
+        if ([bundleDirectory hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleDirectory]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleDirectory];
         NSArray<NSString *> *backupDirectories = [fm contentsOfDirectoryAtPath:bundlePath error:nil];
         if (!backupDirectories) continue;

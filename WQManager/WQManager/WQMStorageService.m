@@ -69,7 +69,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
     NSArray<NSString *> *bundleNames = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     for (NSString *bundleName in bundleNames) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;
@@ -147,7 +147,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     NSString *root = [self backupRoot];
     NSArray<NSString *> *bundleNames = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     for (NSString *bundleName in bundleNames) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;
@@ -212,7 +212,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *root = [self backupRoot];
     for (NSString *bundleName in [fm contentsOfDirectoryAtPath:root error:nil] ?: @[]) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;

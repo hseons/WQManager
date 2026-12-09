@@ -129,6 +129,12 @@ clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
   -o "$OUTPUT_DIR/WQMKeyStoreTests"
 "$OUTPUT_DIR/WQMKeyStoreTests"
 
+clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
+  "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMKeyStore.m" "$SOURCE_DIR/WQMBackupStorage.m" \
+  "$ROOT/tests/WQMEncryptedBackupTests.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication \
+  -framework Security -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMEncryptedBackupTests"
+"$OUTPUT_DIR/WQMEncryptedBackupTests"
+
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMStorageMigration.m" "$SOURCE_DIR/WQMSharedInbox.m" \
   "$ROOT/tests/WQMBackupStorageTests.m" -o "$OUTPUT_DIR/WQMBackupStorageTests"

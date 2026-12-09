@@ -138,13 +138,16 @@ import Security
     }
 
     /// Encrypts everything readable from `input` into `output`: the 16-byte header,
-    /// then 1 MiB segments. Returns the plaintext length. One segment in memory at a time.
-    @objc(encryptStreamFrom:to:key:progress:error:)
+    /// then 1 MiB segments. Returns the plaintext length; `digest` gets its SHA-256.
+    /// One segment in memory at a time.
+    @objc(encryptStreamFrom:to:key:digest:progress:error:)
     public static func encryptStream(from input: Int32, to output: Int32, key: Data,
-                                           progress: ((Int64) -> Bool)?) throws -> NSNumber {
+                                     digest: AutoreleasingUnsafeMutablePointer<NSData?>?,
+                                     progress: ((Int64) -> Bool)?) throws -> NSNumber {
         guard key.count == 32 else { throw error(.badKey) }
         let symmetric = SymmetricKey(data: key)
         try writeFully(output, streamHeader)
+        var hasher = SHA256()
         var index: UInt64 = 0
         var total: Int64 = 0
         var current = try readFully(input, segmentSize)
@@ -155,9 +158,13 @@ import Security
             let box = try AES.GCM.seal(current, using: symmetric, nonce: try nonce(index, last: last),
                                        authenticating: index == 0 ? streamHeader : Data())
             try writeFully(output, box.ciphertext + box.tag)
+            hasher.update(data: current)
             total += Int64(current.count)
             if let progress, !progress(Int64(current.count)) { throw error(.writeFailed, "cancelled") }
-            if last { return NSNumber(value: total) }
+            if last {
+                digest?.pointee = Data(hasher.finalize()) as NSData
+                return NSNumber(value: total)
+            }
             current = next
             index += 1
         }
@@ -204,6 +211,58 @@ import Security
         }
         digest?.pointee = Data(hasher.finalize()) as NSData
         return NSNumber(value: total)
+    }
+
+    /// encryptStream for bytes already in memory (summaries, file tables): the same
+    /// format, so plaintext never has to touch the disk.
+    @objc public static func sealStream(_ plaintext: Data, key: Data) throws -> Data {
+        guard key.count == 32 else { throw error(.badKey) }
+        let symmetric = SymmetricKey(data: key)
+        var out = streamHeader
+        var offset = 0
+        var index: UInt64 = 0
+        repeat {
+            let end = min(offset + segmentSize, plaintext.count)
+            let last = end == plaintext.count
+            let box = try AES.GCM.seal(plaintext.subdata(in: offset..<end), using: symmetric,
+                                       nonce: try nonce(index, last: last),
+                                       authenticating: index == 0 ? streamHeader : Data())
+            out.append(box.ciphertext)
+            out.append(box.tag)
+            offset = end
+            index += 1
+            if last { break }
+        } while true
+        return out
+    }
+
+    @objc public static func openStream(_ sealed: Data, key: Data) throws -> Data {
+        guard key.count == 32 else { throw error(.badKey) }
+        guard sealed.count >= streamHeaderSize + tagSize else { throw error(.truncated) }
+        guard sealed.prefix(streamHeaderSize) == streamHeader else { throw error(.malformed, "header") }
+        let symmetric = SymmetricKey(data: key)
+        let sealedSize = segmentSize + tagSize
+        var plaintext = Data()
+        var offset = sealed.startIndex + streamHeaderSize
+        var index: UInt64 = 0
+        while true {
+            let end = min(offset + sealedSize, sealed.endIndex)
+            guard end - offset >= tagSize else { throw error(.truncated, "segment \(index)") }
+            let last = end == sealed.endIndex
+            let segment = sealed.subdata(in: offset..<end)
+            do {
+                let box = try AES.GCM.SealedBox(nonce: try nonce(index, last: last),
+                                                ciphertext: segment.prefix(segment.count - tagSize),
+                                                tag: segment.suffix(tagSize))
+                plaintext.append(try AES.GCM.open(box, using: symmetric,
+                                                  authenticating: index == 0 ? streamHeader : Data()))
+            } catch {
+                throw WQMCrypto.error(.authenticationFailed, "segment \(index)", underlying: error)
+            }
+            if last { return plaintext }
+            offset = end
+            index += 1
+        }
     }
 
     // MARK: - PBKDF2 (§8.1)

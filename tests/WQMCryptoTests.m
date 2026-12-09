@@ -49,9 +49,11 @@ static NSData *WQMEncrypt(NSData *plaintext, NSData *key)
     int input = open(in.fileSystemRepresentation, O_RDONLY);
     int output = open(out.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     NSError *error = nil;
-    NSNumber *length = [WQMCrypto encryptStreamFrom:input to:output key:key progress:nil error:&error];
+    NSData *digest = nil;
+    NSNumber *length = [WQMCrypto encryptStreamFrom:input to:output key:key digest:&digest progress:nil error:&error];
     close(input); close(output);
     WQMAssert(length.unsignedLongLongValue == plaintext.length, @"encryptStream reports the plaintext length");
+    WQMAssert([digest isEqualToData:WQMSHA256(plaintext)], @"encryptStream reports the plaintext SHA-256");
     return [NSData dataWithContentsOfFile:out];
 }
 
