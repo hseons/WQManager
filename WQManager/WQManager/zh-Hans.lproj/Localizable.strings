@@ -1614,3 +1614,8 @@
 "RESTORE_ERROR_TARGET_BUSY" = "保存当前数据之后，App 的数据又变了，它可能还在后台运行。从多任务里划掉它，再试一次。";
 "WORKBENCH_TODAY" = "今天";
 "WORKBENCH_YESTERDAY" = "昨天";
+
+/* Reading encrypted backups (0.7.1, S4b-3) */
+"READER_ERROR_DAMAGED" = "加密备份已损坏或被改动。";
+"READER_ERROR_NO_FILE" = "备份里没有这个文件。";
+"READER_ERROR_TEMPORARY" = "无法准备临时位置。";

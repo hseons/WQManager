@@ -13,6 +13,7 @@
 #import "WQAccessSafety.h"
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
+#import "WQMEncryptedBackupReader.h"
 
 #import <errno.h>
 #import <fcntl.h>
@@ -516,53 +517,24 @@ static NSString *WQMRestoreSafetyPath(NSString *restoreID)
 
 static NSString *WQMRestoreEncryptedFailure(NSError *error)
 {
-    if ([error.domain isEqualToString:WQMEncryptedBackupErrorDomain]) {
-        switch ((WQMEncryptedBackupError)error.code) {
-            case WQMEncryptedBackupErrorOtherKey:
-                return WQML(@"RESTORE_ERROR_OTHER_KEY", @"这份备份是用另一台手机或另一个密钥加密的，无法在这里打开。");
-            case WQMEncryptedBackupErrorDamaged:
-            case WQMEncryptedBackupErrorUnsafePath:
-            case WQMEncryptedBackupErrorFormat:
-                return WQML(@"RESTORE_ERROR_ENCRYPTED_DAMAGED", @"加密备份已损坏或被改动，没有恢复。");
-            default:
-                break;
-        }
+    NSError *cause = error.userInfo[NSUnderlyingErrorKey] ?: error;
+    // Damage stops a restore before anything changes: say so.
+    if ([cause.domain isEqualToString:WQMEncryptedBackupErrorDomain] &&
+        (cause.code == WQMEncryptedBackupErrorDamaged || cause.code == WQMEncryptedBackupErrorUnsafePath ||
+         cause.code == WQMEncryptedBackupErrorFormat)) {
+        return WQML(@"RESTORE_ERROR_ENCRYPTED_DAMAGED", @"加密备份已损坏或被改动，没有恢复。");
     }
-    return [NSString stringWithFormat:WQML(@"RESTORE_ERROR_DECRYPT", @"无法读取加密备份：%@"),
-            error.localizedDescription ?: WQML(@"UNKNOWN_ERROR", @"未知错误")];
+    return [WQMEncryptedBackupReader messageForError:error];
 }
 
 /// Opens an encrypted backup in the library with this device's key, after checking it is
-/// still the one the list showed (same fingerprint).
+/// still the one the list showed (WQMEncryptedBackupReader).
 static WQMEncryptedBackup *WQMRestoreOpenEncrypted(WQMBackupRecord *backup, NSString **reason)
 {
-    NSString *library = [WQMBackupStore backupRoot].stringByStandardizingPath;
-    NSString *path = backup.path.stringByStandardizingPath;
-    if (![path hasPrefix:[library stringByAppendingString:@"/"]] || ![WQMEncryptedBackup isContainerAtPath:path]) {
-        if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 WQManager 的备份目录内");
-        return nil;
-    }
-    NSString *fingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
-    if (!fingerprint || ![fingerprint isEqualToString:backup.manifestFingerprint]) {
-        if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效");
-        return nil;
-    }
-    NSError *keyError = nil;
-    NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
-    if (!key) {
-        if (reason) *reason = keyError.code == WQMKeyStoreErrorUnavailable
-            ? WQML(@"KEY_ERROR_LOCKED", @"手机已锁定，暂时无法使用加密密钥，请解锁后再试。")
-            : keyError.code == WQMKeyStoreErrorLost
-            ? WQML(@"RESTORE_ERROR_KEY_LOST", @"这台手机的加密密钥已丢失，无法打开加密备份。")
-            : [NSString stringWithFormat:WQML(@"RESTORE_ERROR_KEY_FAILED", @"无法取得加密密钥：%@"),
-               keyError.localizedDescription ?: @""];
-        return nil;
-    }
     NSError *error = nil;
-    WQMEncryptedBackup *container = [WQMEncryptedBackup openAtPath:path deviceKey:key error:&error];
-    [key resetBytesInRange:NSMakeRange(0, key.length)];
-    if (!container && reason) *reason = WQMRestoreEncryptedFailure(error);
-    return container;
+    WQMEncryptedBackupReader *reader = [WQMEncryptedBackupReader readerForBackup:backup error:&error];
+    if (!reader && reason) *reason = WQMRestoreEncryptedFailure(error);
+    return reader.container;
 }
 
 /// Parts and PartHashes out of a decrypted summary, checked for shape.

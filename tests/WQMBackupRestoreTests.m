@@ -14,6 +14,7 @@
 #import "WQMBackupStorage.h"
 #import "WQMEncryptedBackup.h"
 #import "WQMKeyStore.h"
+#import "WQMEncryptedBackupReader.h"
 #import <stdarg.h>
 
 /// The device key in memory, no Secure Enclave: this Mac's keychain is never touched.
@@ -665,6 +666,32 @@ int main(void) { @autoreleasepool {
             if (record.origin == WQMBackupOriginSafety && [record.bundleIdentifier isEqual:@"com.fixture.sealed"]) sealedSafeties++;
         }
         Check(sealedSafeties == 1, @"encrypted safety backups are pruned to the newest one");
+        // Reading on demand (§9.2): what is in it, one file decrypted, hashes, a check, a new note.
+        [WQMEncryptedBackupReader setTemporaryRootForTesting:[base stringByAppendingPathComponent:@"ReaderTmp"]];
+        NSError *readError = nil;
+        WQMEncryptedBackupReader *reader = [WQMEncryptedBackupReader readerForBackup:listed error:&readError];
+        WQMEncryptedEntry *valueEntry = [reader entryAtPath:@"Library/Preferences/value.txt" error:nil];
+        Check(reader && valueEntry, [NSString stringWithFormat:@"the reader opens an encrypted backup and finds a file (%@)", readError]);
+        NSURL *single = valueEntry ? [reader temporaryCopyOfEntry:valueEntry error:nil] : nil;
+        Check([[NSString stringWithContentsOfURL:single encoding:NSUTF8StringEncoding error:nil] isEqual:@"sealed value"] &&
+              [single.lastPathComponent isEqual:@"value.txt"], @"one file comes out decrypted, under its own name");
+        Check([reader fileHashesWithError:nil][@"Library/Preferences/value.txt"].length == 32, @"plaintext hashes come from the file table");
+        Check([reader verifyWithProgress:nil error:nil] && [WQMBackupStore contentVerifiedAtForPath:listed.path] != nil,
+              @"checking an encrypted backup records the pass");
+        NSString *readerFolder = single.path.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+        [reader discardTemporaryCopies];
+        Check(readerFolder.length && ![NSFileManager.defaultManager fileExistsAtPath:readerFolder], @"temporary copies go with the reader");
+        Check([WQMEncryptedBackupReader updateBackup:listed note:@"before the trip" protected:YES error:&readError],
+              [NSString stringWithFormat:@"an encrypted backup takes a new note (%@)", readError]);
+        WQMBackupRecord *edited = [WQMBackupRecord encryptedRecordAtPath:listed.path];
+        Check(edited.origin == WQMBackupOriginLocal && [edited.note isEqual:@"before the trip"] && edited.protectedBackup &&
+              [[WQMEncryptedBackupReader readerForBackup:edited error:nil].summary[@"Note"] isEqual:@"before the trip"],
+              @"the note is in the encrypted summary and the backup stays registered as made here");
+        NSString *current = listed.manifestFingerprint;
+        listed.manifestFingerprint = @"stale";
+        Check(![WQMEncryptedBackupReader updateBackup:listed note:@"x" protected:NO error:nil], @"a stale record is not written over");
+        listed.manifestFingerprint = current;
+        Check([WQMEncryptedBackupReader updateBackup:listed note:@"" protected:NO error:nil], @"and the protection comes off again");
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];

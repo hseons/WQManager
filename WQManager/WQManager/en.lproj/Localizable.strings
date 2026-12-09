@@ -1614,3 +1614,8 @@
 "RESTORE_ERROR_TARGET_BUSY" = "The app's data changed after it was saved; it may still be running in the background. Swipe it away in the app switcher and try again.";
 "WORKBENCH_TODAY" = "Today";
 "WORKBENCH_YESTERDAY" = "Yesterday";
+
+/* Reading encrypted backups (0.7.1, S4b-3) */
+"READER_ERROR_DAMAGED" = "The encrypted backup is damaged or was changed.";
+"READER_ERROR_NO_FILE" = "That file is not in the backup.";
+"READER_ERROR_TEMPORARY" = "Could not prepare a temporary place.";
