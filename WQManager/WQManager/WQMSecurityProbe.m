@@ -18,6 +18,11 @@ void WQMSecurityProbeRunIfBuilt(void) {}
 #import "WQMAppModel.h"
 #import "WQMContainerAccess.h"
 #import "WQMKeyStore.h"
+#import "WQMEncryptedBackup.h"
+#import "WQMBackupStore.h"
+#include <mach/mach_time.h>
+#import "WQManager-Swift.h"
+#import "WQMBackupStorage.h"
 
 static NSString *const kS0Service = @"mumu.wqm.s0";
 static NSString *const kS0Account = @"probe";
@@ -461,6 +466,184 @@ static void S0OtherFileHalf(void)
     wq_grant_release(target.containerPath);
 }
 
+#pragma mark - J. Encryption throughput (S4)
+
+static double S0Elapsed(uint64_t start)
+{
+    static mach_timebase_info_data_t timebase;
+    if (!timebase.denom) mach_timebase_info(&timebase);
+    return (double)(mach_absolute_time() - start) * timebase.numer / timebase.denom / 1e9;
+}
+
+/// Where encrypted backups lose their time on this device: CPU alone, plain writes,
+/// plain copies and encrypt+write, into a default folder and into Staging (protected
+/// CompleteUnlessOpen). 64 MB each, once per install of the test build.
+static void S0Throughput(void)
+{
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"WQMS4Throughput"]) return;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WQMS4Throughput"];
+    const NSUInteger size = 64 << 20;
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"s4-bench"];
+    NSString *staging = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:@"s4-bench"];
+    for (NSString *folder in @[tmp, staging]) {
+        [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+    }
+    NSMutableData *chunk = [NSMutableData dataWithLength:1 << 20];
+    arc4random_buf(chunk.mutableBytes, chunk.length);
+    NSString *source = [tmp stringByAppendingPathComponent:@"source.bin"];
+    int fd = open(source.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    for (NSUInteger index = 0; index < size / chunk.length; index++) write(fd, chunk.bytes, chunk.length);
+    fsync(fd); close(fd);
+    NSData *key = [WQMCrypto randomBytes:32 error:NULL];
+    double mb = size / 1048576.0;
+
+    // CPU only.
+    NSMutableData *memory = [NSMutableData dataWithLength:size];
+    arc4random_buf(memory.mutableBytes, memory.length);
+    uint64_t start = mach_absolute_time();
+    NSData *sealed = [WQMCrypto sealStream:memory key:key error:NULL];
+    S0(@"J encrypt in memory: %.0f MB/s (%lu bytes)", mb / S0Elapsed(start), (unsigned long)sealed.length);
+    sealed = nil; memory = nil;
+
+    for (NSString *folder in @[tmp, staging]) {
+        NSString *where = folder == tmp ? @"tmp" : @"Staging";
+        // Plain writes of the same 1 MiB + 16 segments.
+        NSString *plain = [folder stringByAppendingPathComponent:@"plain.bin"];
+        NSMutableData *segment = [chunk mutableCopy];
+        [segment appendData:[NSMutableData dataWithLength:16]];
+        start = mach_absolute_time();
+        fd = open(plain.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        for (NSUInteger index = 0; index < size / chunk.length; index++) write(fd, segment.bytes, segment.length);
+        close(fd);
+        S0(@"J write %@: %.0f MB/s", where, mb / S0Elapsed(start));
+        // Plain read + write copy.
+        NSString *copy = [folder stringByAppendingPathComponent:@"copy.bin"];
+        start = mach_absolute_time();
+        int in = open(source.fileSystemRepresentation, O_RDONLY);
+        int out = open(copy.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        NSMutableData *buffer = [NSMutableData dataWithLength:1 << 20];
+        ssize_t got;
+        while ((got = read(in, buffer.mutableBytes, buffer.length)) > 0) write(out, buffer.bytes, (size_t)got);
+        close(in); close(out);
+        S0(@"J read+write copy %@: %.0f MB/s", where, mb / S0Elapsed(start));
+        // Encrypt+write as backups do.
+        NSString *encrypted = [folder stringByAppendingPathComponent:@"encrypted.bin"];
+        start = mach_absolute_time();
+        in = open(source.fileSystemRepresentation, O_RDONLY);
+        out = open(encrypted.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        NSData *digest = nil;
+        (void)[WQMCrypto encryptStreamFrom:in to:out key:key digest:&digest progress:nil error:NULL];
+        close(in); close(out);
+        S0(@"J encryptStream %@: %.0f MB/s", where, mb / S0Elapsed(start));
+        // Reading the encrypted file back without writing.
+        start = mach_absolute_time();
+        in = open(encrypted.fileSystemRepresentation, O_RDONLY);
+        (void)[WQMCrypto decryptStreamFrom:in to:-1 key:key digest:&digest progress:nil error:NULL];
+        close(in);
+        S0(@"J decrypt (verify) %@: %.0f MB/s", where, mb / S0Elapsed(start));
+        int check = open(encrypted.fileSystemRepresentation, O_RDONLY);
+        S0(@"J protection class of a new file in %@: %d", where, check >= 0 ? fcntl(check, F_GETPROTECTIONCLASS) : -1);
+        if (check >= 0) close(check);
+    }
+    for (NSString *folder in @[tmp, staging]) [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+}
+
+#pragma mark - K. Real backup data (S4)
+
+/// The newest plaintext backup in the library as the source: reading its files alone,
+/// then encrypting it as a backup does (removed afterwards). Tells whether real, cloned
+/// app files read slowly. Once per install of the test build.
+static void S0RealData(void)
+{
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"WQMS4RealDataClassC"]) return;
+    WQMBackupRecord *source = nil;
+    for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
+        if (!record.encrypted && (!source || record.totalBytes > source.totalBytes)) source = record;
+    }
+    if (!source) { S0(@"K no plaintext backup to read"); return; }
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WQMS4RealDataClassC"];
+    S0(@"K source: %@ backup, %llu bytes, parts %@", source.scopeCode, source.totalBytes, [source.parts componentsJoinedByString:@","]);
+
+    // Read every regular file once, 1 MiB at a time.
+    __block unsigned long long bytes = 0, files = 0, compressed = 0;
+    __block double slowest = 0;
+    __block NSString *slowestName = @"";
+    NSMutableData *buffer = [NSMutableData dataWithLength:1 << 20];
+    uint64_t start = mach_absolute_time();
+    for (NSString *part in source.parts) {
+        NSString *root = [source.path stringByAppendingPathComponent:part];
+        NSDirectoryEnumerator *walk = [NSFileManager.defaultManager enumeratorAtPath:root];
+        for (NSString *relative in walk) {
+            if (![walk.fileAttributes.fileType isEqual:NSFileTypeRegular]) continue;
+            NSString *path = [root stringByAppendingPathComponent:relative];
+            struct stat info;
+            if (lstat(path.fileSystemRepresentation, &info) == 0 && (info.st_flags & UF_COMPRESSED)) compressed++;
+            uint64_t one = mach_absolute_time();
+            int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
+            if (fd < 0) continue;
+            ssize_t got;
+            while ((got = read(fd, buffer.mutableBytes, buffer.length)) > 0) bytes += (unsigned long long)got;
+            close(fd);
+            files++;
+            double took = S0Elapsed(one);
+            if (took > slowest) { slowest = took; slowestName = relative; }
+        }
+    }
+    double readSeconds = S0Elapsed(start);
+    S0(@"K read only: %llu files (%llu compressed), %llu bytes in %.1fs = %.0f MB/s; slowest file %.2fs (%@)",
+       files, compressed, bytes, readSeconds, bytes / 1048576.0 / MAX(readSeconds, 0.001), slowest, slowestName.lastPathComponent);
+
+    // Encrypt it the way a backup does, into a scratch library, then remove it.
+    NSData *key = [WQMCrypto randomBytes:32 error:NULL];
+    NSString *library = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:@"s4-real-library"];
+    WQMEncryptedBackupStats *stats = [WQMEncryptedBackupStats new];
+    NSError *error = nil;
+    NSString *written = [WQMEncryptedBackup writeFromDirectory:source.path parts:source.parts summary:@{@"Probe": @YES}
+                                                     deviceKey:key keyVersion:1 library:library
+                                                       staging:WQMBackupStorage.stagingPath stats:stats progress:nil error:&error];
+    S0(@"K encrypt: %@; %lu files, %llu bytes, width %lu; wall %.1fs (walk %.1f, files %.1f, metadata %.1f); summed open %.1f, create %.1f, encrypt+write %.1f = %.0f MB/s",
+       written ? @"ok" : error, (unsigned long)stats.files, stats.bytes, (unsigned long)stats.width, stats.wallSeconds,
+       stats.walkSeconds, stats.encryptWallSeconds, stats.metadataSeconds, stats.openSeconds, stats.createSeconds,
+       stats.encryptSeconds, stats.bytes / 1048576.0 / MAX(stats.encryptWallSeconds, 0.001));
+    [NSFileManager.defaultManager removeItemAtPath:library error:NULL];
+}
+
+#pragma mark - L. Creating many small files per protection class (S4)
+
+/// 1,000 files of 16 KB each: in tmp (default class), in Staging (inherits
+/// CompleteUnlessOpen), and in Staging created as class C with open_dprotected_np.
+/// Tells whether creating class B files is what makes encrypted backups slow.
+static void S0SmallFiles(void)
+{
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"WQMS4SmallFiles"]) return;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WQMS4SmallFiles"];
+    NSMutableData *data = [NSMutableData dataWithLength:16 << 10];
+    arc4random_buf(data.mutableBytes, data.length);
+    NSArray *cases = @[@[@"tmp, default", NSTemporaryDirectory(), @0],
+                       @[@"Staging, inherited", WQMBackupStorage.stagingPath, @0],
+                       @[@"Staging, created as class C", WQMBackupStorage.stagingPath, @3]];
+    for (NSArray *one in cases) {
+        NSString *folder = [one[1] stringByAppendingPathComponent:[NSString stringWithFormat:@"s4-small-%@", NSUUID.UUID.UUIDString]];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        int wanted = [one[2] intValue];
+        int classSeen = -1;
+        uint64_t start = mach_absolute_time();
+        for (int index = 0; index < 1000; index++) {
+            NSString *path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%d", index]];
+            int fd = wanted ? open_dprotected_np(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, wanted, 0, 0600)
+                            : open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) continue;
+            (void)write(fd, data.bytes, data.length);
+            if (index == 0) classSeen = fcntl(fd, F_GETPROTECTIONCLASS);
+            close(fd);
+        }
+        double seconds = S0Elapsed(start);
+        S0(@"L 1000 x 16 KB, %@ (class %d): %.2fs = %.1f ms per file", one[0], classSeen, seconds, seconds);
+        [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+    }
+}
+
 #pragma mark - Run
 
 void WQMSecurityProbeRunIfBuilt(void)
@@ -486,6 +669,9 @@ void WQMSecurityProbeRunIfBuilt(void)
         S0DeviceKey();
         S0IsolationItems();
         S0OtherFileHalf();
+        S0SmallFiles();
+        S0Throughput();
+        S0RealData();
         S0(@"---- S0 done");
         [gS0Log synchronizeFile];
     });
