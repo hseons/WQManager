@@ -133,6 +133,13 @@ clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
   "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMKeyStore.m" "$SOURCE_DIR/WQMBackupStorage.m" \
   "$ROOT/tests/WQMEncryptedBackupTests.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication \
   -framework Security -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMEncryptedBackupTests"
+
+# Killed while writing, and what an encrypted round trip keeps (S4b-4).
+clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
+  "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMKeyStore.m" "$SOURCE_DIR/WQMBackupStorage.m" \
+  "$ROOT/tests/WQMEncryptedDurabilityTests.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication \
+  -framework Security -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMEncryptedDurabilityTests"
+"$OUTPUT_DIR/WQMEncryptedDurabilityTests"
 "$OUTPUT_DIR/WQMEncryptedBackupTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
