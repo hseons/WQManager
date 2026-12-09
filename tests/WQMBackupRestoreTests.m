@@ -505,6 +505,18 @@ int main(void) { @autoreleasepool {
         Check(keptSafety && [[NSUUID alloc] initWithUUIDString:[WQMBackupRegistry entryForPath:keptSafety.path].safetyFor ?: @""],
               @"the safety backup of an encrypted restore is encrypted into the library with its RestoreID");
 
+        // Attributes that could not be set are named in the result; the restore still succeeds.
+        [WQMEncryptedBackup setAttributeFailureHookForTesting:^BOOL(NSString *path) { return [path hasSuffix:@"value.txt"]; }];
+        Write(sealedValue, @"changed again");
+        __block NSString *attributeMessage = nil;
+        finished = NO; restoredEncrypted = NO;
+        [[WQMRestoreService new] restoreBackup:listed toApp:sealedApp targetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restoredEncrypted = success; attributeMessage = message; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && restoredEncrypted && [Read(sealedValue) isEqual:@"sealed value"] &&
+              [attributeMessage containsString:@"Library/Preferences/value.txt"],
+              @"entries whose attributes were not set back are listed in the restore result");
+        [WQMEncryptedBackup setAttributeFailureHookForTesting:nil];
+
         // A changed block: refused before the app is touched.
         NSString *blocks = [sealed.path stringByAppendingPathComponent:@"data"];
         NSString *block = nil;

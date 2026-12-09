@@ -18,6 +18,8 @@ static void WQMAssert(BOOL condition, NSString *message)
 @property (nonatomic) BOOL enclaveAvailable;
 @property (nonatomic) BOOL failStore;
 @property (nonatomic) BOOL corruptReads;
+/// The phone is locked: the keychain answers errSecInteractionNotAllowed.
+@property (nonatomic) BOOL locked;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *enclaveKeys;
 @end
@@ -35,6 +37,10 @@ static void WQMAssert(BOOL condition, NSString *message)
 
 - (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
 {
+    if (self.locked) {
+        if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:-25308 userInfo:nil];
+        return nil;
+    }
     NSData *half = self.halves[@(version)];
     if (half && self.corruptReads) {
         NSMutableData *changed = [half mutableCopy];
@@ -55,7 +61,7 @@ static void WQMAssert(BOOL condition, NSString *message)
 }
 
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
-- (NSArray<NSNumber *> *)keychainHalfVersions { return self.halves.allKeys; }
+- (NSArray<NSNumber *> *)keychainHalfVersions { return self.locked ? nil : self.halves.allKeys; }
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return self.enclaveKeys[@(version)]; }
 
 - (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
@@ -140,18 +146,34 @@ int main(void)
         WQMAssert(![blob[@"Half"] isEqualToData:first] && ![file[@"Half"] isEqualToData:first] &&
                   [blob[@"Wrapped"] boolValue], @"neither stored half is the key; the keychain one is sealed");
 
-        // Lost halves are reported, never silently replaced.
+        // Locked: nothing can be read, and that is not a lost key.
         NSData *savedFile = [NSData dataWithContentsOfFile:WQMKeyFile()];
+        backend.locked = YES;
+        error = nil;
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateUnavailable, @"a locked keychain is unavailable, not lost");
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] &&
+                  error.code == WQMKeyStoreErrorUnavailable, @"while locked the key is not handed out");
+        WQMAssert(backend.halves.count == 1 && [fm fileExistsAtPath:WQMKeyFile()], @"and nothing is replaced while locked");
+        backend.locked = NO;
+        chmod(WQMKeyFile().fileSystemRepresentation, 0000);
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateUnavailable, @"a file half that cannot be read now is unavailable");
+        chmod(WQMKeyFile().fileSystemRepresentation, 0600);
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady, @"readable again: ready");
+
+        // Lost halves are reported, never silently replaced while an encrypted backup needs them.
+        NSString *container = [WQMBackupStorage.libraryPath stringByAppendingPathComponent:@"_encrypted/0B5E7C2A-0000-4000-8000-000000000001"];
+        [fm createDirectoryAtPath:container withIntermediateDirectories:YES attributes:nil error:NULL];
         [fm removeItemAtPath:WQMKeyFile() error:NULL];
         WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"a missing file half is a lost key");
         error = nil;
         WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error] && error.code == WQMKeyStoreErrorLost,
-                  @"a lost key is not recreated");
+                  @"a lost key is not recreated while an encrypted backup is in the library");
         WQMAssert(backend.halves.count == 1 && backend.halves[@1], @"the keychain half survives a lost file half");
         [savedFile writeToFile:WQMKeyFile() atomically:YES];
         WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
                   [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:first],
                   @"with the file half back, the same key opens again");
+        [fm removeItemAtPath:container error:NULL];
 
         NSData *savedHalf = backend.halves[@1];
         [backend.halves removeAllObjects];
@@ -166,6 +188,27 @@ int main(void)
         [@"garbage" writeToFile:WQMKeyFile() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"an unreadable file half is a lost key");
         [savedFile writeToFile:WQMKeyFile() atomically:YES];
+
+        // Deleted and reinstalled: the keychain half stayed, the sandbox (file half and
+        // library) went. With no encrypted backup to lose, a new key is made (§5.6).
+        [fm removeItemAtPath:WQMKeyFile() error:NULL];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"after a reinstall the leftover keychain half reads as lost");
+        error = nil;
+        WQMAssert(![WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&error] && error.code == WQMKeyStoreErrorLost,
+                  @"only a request to create makes a new key");
+        NSMutableData *fresh = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&error];
+        WQMAssert(fresh.length == 32 && ![fresh isEqualToData:first] && WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  WQMKeyStore.keyVersion == 1 && backend.halves.count == 1 && backend.enclaveKeys.count == 1,
+                  @"with nothing to lose, the leftovers go and a new key is made");
+        // Creation that stopped after the keychain half (and enclave key) were written.
+        [fm removeItemAtPath:WQMKeyFile() error:NULL];
+        WQMAssert([WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL].length == 32 &&
+                  WQMKeyStore.state == WQMKeyStoreStateReady && backend.enclaveKeys.count == 1,
+                  @"a creation that stopped halfway is made again in one try");
+        [savedFile writeToFile:WQMKeyFile() atomically:YES];
+        backend.halves[@1] = savedHalf;
+        backend.enclaveKeys[@1] = savedEnclave;
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady, @"the original key restored for what follows");
 
         // A half that does not read back as written: nothing is kept.
         [fm removeItemAtPath:WQMBackupStorage.keysPath error:NULL];

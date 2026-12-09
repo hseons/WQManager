@@ -123,6 +123,12 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 /// attributes and protection classes as they were.
 - (BOOL)restoreToDirectory:(NSString *)destination progress:(nullable BOOL (^)(int64_t bytes))progress
                      error:(NSError *_Nullable *_Nullable)error;
+/// As above; `attributeFailures` lists the entries whose mode, time, extended attributes
+/// or protection class could not be set. Their contents are restored all the same; the
+/// caller reports them (§14).
+- (BOOL)restoreToDirectory:(NSString *)destination progress:(nullable BOOL (^)(int64_t bytes))progress
+         attributeFailures:(NSArray<NSString *> *_Nullable *_Nullable)attributeFailures
+                     error:(NSError *_Nullable *_Nullable)error;
 /// Decrypts every block without writing it out and checks size and SHA-256 against
 /// the file table; refuses blocks that are missing or not listed (§6.5).
 - (BOOL)verifyWithProgress:(nullable BOOL (^)(int64_t bytes))progress error:(NSError *_Nullable *_Nullable)error;
@@ -140,6 +146,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 
 /// Tests: called with the finished container, before it is read back and published.
 + (void)setBeforeVerifyHookForTesting:(nullable void (^)(NSString *container))hook;
+/// Tests: setting the attributes of an entry whose path this returns YES for fails.
++ (void)setAttributeFailureHookForTesting:(nullable BOOL (^)(NSString *path))hook;
 
 @end
 

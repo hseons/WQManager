@@ -213,7 +213,9 @@ static BOOL WQMSyncDirectory(NSString *path)
     NSError *keyError = nil;
     NSMutableData *deviceKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&keyError];
     if (!deviceKey) {
-        *failure = keyError.code == WQMKeyStoreErrorLost
+        *failure = keyError.code == WQMKeyStoreErrorUnavailable
+            ? WQML(@"KEY_ERROR_LOCKED", @"手机已锁定，暂时无法使用加密密钥，请解锁后再试。")
+            : keyError.code == WQMKeyStoreErrorLost
             ? WQML(@"BACKUP_ERROR_KEY_LOST", @"这台手机的加密密钥已丢失，无法创建加密备份。")
             : [NSString stringWithFormat:WQML(@"BACKUP_ERROR_KEY_FAILED", @"无法取得加密密钥：%@"),
                keyError.localizedDescription ?: @""];

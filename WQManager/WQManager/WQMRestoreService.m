@@ -518,7 +518,9 @@ static WQMEncryptedBackup *WQMRestoreOpenEncrypted(WQMBackupRecord *backup, NSSt
     NSError *keyError = nil;
     NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
     if (!key) {
-        if (reason) *reason = keyError.code == WQMKeyStoreErrorLost
+        if (reason) *reason = keyError.code == WQMKeyStoreErrorUnavailable
+            ? WQML(@"KEY_ERROR_LOCKED", @"手机已锁定，暂时无法使用加密密钥，请解锁后再试。")
+            : keyError.code == WQMKeyStoreErrorLost
             ? WQML(@"RESTORE_ERROR_KEY_LOST", @"这台手机的加密密钥已丢失，无法打开加密备份。")
             : [NSString stringWithFormat:WQML(@"RESTORE_ERROR_KEY_FAILED", @"无法取得加密密钥：%@"),
                keyError.localizedDescription ?: @""];
@@ -551,7 +553,8 @@ static BOOL WQMRestoreSummaryParts(NSDictionary *summary, NSString *bundleID,
 /// read), puts its summary there as the manifest and checks the plaintext against
 /// PartHashes (§9.1 step 2). Returns that plaintext backup; nil with `reason`.
 static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSString *destination,
-                                                WQMLoadController *load, NSString **reason)
+                                                WQMLoadController *load, NSArray<NSString *> **attributeFailures,
+                                                NSString **reason)
 {
     [WQMBackupStorage prepareDirectories];
     unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(WQMBackupStorage.stagingPath);
@@ -569,7 +572,7 @@ static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSStrin
         ![container restoreToDirectory:destination progress:^BOOL(int64_t bytes) {
             [load consumeBytes:(unsigned long long)bytes];
             return YES;
-        } error:&error]) {
+        } attributeFailures:attributeFailures error:&error]) {
         if (reason) *reason = WQMRestoreEncryptedFailure(error);
         return nil;
     }
@@ -679,7 +682,9 @@ static WQMBackupRecord *WQMRestoreKeepSafety(WQMBackupRecord *safety, NSString *
     if (!failure) {
         NSError *keyError = nil;
         key = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&keyError];
-        if (!key) failure = keyError.localizedDescription ?: WQML(@"RESTORE_SAFETY_NO_KEY", @"取不到加密密钥");
+        if (!key) failure = keyError.code == WQMKeyStoreErrorUnavailable
+            ? WQML(@"RESTORE_SAFETY_LOCKED", @"手机已锁定")
+            : WQML(@"RESTORE_SAFETY_NO_KEY", @"取不到加密密钥");
     }
     if (!failure) {
         report(WQML(@"RESTORE_PROGRESS_KEEP_SAFETY", @"正在加密安全备份…"));
@@ -882,6 +887,8 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
     // Until the journal is written the safety backup is only a precaution: a failure
     // before then takes it away again.
     __block BOOL discardSafety = YES;
+    // Entries of an encrypted backup whose attributes could not be set: named in the result.
+    __block NSArray<NSString *> *attributeFailures = nil;
     void (^finish)(BOOL, NSString *, NSError *) = ^(BOOL success, NSString *message, NSError *error) {
         if (borrowedPath) { wq_grant_release(borrowedPath); borrowedPath = nil; }
         NSFileManager *fm = NSFileManager.defaultManager;
@@ -945,7 +952,11 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         WQMBackupRecord *source = backup;
         if (backup.encrypted) {
             report(WQML(@"RESTORE_PROGRESS_DECRYPT", @"正在解密并校验备份…"));
-            source = WQMRestoreDecryptSource(backup, sourceStaging, load, &reason);
+            NSArray<NSString *> *failures = nil;
+            source = WQMRestoreDecryptSource(backup, sourceStaging, load, &failures, &reason);
+            attributeFailures = failures;
+            if (failures.count) wq_log(@"restore %@: attributes not set on %lu entries, first %@",
+                                       app.bundleIdentifier, (unsigned long)failures.count, failures.firstObject);
             if (!source) {
                 finish(NO, reason ?: WQML(@"RESTORE_ERROR_BACKUP_VALIDATION", @"备份校验失败。"), nil);
                 return;
@@ -1112,6 +1123,12 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                                               @"恢复完成。\n\n恢复前数据已保存在：\n%@\n\n请打开目标 App 验证登录状态和功能。"),
                                          kept.path];
                     if (note) message = [message stringByAppendingFormat:@"\n\n%@", note];
+                    if (attributeFailures.count) {
+                        NSArray *shown = [attributeFailures subarrayWithRange:NSMakeRange(0, MIN(attributeFailures.count, 3))];
+                        message = [message stringByAppendingFormat:@"\n\n%@", [NSString stringWithFormat:
+                            WQML(@"RESTORE_ATTRIBUTES_NOT_SET", @"有 %lu 个项目的属性（权限、修改时间、扩展属性或保护等级）未能还原，内容已恢复。例如：\n%@"),
+                            (unsigned long)attributeFailures.count, [shown componentsJoinedByString:@"\n"]]];
+                    }
                     finish(YES, message, nil);
                     return;
                 }

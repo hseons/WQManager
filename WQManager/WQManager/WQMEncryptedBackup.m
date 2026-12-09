@@ -20,6 +20,7 @@ static NSString *const kWQMDataFolder = @"data";
 static NSString *const kWQMCipher = @"AES-256-GCM-STREAM-1MiB";
 static NSString *const kWQMWrapContext = @"WQManager backup key c1|";
 static void (^gWQMBeforeVerifyHook)(NSString *);
+static BOOL (^gWQMAttributeFailureHook)(NSString *);
 static const NSUInteger kWQMMetadataIDLength = 16;
 
 #pragma mark - Small helpers
@@ -183,16 +184,21 @@ static NSDictionary<NSString *, NSData *> *WQMReadXattrs(int fd)
     return result;
 }
 
-static void WQMApplyAttributes(int fd, WQMEncryptedEntry *entry)
+/// Sets what the file table recorded; NO when any of it could not be set (each is
+/// still tried).
+static BOOL WQMApplyAttributes(int fd, WQMEncryptedEntry *entry)
 {
+    BOOL ok = YES;
     for (NSString *name in entry.extendedAttributes) {
         NSData *value = entry.extendedAttributes[name];
-        (void)fsetxattr(fd, name.UTF8String, value.bytes, value.length, 0, 0);
+        if (fsetxattr(fd, name.UTF8String, value.bytes, value.length, 0, 0) != 0) ok = NO;
     }
-    if (entry.protectionClass > 0) (void)fcntl(fd, F_SETPROTECTIONCLASS, (int)entry.protectionClass);
-    (void)fchmod(fd, entry.mode & 07777);
+    if (entry.protectionClass > 0 && fcntl(fd, F_SETPROTECTIONCLASS, (int)entry.protectionClass) != 0) ok = NO;
+    if (fchmod(fd, entry.mode & 07777) != 0) ok = NO;
     struct timespec times[2] = {{0, UTIME_OMIT}, {(time_t)entry.modifiedSeconds, entry.modifiedNanoseconds}};
-    (void)futimens(fd, times);
+    if (futimens(fd, times) != 0) ok = NO;
+    if (gWQMAttributeFailureHook && gWQMAttributeFailureHook(entry.path)) ok = NO;
+    return ok;
 }
 
 #pragma mark - Entry
@@ -296,6 +302,11 @@ static NSString *const kWQMEntryDigest = @"SHA256";
 + (NSString *)libraryFolderName
 {
     return @"_encrypted";
+}
+
++ (void)setAttributeFailureHookForTesting:(BOOL (^)(NSString *))hook
+{
+    gWQMAttributeFailureHook = [hook copy];
 }
 
 + (void)setBeforeVerifyHookForTesting:(void (^)(NSString *))hook
@@ -532,7 +543,8 @@ static double WQMSeconds(uint64_t start)
     close(fd);
     // On the storage before the plaintext copy can go (§12.5); the metadata written
     // last is fully flushed, which takes these with it.
-    BOOL closed = (!length || fsync(out) == 0) && close(out) == 0;
+    BOOL synced = !length || fsync(out) == 0;
+    BOOL closed = close(out) == 0 && synced;   // closed whether or not the sync worked
     double encrypted = WQMSeconds(start);
     if (!length || !closed) {
         BOOL cancelled = [cryptoError.userInfo[NSDebugDescriptionErrorKey] isEqual:@"cancelled"];
@@ -765,6 +777,14 @@ static double WQMSeconds(uint64_t start)
 
 - (BOOL)restoreToDirectory:(NSString *)destination progress:(BOOL (^)(int64_t))progress error:(NSError **)error
 {
+    return [self restoreToDirectory:destination progress:progress attributeFailures:NULL error:error];
+}
+
+- (BOOL)restoreToDirectory:(NSString *)destination progress:(BOOL (^)(int64_t))progress
+         attributeFailures:(NSArray<NSString *> **)attributeFailures error:(NSError **)error
+{
+    NSMutableArray<NSString *> *failed = [NSMutableArray new];
+    if (attributeFailures) *attributeFailures = failed;
     NSArray<WQMEncryptedEntry *> *entries = [self entriesWithError:error];
     if (!entries) return NO;
     NSFileManager *manager = NSFileManager.defaultManager;
@@ -795,7 +815,7 @@ static double WQMSeconds(uint64_t start)
             return NO;
         }
         BOOL ok = [self decryptEntry:entry to:output progress:progress error:error];
-        if (ok) WQMApplyAttributes(output, entry);
+        if (ok && !WQMApplyAttributes(output, entry)) [failed addObject:entry.path];
         if (close(output) != 0) ok = NO;
         if (!ok) return NO;
     }
@@ -808,15 +828,18 @@ static double WQMSeconds(uint64_t start)
             return NO;
         }
         struct timespec times[2] = {{0, UTIME_OMIT}, {(time_t)entry.modifiedSeconds, entry.modifiedNanoseconds}};
-        (void)utimensat(AT_FDCWD, target.fileSystemRepresentation, times, AT_SYMLINK_NOFOLLOW);
+        if (utimensat(AT_FDCWD, target.fileSystemRepresentation, times, AT_SYMLINK_NOFOLLOW) != 0) [failed addObject:entry.path];
     }
     // Folder attributes last, deepest first: writing inside changes a folder's time.
     for (WQMEncryptedEntry *entry in sorted.reverseObjectEnumerator) {
         if (entry.type != WQMEncryptedEntryTypeDirectory) continue;
         int fd = open([destination stringByAppendingPathComponent:entry.path].fileSystemRepresentation,
                       O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        if (fd < 0) continue;
-        WQMApplyAttributes(fd, entry);
+        if (fd < 0) {
+            [failed addObject:entry.path];
+            continue;
+        }
+        if (!WQMApplyAttributes(fd, entry)) [failed addObject:entry.path];
         close(fd);
     }
     return YES;

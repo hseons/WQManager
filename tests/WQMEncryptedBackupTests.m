@@ -134,7 +134,10 @@ int main(void)
         // Restore everything.
         NSString *restored = [scratch stringByAppendingPathComponent:@"restored"];
         [fm createDirectoryAtPath:restored withIntermediateDirectories:YES attributes:nil error:NULL];
-        WQMAssert([backup restoreToDirectory:restored progress:nil error:&error], [NSString stringWithFormat:@"restore works: %@", error]);
+        NSArray<NSString *> *failures = nil;
+        WQMAssert([backup restoreToDirectory:restored progress:nil attributeFailures:&failures error:&error],
+                  [NSString stringWithFormat:@"restore works: %@", error]);
+        WQMAssert(failures.count == 0, [NSString stringWithFormat:@"every attribute is set back: %@", failures]);
         NSString *restoredNotes = [restored stringByAppendingPathComponent:@"Documents/notes.txt"];
         WQMAssert([[NSData dataWithContentsOfFile:restoredNotes] isEqualToData:secret] &&
                   [[NSData dataWithContentsOfFile:[restored stringByAppendingPathComponent:@"Documents/big.bin"]] isEqualToData:big] &&
@@ -154,6 +157,16 @@ int main(void)
         WQMAssert([[fm destinationOfSymbolicLinkAtPath:[restored stringByAppendingPathComponent:@"Documents/link"] error:NULL] isEqualToString:@"notes.txt"],
                   @"links come back");
         WQMAssert(![backup restoreToDirectory:restored progress:nil error:NULL], @"restore refuses a folder that is not empty");
+        // An attribute that cannot be set: the contents still come back and the entry is named (§14).
+        [WQMEncryptedBackup setAttributeFailureHookForTesting:^BOOL(NSString *path) { return [path isEqualToString:@"Documents/notes.txt"]; }];
+        NSString *partly = [scratch stringByAppendingPathComponent:@"partly"];
+        [fm createDirectoryAtPath:partly withIntermediateDirectories:YES attributes:nil error:NULL];
+        failures = nil;
+        WQMAssert([backup restoreToDirectory:partly progress:nil attributeFailures:&failures error:&error] &&
+                  [failures isEqualToArray:@[@"Documents/notes.txt"]] &&
+                  [[NSData dataWithContentsOfFile:[partly stringByAppendingPathComponent:@"Documents/notes.txt"]] isEqualToData:secret],
+                  @"an entry whose attributes could not be set is restored and reported");
+        [WQMEncryptedBackup setAttributeFailureHookForTesting:nil];
 
         NSString *single = [scratch stringByAppendingPathComponent:@"single.txt"];
         WQMAssert([backup extractEntry:notesEntry toPath:single error:&error] &&

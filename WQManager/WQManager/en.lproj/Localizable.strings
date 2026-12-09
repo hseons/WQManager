@@ -1526,3 +1526,8 @@
 "RESTORE_SAFETY_PLAIN_NOTE" = "The safety backup could not be encrypted (%@) and was kept unencrypted.";
 "RESTORE_PROGRESS_DECRYPT" = "Decrypting and checking the backup…";
 "ENCRYPTED_BACKUP_LIMITED" = "Encrypted backups can only be restored or deleted for now.";
+
+/* Key state and restore results (0.7.1, review fixes) */
+"KEY_ERROR_LOCKED" = "The iPhone is locked, so the encryption key cannot be used now. Unlock it and try again.";
+"RESTORE_SAFETY_LOCKED" = "the iPhone is locked";
+"RESTORE_ATTRIBUTES_NOT_SET" = "The attributes (permissions, modification time, extended attributes or protection class) of %lu items could not be set back; their contents were restored. For example:\n%@";

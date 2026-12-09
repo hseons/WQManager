@@ -1526,3 +1526,8 @@
 "RESTORE_SAFETY_PLAIN_NOTE" = "安全备份未能加密（%@），已以未加密的形式保留。";
 "RESTORE_PROGRESS_DECRYPT" = "正在解密并校验备份…";
 "ENCRYPTED_BACKUP_LIMITED" = "加密备份暂时只能恢复和删除。";
+
+/* Key state and restore results (0.7.1, review fixes) */
+"KEY_ERROR_LOCKED" = "手机已锁定，暂时无法使用加密密钥，请解锁后再试。";
+"RESTORE_SAFETY_LOCKED" = "手机已锁定";
+"RESTORE_ATTRIBUTES_NOT_SET" = "有 %lu 个项目的属性（权限、修改时间、扩展属性或保护等级）未能还原，内容已恢复。例如：\n%@";

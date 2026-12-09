@@ -14,6 +14,9 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreError) {
     WQMKeyStoreErrorStoreFailed,
     WQMKeyStoreErrorReadBackFailed,
     WQMKeyStoreErrorEnclaveFailed,
+    /// The halves are there but cannot be read now: the phone is locked (both are
+    /// readable only while it is unlocked). Not a lost key; try again once unlocked.
+    WQMKeyStoreErrorUnavailable,
 };
 
 typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
@@ -21,6 +24,8 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
     WQMKeyStoreStateNone = 0,
     WQMKeyStoreStateReady,
     WQMKeyStoreStateLost,
+    /// Cannot tell right now: the phone is locked.
+    WQMKeyStoreStateUnavailable,
 };
 
 /// Where the keychain half and the Secure Enclave key live. The real one uses the
@@ -31,8 +36,9 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
                                       error:(NSError *_Nullable *_Nullable)error;
 - (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError *_Nullable *_Nullable)error;
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version;
-/// Versions that have a keychain half, whether or not the file half is still there.
-- (NSArray<NSNumber *> *)keychainHalfVersions;
+/// Versions that have a keychain half, whether or not the file half is still there;
+/// nil when the keychain cannot be read now (locked), which is not "none".
+- (nullable NSArray<NSNumber *> *)keychainHalfVersions;
 
 @property (nonatomic, readonly) BOOL enclaveAvailable;
 - (nullable id)enclaveKeyForVersion:(NSUInteger)version context:(nullable LAContext *)context;
@@ -62,7 +68,11 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 + (BOOL)enclaveProtected;
 
 /// M, created first when there is none and `create` is YES. Each new half is read
-/// back before it is used. Fails, and creates nothing, when the key was lost.
+/// back before it is used. When the key was lost it is made again only if the library
+/// holds no encrypted backup (none would be lost with it): the leftovers go first, as
+/// after deleting and reinstalling the app, or creation stopped halfway (§5.6).
+/// Otherwise it fails with WQMKeyStoreErrorLost and creates nothing. While the phone
+/// is locked it fails with WQMKeyStoreErrorUnavailable.
 /// `context`: an LAContext the user already passed (§5.4). The caller wipes the
 /// returned bytes (resetBytesInRange) when done.
 + (nullable NSMutableData *)deviceKeyCreatingIfNeeded:(BOOL)create context:(nullable LAContext *)context

@@ -88,7 +88,9 @@ static NSString *WQMKeychainAccount(NSUInteger version)
                                     (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll} mutableCopy];
     if (self.accessGroup.length) query[(__bridge id)kSecAttrAccessGroup] = self.accessGroup;
     CFTypeRef result = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess) return @[];
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status == errSecItemNotFound) return @[];
+    if (status != errSecSuccess) return nil;   // locked, or otherwise unreadable: not "none"
     NSMutableArray<NSNumber *> *versions = [NSMutableArray new];
     for (NSDictionary *item in (NSArray *)CFBridgingRelease(result)) {
         NSString *account = item[(__bridge id)kSecAttrAccount];
@@ -159,8 +161,23 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 /// The file half and its key version, or nil when the file is missing or unreadable.
 + (NSDictionary *)fileHalf
 {
-    NSData *data = [NSData dataWithContentsOfFile:self.filePath];
-    if (!data) return nil;
+    return [self fileHalfLocked:NULL];
+}
+
+/// As -fileHalf; `locked` says the file is there but cannot be read now (it is
+/// NSFileProtectionComplete: unreadable while the phone is locked).
++ (NSDictionary *)fileHalfLocked:(BOOL *)locked
+{
+    if (locked) *locked = NO;
+    NSError *readError = nil;
+    NSData *data = [NSData dataWithContentsOfFile:self.filePath options:0 error:&readError];
+    if (!data) {
+        NSError *posix = readError.userInfo[NSUnderlyingErrorKey];
+        BOOL denied = readError.code == NSFileReadNoPermissionError ||
+            ([posix.domain isEqualToString:NSPOSIXErrorDomain] && (posix.code == EPERM || posix.code == EACCES));
+        if (locked && denied && [NSFileManager.defaultManager fileExistsAtPath:self.filePath]) *locked = YES;
+        return nil;
+    }
     NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
     if (![plist isKindOfClass:NSDictionary.class]) return nil;
     NSData *half = plist[kWQMBlobHalf];
@@ -183,15 +200,21 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 + (WQMKeyStoreState)state
 {
     @synchronized (self) {
-        NSDictionary *file = self.fileHalf;
+        // Locked: neither half can be read, which says nothing about whether they exist.
+        BOOL locked = NO;
+        NSDictionary *file = [self fileHalfLocked:&locked];
+        NSArray<NSNumber *> *versions = self.backend.keychainHalfVersions;
+        if (locked || !versions) return WQMKeyStoreStateUnavailable;
         if (!file) {
             BOOL fileThere = [NSFileManager.defaultManager fileExistsAtPath:self.filePath];
-            return (fileThere || self.backend.keychainHalfVersions.count) ? WQMKeyStoreStateLost : WQMKeyStoreStateNone;
+            return (fileThere || versions.count) ? WQMKeyStoreStateLost : WQMKeyStoreStateNone;
         }
         NSUInteger version = [file[kWQMBlobKeyVersion] unsignedIntegerValue];
-        if (![self.backend.keychainHalfVersions containsObject:@(version)]) return WQMKeyStoreStateLost;
+        if (![versions containsObject:@(version)]) return WQMKeyStoreStateLost;
         // A sealed half whose enclave key is gone can never be opened again.
-        NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:NULL];
+        NSError *blobError = nil;
+        NSDictionary *blob = [self keychainBlobForVersion:version context:nil error:&blobError];
+        if (!blob && blobError) return WQMKeyStoreStateUnavailable;
         if ([blob[kWQMBlobWrapped] boolValue] && ![self.backend enclaveKeyForVersion:version context:nil]) {
             return WQMKeyStoreStateLost;
         }
@@ -256,7 +279,9 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     NSError *readError = nil;
     NSDictionary *blob = version ? [self keychainBlobForVersion:version context:context error:&readError] : nil;
     if (!blob) {
-        if (error) *error = readError ? WQMKeyError(WQMKeyStoreErrorReadBackFailed, readError)
+        BOOL locked = [readError.domain isEqualToString:NSOSStatusErrorDomain] && readError.code == errSecInteractionNotAllowed;
+        if (error) *error = locked ? WQMKeyError(WQMKeyStoreErrorUnavailable, readError)
+                          : readError ? WQMKeyError(WQMKeyStoreErrorReadBackFailed, readError)
                                       : WQMKeyError(WQMKeyStoreErrorLost, nil);
         return nil;
     }
@@ -304,7 +329,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     id<WQMKeyStoreBackend> backend = self.backend;
     NSUInteger version = 1;
-    for (NSNumber *existing in backend.keychainHalfVersions) version = MAX(version, existing.unsignedIntegerValue + 1);
+    for (NSNumber *existing in backend.keychainHalfVersions ?: @[]) version = MAX(version, existing.unsignedIntegerValue + 1);
     NSError *failure = nil;
     NSData *keychainHalf = [WQMCrypto randomBytes:kWQMHalfLength error:&failure];
     NSData *fileHalf = keychainHalf ? [WQMCrypto randomBytes:kWQMHalfLength error:&failure] : nil;
@@ -320,6 +345,8 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     NSData *stored = keychainHalf;
     BOOL wrapped = NO;
     if (backend.enclaveAvailable) {
+        // One left by a creation that stopped halfway would make this one fail.
+        [backend deleteEnclaveKeyForVersion:version];
         id key = [backend createEnclaveKeyForVersion:version userPresence:NO error:&failure];
         stored = key ? [backend enclaveEncrypt:keychainHalf key:key error:&failure] : nil;
         if (!stored) {
@@ -350,13 +377,50 @@ static NSString *WQMKeychainAccount(NSUInteger version)
     return readBack;
 }
 
+/// Whether either library location holds anything under _encrypted (decided without
+/// any key: whatever is there might need the old one).
++ (BOOL)libraryHasEncryptedBackups
+{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSMutableSet<NSString *> *libraries = [NSMutableSet setWithObject:WQMBackupStorage.libraryPath];
+    [libraries addObject:WQMBackupStorage.hiddenLibraryPath];
+    [libraries addObject:WQMBackupStorage.visibleLibraryPath];
+    for (NSString *library in libraries) {
+        NSString *folder = [library stringByAppendingPathComponent:@"_encrypted"];
+        for (NSString *name in [manager contentsOfDirectoryAtPath:folder error:NULL] ?: @[]) {
+            if (![name hasPrefix:@"."]) return YES;
+        }
+    }
+    return NO;
+}
+
+/// What a lost key left: keychain halves of every version with their enclave keys,
+/// and the file half.
++ (void)removeLeftovers
+{
+    id<WQMKeyStoreBackend> backend = self.backend;
+    for (NSNumber *version in backend.keychainHalfVersions ?: @[]) {
+        [backend deleteKeychainHalfForVersion:version.unsignedIntegerValue];
+        [backend deleteEnclaveKeyForVersion:version.unsignedIntegerValue];
+    }
+    [NSFileManager.defaultManager removeItemAtPath:self.filePath error:NULL];
+}
+
 + (NSMutableData *)deviceKeyCreatingIfNeeded:(BOOL)create context:(LAContext *)context error:(NSError **)error
 {
     @synchronized (self) {
         switch (self.state) {
             case WQMKeyStoreStateReady:
                 return [self readDeviceKeyWithContext:context error:error];
+            case WQMKeyStoreStateUnavailable:
+                if (error) *error = WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+                return nil;
             case WQMKeyStoreStateLost:
+                // Nothing to lose (§5.6): no encrypted backup is left that the old key opens.
+                if (create && !self.libraryHasEncryptedBackups) {
+                    [self removeLeftovers];
+                    return [self createDeviceKeyWithContext:context error:error];
+                }
                 if (error) *error = WQMKeyError(WQMKeyStoreErrorLost, nil);
                 return nil;
             case WQMKeyStoreStateNone:
