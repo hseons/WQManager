@@ -21,6 +21,7 @@
 #import "WQMRestoreFlowViewController.h"
 #import "WQMRestoreWorkbenchViewController.h"
 #import "WQMAppBackupsViewController.h"
+#import "WQMAppPickerViewController.h"
 #import "WQMBackupDetailViewController.h"
 #import "WQMAppModel.h"
 #import "WQMStorageViewController.h"
@@ -209,6 +210,18 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
                 [navigation pushViewController:[[WQMBackupDetailViewController alloc] initWithBackup:records[index] versions:records]
                                       animated:NO];
             }
+        });
+    }
+    if (getenv("WQM_UI_PICKER_APPS")) {
+        // UI checks of the new-backup app picker with made-up apps (WQMAppPickerViewController reads the count).
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            WQMAppPickerViewController *picker = [[WQMAppPickerViewController alloc] initWithCompletion:^(__unused WQMAppModel *app) {}];
+            UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+            navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+            [WQMTheme configureNavigationBar:navigation.navigationBar];
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:navigation animated:NO completion:nil];
         });
     }
     if (getenv("WQM_UI_BACKUP_STORAGE")) {

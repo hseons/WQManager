@@ -1661,3 +1661,8 @@
 "BACKUP_DETAIL_CHECK_FAILED" = "Failed · %@";
 "BACKUP_DETAIL_LIBRARY" = "Library";
 "BACKUP_DETAIL_COPY_HINT" = "Copy the location from ⋯ at the top right.";
+
+/* 新建备份：选 App 页（0.7.1） */
+"BACKUP_PICKER_HAS_BACKUPS" = "%lu backups · latest %@";
+"BACKUP_PICKER_TOTAL" = "%lu apps";
+"BACKUP_PICKER_FOUND" = "%lu found";

@@ -167,7 +167,9 @@ static UIImage *WQMAppIconDiskImage(NSString *bundleIdentifier)
         [NSFileManager.defaultManager removeItemAtURL:url error:nil];
         return nil;
     }
-    return image;
+    // A PNG read from disk is decoded the first time it is drawn, on the main thread while
+    // a list scrolls. This runs on the icon queue: decode it here instead.
+    return [image imageByPreparingForDisplay] ?: image;
 }
 
 static void WQMAppIconStoreDiskImage(UIImage *image, NSString *bundleIdentifier)

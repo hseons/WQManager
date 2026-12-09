@@ -1661,3 +1661,8 @@
 "BACKUP_DETAIL_CHECK_FAILED" = "未通过 · %@";
 "BACKUP_DETAIL_LIBRARY" = "备份库";
 "BACKUP_DETAIL_COPY_HINT" = "位置可在右上角 ⋯ 里复制。";
+
+/* 新建备份：选 App 页（0.7.1） */
+"BACKUP_PICKER_HAS_BACKUPS" = "已有 %lu 份 · 最近 %@";
+"BACKUP_PICKER_TOTAL" = "共 %lu 个";
+"BACKUP_PICKER_FOUND" = "找到 %lu 个";
