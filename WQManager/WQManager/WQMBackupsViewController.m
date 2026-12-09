@@ -701,6 +701,12 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
 
 - (void)reloadBackups
 {
+    // The store's change notice may come from a background thread: the generation and the
+    // list are only touched on the main thread.
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self reloadBackups]; });
+        return;
+    }
     NSUInteger generation = ++_reloadGeneration;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<WQMBackupRecord *> *backups = [WQMBackupStore allBackups];
