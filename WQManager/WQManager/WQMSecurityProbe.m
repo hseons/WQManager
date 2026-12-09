@@ -383,8 +383,11 @@ static void S0DeviceKey(void)
     NSString *keyID = S0Hex([WQMKeyStore keyIDForDeviceKey:key]);
     [key resetBytesInRange:NSMakeRange(0, key.length)];
     NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:@"WQMS2KeyID"];
-    S0(@"G device key %@: version %lu, enclave %@, key ID %@%@",
-       before == WQMKeyStoreStateNone ? @"CREATED" : @"read", (unsigned long)WQMKeyStore.keyVersion,
+    // State before: 0 none, 1 ready, 2 lost (after a reinstall: the keychain half outlived the
+    // app and was replaced, as there was no encrypted backup), 3 unavailable (locked).
+    S0(@"G device key %@ (state before %ld): version %lu, enclave %@, key ID %@%@",
+       before == WQMKeyStoreStateNone ? @"CREATED" : before == WQMKeyStoreStateLost ? @"RECREATED after lost" : @"read",
+       (long)before, (unsigned long)WQMKeyStore.keyVersion,
        WQMKeyStore.enclaveProtected ? @"yes" : @"NO", [keyID substringToIndex:16],
        previous ? ([previous isEqualToString:keyID] ? @" (same as last launch)" : @" (DIFFERENT from last launch)") : @"");
     [NSUserDefaults.standardUserDefaults setObject:keyID forKey:@"WQMS2KeyID"];
