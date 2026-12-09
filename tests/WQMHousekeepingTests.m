@@ -27,7 +27,7 @@ int main(void)
     @autoreleasepool {
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-        NSString *backupRoot = [root stringByAppendingPathComponent:@"AppBackups"];
+        NSString *backupRoot = [root stringByAppendingPathComponent:@"Staging"];
         NSString *recoveryRoot = [root stringByAppendingPathComponent:@"RestoreRecovery"];
         NSString *tempRoot = [root stringByAppendingPathComponent:@"tmp"];
         [fm createDirectoryAtPath:backupRoot withIntermediateDirectories:YES attributes:nil error:nil];
@@ -56,10 +56,10 @@ int main(void)
         NSString *freshDataExport = WQMMakeDirectory(tempRoot, @"WQMDataExport-new", 0);
         NSString *unrelated = WQMMakeDirectory(tempRoot, @"unrelated", 7200);
 
-        [WQMHousekeeping runWithBackupRoot:backupRoot
-                             recoveryRoot:recoveryRoot
-                            temporaryRoot:tempRoot
-                                   maxAge:3600];
+        [WQMHousekeeping runWithStagingRoot:backupRoot
+                              recoveryRoot:recoveryRoot
+                             temporaryRoot:tempRoot
+                                    maxAge:3600];
 
         WQMAssert(![fm fileExistsAtPath:oldStaging], @"old backup staging should be removed");
         WQMAssert([fm fileExistsAtPath:freshStaging], @"fresh backup staging should be kept");

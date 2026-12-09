@@ -13,6 +13,7 @@
 //
 
 #import "WQAccess.h"
+#import "WQMBackupStorage.h"
 #import "WQGrantTable.h"
 #import "WQBulkListing.h"
 #import "WQMPerf.h"
@@ -467,8 +468,7 @@ NSString *wq_app_backup_root(void)
 #ifdef WQ_ACCESS_TESTING
     if (wq_test_app_backup_root) return wq_test_app_backup_root;
 #endif
-    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    return [docs stringByAppendingPathComponent:@"AppBackups"];
+    return WQMBackupStorage.libraryPath;
 }
 
 BOOL wq_is_backup_storage_path(NSString *path)
@@ -479,6 +479,14 @@ BOOL wq_is_backup_storage_path(NSString *path)
     NSString *appRoot = WQCanonicalVarPath(wq_app_backup_root());
     if (fileRoot.length) [roots addObject:fileRoot];
     if (appRoot.length) [roots addObject:appRoot];
+#ifndef WQ_ACCESS_TESTING
+    // The library's other place, journals, staging, the recycle bin, keys, and
+    // where 0.7.0 kept them.
+    for (NSString *root in WQMBackupStorage.protectedRoots) {
+        NSString *canonical = WQCanonicalVarPath(root);
+        if (canonical.length) [roots addObject:canonical];
+    }
+#endif
     for (NSString *root in roots) {
         if ([original isEqualToString:root] || [original hasPrefix:[root stringByAppendingString:@"/"]]) return YES;
     }

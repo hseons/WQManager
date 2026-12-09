@@ -1,32 +1,31 @@
 #import "WQMHousekeeping.h"
 #import "WQMSharedInbox.h"
+#import "WQMBackupStorage.h"
 
 @implementation WQMHousekeeping
 
 + (void)runAtLaunch
 {
-    NSString *documents = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
-                           firstObject];
-    if (!documents.length) return;
-    NSString *backupRoot = [documents stringByAppendingPathComponent:@"AppBackups"];
-    NSString *recoveryRoot = [documents stringByAppendingPathComponent:@"RestoreRecovery"];
+    NSString *stagingRoot = WQMBackupStorage.stagingPath;
+    NSString *recoveryRoot = WQMBackupStorage.recoveryPath;
     NSString *temporaryRoot = NSTemporaryDirectory();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        [self runWithBackupRoot:backupRoot
-                   recoveryRoot:recoveryRoot
-                  temporaryRoot:temporaryRoot
-                         maxAge:3600.0];
+        [self runWithStagingRoot:stagingRoot
+                    recoveryRoot:recoveryRoot
+                   temporaryRoot:temporaryRoot
+                          maxAge:3600.0];
     });
 }
 
-+ (void)runWithBackupRoot:(NSString *)backupRoot
-             recoveryRoot:(NSString *)recoveryRoot
-            temporaryRoot:(NSString *)temporaryRoot
-                   maxAge:(NSTimeInterval)maxAge
++ (void)runWithStagingRoot:(NSString *)stagingRoot
+              recoveryRoot:(NSString *)recoveryRoot
+             temporaryRoot:(NSString *)temporaryRoot
+                    maxAge:(NSTimeInterval)maxAge
 {
     if (maxAge < 0) maxAge = 0;
-    // Interrupted backups keep their staging tree next to the published ones.
-    [self sweepDirectory:backupRoot prefix:@".incomplete-" suffix:nil maxAge:maxAge];
+    // Interrupted backups leave their copy in the staging area, and the upgrade
+    // from 0.7.0 moved the ones it found there too.
+    [self sweepDirectory:stagingRoot prefix:@"." suffix:nil maxAge:maxAge];
     // Interrupted journal writes and finished-but-unremoved journals.
     [self sweepDirectory:recoveryRoot prefix:@"." suffix:@".journal" maxAge:maxAge];
     [self sweepDirectory:recoveryRoot prefix:nil suffix:@".done" maxAge:maxAge];

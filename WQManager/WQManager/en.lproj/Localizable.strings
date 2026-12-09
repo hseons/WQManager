@@ -436,7 +436,7 @@
 
 "RESTORE_ERROR_JOURNAL_WRITE" = "Could not write the recovery journal (errno %d)";
 "RESTORE_ERROR_JOURNAL_SYNC" = "Could not flush the recovery journal to disk";
-"RESTORE_ERROR_JOURNAL_INVALID" = "The recovery journal could not be read or has an unknown state: %@. Check Documents/RestoreRecovery and try again.";
+"RESTORE_ERROR_JOURNAL_INVALID" = "The recovery journal could not be read or has an unknown state: %@. It needs to be checked by hand.";
 "RECOVERY_SUMMARY_INVALID" = "Unreadable recovery journal: %@";
 "RECOVERY_ERROR_JOURNAL_INVALID" = "The recovery journal could not be read or has an unknown state: %@, manual inspection is required.";
 "RECOVERY_ERROR_ID_MISMATCH" = "The target app container no longer matches; automatic rollback is not possible.";
@@ -1358,3 +1358,48 @@
 "LENS_DELETE_DONE" = "Deleted %lu items";
 "BACKUP_CHANGED_DURING" = "%lu files kept changing during the backup; it keeps the last version read.";
 "APP_STATE_UNKNOWN_OWNERS_MESSAGE" = "Can't tell which apps use this shared container.\n\nClose any app that might use it in the App Switcher, then continue.";
+
+/* Backup storage (0.7.1) */
+"BACKUP_STORAGE_TITLE" = "Backup Storage";
+"BACKUP_STORAGE_BLOCKED_RECOVERY" = "A restore has not finished. Switch after it does.";
+"BACKUP_STORAGE_BLOCKED_BUSY" = "An operation is running. Switch after it finishes.";
+"BACKUP_STORAGE_LIBRARY_SUMMARY" = "%lu · %@";
+"BACKUP_STORAGE_SECTION_LOCATION" = "Location";
+"BACKUP_STORAGE_LIBRARY" = "Backup library";
+"BACKUP_STORAGE_PATH_VISIBLE" = "Files › On My iPhone › WQManager › WQManager Backups";
+"BACKUP_STORAGE_PATH_HIDDEN" = "Inside the app › Backups";
+"BACKUP_STORAGE_SHOW_IN_FILES" = "Show Backups in Files";
+"BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "Visible in Files and on computers";
+"BACKUP_STORAGE_SYSTEM_BACKUP" = "Include in iCloud and Computer Backups";
+"BACKUP_STORAGE_SHOW_CONFIRM_TITLE" = "Show backups in Files?";
+"BACKUP_STORAGE_SYSTEM_CONFIRM_TITLE" = "Include backups in system backups?";
+"BACKUP_STORAGE_SHOW_CONFIRM_MESSAGE" = "Unencrypted backups can be read directly in Files and on computers.";
+"BACKUP_STORAGE_SYSTEM_CONFIRM_MESSAGE" = "Backups are saved with iCloud or computer backups and take up space there.";
+"BACKUP_STORAGE_SHOW_CONFIRM" = "Show";
+"BACKUP_STORAGE_SYSTEM_CONFIRM" = "Include";
+"BACKUP_STORAGE_ERROR_EXISTS" = "WQManager in Files already has a folder named WQManager Backups. Move or rename it first.";
+"BACKUP_STORAGE_ERROR_FAILED" = "The switch did not take effect: %@";
+"BACKUP_STORAGE_ERROR_TITLE" = "Cannot Switch";
+"STORAGE_MIGRATION_MOVED" = "Moved %lu";
+"STORAGE_MIGRATION_MOVING" = "Moving %lu of %lu";
+"STORAGE_MIGRATION_WAITING" = "Waiting · %lu";
+"STORAGE_MIGRATION_TITLE" = "Organizing Backup Storage";
+"STORAGE_MIGRATION_SUBTITLE" = "Backups move inside the app.";
+"STORAGE_MIGRATION_BACKUPS" = "Backups";
+"STORAGE_MIGRATION_JOURNALS" = "Restore journals";
+"STORAGE_MIGRATION_TRASH" = "Trash";
+"STORAGE_MIGRATION_NOTE" = "If you leave, it continues next time.";
+"STORAGE_MIGRATION_DONE" = "All Set";
+"STORAGE_MIGRATION_FACT_FILES" = "No longer shown in Files";
+"STORAGE_MIGRATION_FACT_SYSTEM" = "Not in iCloud or computer backups";
+"STORAGE_MIGRATION_OK" = "OK";
+"STORAGE_MIGRATION_SETTINGS" = "Open Settings";
+"STORAGE_MIGRATION_RESUMED" = "Continuing where it stopped.";
+"STORAGE_MIGRATION_UNIT_COPIES" = "";
+"STORAGE_MIGRATION_UNIT_ITEMS" = "";
+"STORAGE_MIGRATION_FAILED_TITLE" = "Some Items Were Not Moved";
+"STORAGE_MIGRATION_FAILED_MESSAGE" = "%@\n\nThey stay where they were and will be tried again next time.";
+"BACKUP_STORAGE_SUB_SHOWN" = "Shown in Files";
+"BACKUP_STORAGE_SUB_HIDDEN" = "Hidden";
+"BACKUP_STORAGE_SUB_SYSTEM" = "In system backups";
+"BACKUP_STORAGE_SUB_NO_SYSTEM" = "Not in system backups";

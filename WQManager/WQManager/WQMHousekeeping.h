@@ -9,10 +9,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)runAtLaunch;
 
 /// Testable core. Only entries older than `maxAge` are removed.
-+ (void)runWithBackupRoot:(nullable NSString *)backupRoot
-             recoveryRoot:(nullable NSString *)recoveryRoot
-            temporaryRoot:(nullable NSString *)temporaryRoot
-                   maxAge:(NSTimeInterval)maxAge;
++ (void)runWithStagingRoot:(nullable NSString *)stagingRoot
+              recoveryRoot:(nullable NSString *)recoveryRoot
+             temporaryRoot:(nullable NSString *)temporaryRoot
+                    maxAge:(NSTimeInterval)maxAge;
 
 @end
 

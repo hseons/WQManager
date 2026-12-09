@@ -14,6 +14,9 @@
 #import "WQMSharedInbox.h"
 #import "WQMTheme.h"
 #import "WQMHousekeeping.h"
+#import "WQMBackupStorage.h"
+#import "WQMStorageMigration.h"
+#import "WQMStorageMigrationViewController.h"
 #import "WQMStorageViewController.h"
 #import "WQMPreferences.h"
 #import "WQMRestoreService.h"
@@ -29,6 +32,8 @@
 @property (nonatomic, copy) NSString *pendingMigrationCode;
 @property (nonatomic) BOOL processingSharedInbox;
 @property (nonatomic) BOOL pendingManualImportPicker;
+/// The 0.7.0 storage is being moved: imports wait (they write into the library).
+@property (nonatomic) BOOL storagePreparing;
 
 @end
 
@@ -71,8 +76,13 @@
                                              object:nil];
     [self showLegalGateIfNeeded];
     [window makeKeyAndVisible];
-    [WQMHousekeeping runAtLaunch];
-    [self applyBackupRetentionPolicy];
+    NSSet<UIOpenURLContext *> *launchURLs = connectionOptions.URLContexts;
+    [self prepareStorageThen:^{
+        [WQMHousekeeping runAtLaunch];
+        [self applyBackupRetentionPolicy];
+        [self enqueueImportFromURLContexts:launchURLs];
+        [self enqueuePendingSharedInbox];
+    }];
 #if DEBUG
     if (getenv("WQM_UI_STORAGE")) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
@@ -87,6 +97,15 @@
             }
         });
     }
+    if (getenv("WQM_UI_BACKUP_STORAGE")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIViewController *root = self.window.rootViewController;
+            if ([root isKindOfClass:WQMMainTabBarController.class] && !root.presentedViewController) {
+                [(WQMMainTabBarController *)root openBackupStorageSettings];
+            }
+        });
+    }
     if (getenv("WQM_BANNER_DEMO")) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
@@ -97,8 +116,44 @@
         });
     }
 #endif
-    [self enqueueImportFromURLContexts:connectionOptions.URLContexts];
-    [self enqueuePendingSharedInbox];
+}
+
+/// Moves 0.7.0's storage before anything else touches backups: cleanup,
+/// retention and imports wait for it (docs/BACKUP_ENCRYPTION_PLAN.md §4.4).
+- (void)prepareStorageThen:(void (^)(void))next
+{
+    BOOL needed = [WQMStorageMigration isNeeded];
+    BOOL notice = !needed && [WQMStorageMigration shouldShowSummary];
+    if (!needed) [WQMBackupStorage prepareDirectories];
+    if (!needed && !notice) {
+        next();
+        return;
+    }
+    WQMStorageMigrationViewController *migration = [WQMStorageMigrationViewController new];
+    migration.summaryOnly = notice;
+    self.storagePreparing = YES;
+    __weak typeof(self) weakSelf = self;
+    migration.finishHandler = ^(BOOL openSettings) {
+        weakSelf.storagePreparing = NO;
+        next();
+        // A file opened while the move ran.
+        [weakSelf processPendingImport];
+        UIViewController *root = weakSelf.window.rootViewController;
+        if (openSettings && [root isKindOfClass:WQMMainTabBarController.class]) {
+            [(WQMMainTabBarController *)root openBackupStorageSettings];
+        }
+    };
+    // After the first layout pass, so the sheet has a window to come from.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *root = weakSelf.window.rootViewController;
+        while (root.presentedViewController) root = root.presentedViewController;
+        if (root) {
+            [root presentViewController:migration animated:YES completion:nil];
+        } else {
+            weakSelf.storagePreparing = NO;
+            next();
+        }
+    });
 }
 
 - (void)dealloc
@@ -189,6 +244,7 @@
     NSString *migrationCode = self.pendingMigrationCode;
     BOOL manualPicker = self.pendingManualImportPicker;
     if ((!url && !manualPicker && !migrationCode) || ![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
+    if (self.storagePreparing) return;
     WQMMainTabBarController *main = nil;
     UIViewController *root = self.window.rootViewController;
     if ([root isKindOfClass:WQMMainTabBarController.class]) {

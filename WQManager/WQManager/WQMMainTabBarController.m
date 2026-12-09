@@ -7,6 +7,7 @@
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
 #import "WQMSettingsViewController.h"
+#import "WQMBackupStorageViewController.h"
 #import "WQMTheme.h"
 
 @interface WQMMainTabBarController () {
@@ -207,6 +208,16 @@ shouldSelectViewController:(UIViewController *)viewController
         WQMBackupsViewController *backups = navigation.viewControllers.firstObject;
         [backups presentImportPicker];
     });
+}
+
+- (void)openBackupStorageSettings
+{
+    UINavigationController *navigation = self.viewControllers.lastObject;
+    self.selectedViewController = navigation;
+    [navigation popToRootViewControllerAnimated:NO];
+    UIViewController *page = [WQMBackupStorageViewController new];
+    page.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+    [navigation pushViewController:page animated:YES];
 }
 
 - (UINavigationController *)settingsNavigationController

@@ -210,7 +210,7 @@ void wq_set_container_label_resolver(NSString *_Nullable (*_Nullable resolver)(N
 
 // Backups of overwritten or deleted files, mirrored by original path.
 NSString *wq_backup_root(void);
-// App backups live in Documents/AppBackups, a sibling of file backups.
+// The app backup library (WQMBackupStorage.libraryPath).
 NSString *wq_app_backup_root(void);
 // YES inside either backup store. Generic create/write/delete/rename must be
 // refused there so a backup cannot be recursively backed up or silently

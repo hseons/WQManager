@@ -1,3 +1,4 @@
+#import "WQMBackupStorage.h"
 #import "WQMBackupService.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
@@ -295,9 +296,12 @@ static BOOL WQMSyncDirectory(NSString *path)
         stamp.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
         stamp.dateFormat = @"yyyyMMdd-HHmmss-SSS";
         NSString *baseName = [stamp stringFromDate:created];
-        NSString *staging = [root stringByAppendingPathComponent:
+        // Copied outside the library, which the Files app may show, and moved in
+        // by one rename once complete.
+        [WQMBackupStorage prepareDirectories];
+        NSString *staging = [WQMBackupStorage.stagingPath stringByAppendingPathComponent:
                              [kWQMBackupStagingPrefix stringByAppendingString:NSUUID.UUID.UUIDString]];
-        if (![fm createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:&fileError]) {
+        if (![fm createDirectoryAtPath:staging withIntermediateDirectories:YES attributes:nil error:&fileError]) {
             finish(nil, fileError);
             return;
         }

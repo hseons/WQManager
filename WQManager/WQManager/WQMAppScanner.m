@@ -19,8 +19,9 @@ static NSString *WQMScanDiagPath(void)
     static NSString *path;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-        path = [docs stringByAppendingPathComponent:@"scan-diag-latest.log"];
+        // It names the installed apps: kept in Caches, out of the Files app.
+        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        path = [caches stringByAppendingPathComponent:@"scan-diag-latest.log"];
     });
     return path;
 }

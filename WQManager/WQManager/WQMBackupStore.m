@@ -3,6 +3,7 @@
 #import "WQAppsSupport.h"
 #import "WQMBackupSelection.h"
 #import "WQAccessSafety.h"
+#import "WQMBackupStorage.h"
 
 NSNotificationName const WQMBackupStoreDidChangeNotification = @"WQMBackupStoreDidChangeNotification";
 
@@ -160,8 +161,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
 + (NSString *)backupRoot
 {
     if (gWQMBackupRootForTesting.length) return gWQMBackupRootForTesting;
-    return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject]
-            stringByAppendingPathComponent:@"AppBackups"];
+    return WQMBackupStorage.libraryPath;
 }
 
 + (void)setBackupRootForTesting:(NSString *)root

@@ -436,7 +436,7 @@
 
 "RESTORE_ERROR_JOURNAL_WRITE" = "无法写入恢复日志（errno %d）";
 "RESTORE_ERROR_JOURNAL_SYNC" = "无法将恢复日志写入磁盘";
-"RESTORE_ERROR_JOURNAL_INVALID" = "恢复日志无法读取或状态未知：%@。请检查 Documents/RestoreRecovery 后重试。";
+"RESTORE_ERROR_JOURNAL_INVALID" = "恢复日志无法读取或状态未知：%@，需要人工检查。";
 "RECOVERY_SUMMARY_INVALID" = "发现无法读取的恢复日志：%@";
 "RECOVERY_ERROR_JOURNAL_INVALID" = "恢复日志无法读取或状态未知：%@，需要人工检查。";
 "RECOVERY_ERROR_ID_MISMATCH" = "目标 App 的容器标识不再匹配，不能自动回滚。";
@@ -1358,3 +1358,48 @@
 "LENS_DELETE_DONE" = "删除 %lu 项";
 "BACKUP_CHANGED_DURING" = "%lu 个文件在备份期间一直在变化，备份里保存的是最后一次读到的版本。";
 "APP_STATE_UNKNOWN_OWNERS_MESSAGE" = "无法确定哪些 App 在使用这个共享容器。\n\n请在多任务界面关闭可能用到它的 App，再继续。";
+
+/* Backup storage (0.7.1) */
+"BACKUP_STORAGE_TITLE" = "备份存储";
+"BACKUP_STORAGE_BLOCKED_RECOVERY" = "有未完成的恢复，完成后才能切换。";
+"BACKUP_STORAGE_BLOCKED_BUSY" = "有正在进行的操作，完成后才能切换。";
+"BACKUP_STORAGE_LIBRARY_SUMMARY" = "%lu 份 · %@";
+"BACKUP_STORAGE_SECTION_LOCATION" = "位置";
+"BACKUP_STORAGE_LIBRARY" = "备份库";
+"BACKUP_STORAGE_PATH_VISIBLE" = "文件 › 我的 iPhone › WQManager › WQManager Backups";
+"BACKUP_STORAGE_PATH_HIDDEN" = "App 内部 › Backups";
+"BACKUP_STORAGE_SHOW_IN_FILES" = "在“文件”App 中显示备份";
+"BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "“文件”App 与电脑可见";
+"BACKUP_STORAGE_SYSTEM_BACKUP" = "包含在 iCloud 与电脑备份中";
+"BACKUP_STORAGE_SHOW_CONFIRM_TITLE" = "在“文件”App 中显示备份？";
+"BACKUP_STORAGE_SYSTEM_CONFIRM_TITLE" = "把备份包含在系统备份中？";
+"BACKUP_STORAGE_SHOW_CONFIRM_MESSAGE" = "未加密的备份可被“文件”App 和电脑直接读取。";
+"BACKUP_STORAGE_SYSTEM_CONFIRM_MESSAGE" = "备份会随 iCloud 或电脑备份保存，并占用相应空间。";
+"BACKUP_STORAGE_SHOW_CONFIRM" = "显示";
+"BACKUP_STORAGE_SYSTEM_CONFIRM" = "包含";
+"BACKUP_STORAGE_ERROR_EXISTS" = "“文件”App 的 WQManager 中已有名为 WQManager Backups 的文件夹，请先移走或改名。";
+"BACKUP_STORAGE_ERROR_FAILED" = "没有切换成功：%@";
+"BACKUP_STORAGE_ERROR_TITLE" = "无法切换";
+"STORAGE_MIGRATION_MOVED" = "已移动 %lu %@";
+"STORAGE_MIGRATION_MOVING" = "正在移动 %lu / %lu";
+"STORAGE_MIGRATION_WAITING" = "等待中 · 共 %lu %@";
+"STORAGE_MIGRATION_TITLE" = "正在整理备份存储";
+"STORAGE_MIGRATION_SUBTITLE" = "备份将移到 App 内部。";
+"STORAGE_MIGRATION_BACKUPS" = "备份";
+"STORAGE_MIGRATION_JOURNALS" = "恢复日志";
+"STORAGE_MIGRATION_TRASH" = "回收站";
+"STORAGE_MIGRATION_NOTE" = "中途退出，下次打开会继续。";
+"STORAGE_MIGRATION_DONE" = "整理完成";
+"STORAGE_MIGRATION_FACT_FILES" = "“文件”App 中不再显示";
+"STORAGE_MIGRATION_FACT_SYSTEM" = "不随 iCloud 与电脑备份";
+"STORAGE_MIGRATION_OK" = "知道了";
+"STORAGE_MIGRATION_SETTINGS" = "去设置";
+"STORAGE_MIGRATION_RESUMED" = "继续上次的整理。";
+"STORAGE_MIGRATION_UNIT_COPIES" = "份";
+"STORAGE_MIGRATION_UNIT_ITEMS" = "项";
+"STORAGE_MIGRATION_FAILED_TITLE" = "部分内容没有移动";
+"STORAGE_MIGRATION_FAILED_MESSAGE" = "%@\n\n它们留在原处，下次打开时会再试。";
+"BACKUP_STORAGE_SUB_SHOWN" = "在“文件”中显示";
+"BACKUP_STORAGE_SUB_HIDDEN" = "隐藏";
+"BACKUP_STORAGE_SUB_SYSTEM" = "随系统备份";
+"BACKUP_STORAGE_SUB_NO_SYSTEM" = "不随系统备份";

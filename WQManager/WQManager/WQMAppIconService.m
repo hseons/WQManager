@@ -1104,8 +1104,7 @@ static UIImage *WQMFallbackIcon(NSString *bundleIdentifier, NSString *displayNam
 
 #pragma mark - Icon diagnostics (temporary)
 // Temporary instrumentation for the iOS 26 third-party icon investigation.
-// Logs to Documents/icon-diag-<timestamp>.log (visible through Files because
-// UIFileSharingEnabled is on) and to NSLog. Set WQM_ICON_DIAG=0 to silence and
+// Logs to Library/Caches/icon-diag-<timestamp>.log and to NSLog. Set WQM_ICON_DIAG=0 to silence and
 // WQM_ICON_DIAG_DUMP=1 to export up to three raw icon records.
 
 static BOOL WQMAppIconDiagnosticsWanted(void)
@@ -1125,7 +1124,7 @@ static NSURL *WQMAppIconDiagnosticsLogURL(void)
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSURL *documents = [NSFileManager.defaultManager
-            URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+            URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.dateFormat = @"yyyyMMdd-HHmmss";
         NSString *name = [NSString stringWithFormat:@"icon-diag-%@.log",
@@ -1226,7 +1225,7 @@ static void WQMAppIconDiagDump(NSString *bundleIdentifier, NSData *data)
     if (dumps >= 3) return;
     dumps++;
     NSURL *documents = [NSFileManager.defaultManager
-        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *name = [NSString stringWithFormat:@"icon-dump-%@.bin", bundleIdentifier];
     [data writeToURL:[documents URLByAppendingPathComponent:name] atomically:NO];
     WQMAppIconDiag(@"dump id=%@ bytes=%lu", bundleIdentifier, (unsigned long)data.length);
@@ -1334,7 +1333,7 @@ static void WQMAppIconDiagProbeCache(void)
         WQMAppIconDiag(@"cache sample=%@ %@", sample, WQMAppIconDiagDescribeData(data));
         if (data.length && data.length <= 4 * 1024 * 1024) {
             NSURL *documents = [NSFileManager.defaultManager
-                URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+                URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
             NSString *out = [documents.path stringByAppendingPathComponent:@"icon-cache-sample.isdata"];
             [data writeToFile:out atomically:NO];
             WQMAppIconDiag(@"cache sample saved %@ bytes=%lu", out, (unsigned long)data.length);
@@ -1357,7 +1356,7 @@ static void WQMAppIconDiagSaveImage(NSString *bundleIdentifier, UIImage *image)
     NSData *png = UIImagePNGRepresentation(image);
     if (!png.length) return;
     NSURL *documents = [NSFileManager.defaultManager
-        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *name = [NSString stringWithFormat:@"icon-result-%@.png", bundleIdentifier];
     NSString *path = [documents.path stringByAppendingPathComponent:name];
     [png writeToFile:path atomically:NO];

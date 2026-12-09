@@ -1,3 +1,4 @@
+#import "WQMBackupStorage.h"
 #import "WQMRestoreService.h"
 #import "WQMAppModel.h"
 #import "WQMBackupService.h"
@@ -22,9 +23,13 @@ static NSString *const kWQMRestoreFormat = @"WQMRestoreJournal";
 static NSString *WQMRestoreDirectory(void)
 {
     if (gWQMRecoveryRoot) return gWQMRecoveryRoot;
-    return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject]
-            stringByAppendingPathComponent:@"RestoreRecovery"];
+    return WQMBackupStorage.recoveryPath;
 }
+
+/// Journals save backup paths relative to the library (WQMBackupStorage), so a
+/// library moved by the Files app setting, or a new container path after an
+/// update, still finds them. Readers get absolute paths.
+static NSString *const kWQMJournalBackupKeys[] = {@"SourceBackup", @"SafetyBackup"};
 
 static NSArray<NSDictionary *> *WQMRestoreJournals(void)
 {
@@ -44,6 +49,12 @@ static NSArray<NSDictionary *> *WQMRestoreJournals(void)
         {
             NSMutableDictionary *copy = [journal mutableCopy];
             copy[@"JournalPath"] = path;
+            for (NSUInteger index = 0; index < 2; index++) {
+                id value = copy[kWQMJournalBackupKeys[index]];
+                if ([value isKindOfClass:NSString.class] && [value length]) {
+                    copy[kWQMJournalBackupKeys[index]] = [WQMBackupStorage resolvedPathForStoredPath:value];
+                }
+            }
             [journals addObject:copy];
         }
     }
@@ -545,7 +556,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             if (![state isEqualToString:@"Committed"]) {
                 finish(NO, [NSString stringWithFormat:
                             WQML(@"RESTORE_ERROR_JOURNAL_INVALID",
-                                 @"恢复日志无法读取或状态未知：%@。请检查 Documents/RestoreRecovery 后重试。"),
+                                 @"恢复日志无法读取或状态未知：%@，需要人工检查。"),
                             [journal[@"JournalPath"] lastPathComponent]], nil);
                 return;
             }
@@ -686,8 +697,8 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                     @"Device": @(app.containerDevice),
                     @"Inode": @(app.containerInode),
                     @"RequestedParts": requestedParts,
-                    @"SourceBackup": backup.path,
-                    @"SafetyBackup": safety.path,
+                    @"SourceBackup": [WQMBackupStorage storedPathForPath:backup.path],
+                    @"SafetyBackup": [WQMBackupStorage storedPathForPath:safety.path],
                     @"Created": NSDate.date,
                 };
                 NSError *journalError = nil;

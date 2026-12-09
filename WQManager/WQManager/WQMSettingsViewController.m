@@ -7,6 +7,8 @@
 #import "WQMCreditsViewController.h"
 #import "WQMMarkdownRenderer.h"
 #import "WQMStorageViewController.h"
+#import "WQMBackupStorageViewController.h"
+#import "WQMBackupStorage.h"
 #import "WQMTrashViewController.h"
 #import "WQMTrashStore.h"
 #import "WQMOperationStore.h"
@@ -126,6 +128,7 @@ typedef NS_ENUM(NSInteger, WQMSettingsRow) {
     WQMSettingsRowLoadProfile,
     WQMSettingsRowRetention,
     WQMSettingsRowStorage,
+    WQMSettingsRowBackupStorage,
     WQMSettingsRowTrash,
     WQMSettingsRowDisclaimer,
     WQMSettingsRowSafety,
@@ -146,7 +149,7 @@ static NSArray<NSArray<NSNumber *> *> *WQMSettingsSections(void)
             @[@(WQMSettingsRowLanguage), @(WQMSettingsRowAccess)],
             @[@(WQMSettingsRowIndex), @(WQMSettingsRowClearIndex), @(WQMSettingsRowOperations),
               @(WQMSettingsRowCleanConfirmation), @(WQMSettingsRowLoadProfile), @(WQMSettingsRowRetention),
-              @(WQMSettingsRowStorage), @(WQMSettingsRowTrash)],
+              @(WQMSettingsRowStorage), @(WQMSettingsRowBackupStorage), @(WQMSettingsRowTrash)],
             @[@(WQMSettingsRowDisclaimer), @(WQMSettingsRowSafety), @(WQMSettingsRowLicense), @(WQMSettingsRowNotices)],
             @[@(WQMSettingsRowTelegram), @(WQMSettingsRowGitHub)],
         ];
@@ -798,6 +801,16 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
             detail = WQML(@"SETTINGS_STORAGE_SUB", @"查看备份、临时文件与缓存");
             symbol = @"internaldrive";
             break;
+        case WQMSettingsRowBackupStorage:
+            title = WQML(@"BACKUP_STORAGE_TITLE", @"备份存储");
+            detail = [NSString stringWithFormat:@"%@ · %@",
+                      WQMBackupStorage.showsInFiles ? WQML(@"BACKUP_STORAGE_SUB_SHOWN", @"在“文件”中显示")
+                                                    : WQML(@"BACKUP_STORAGE_SUB_HIDDEN", @"隐藏"),
+                      WQMBackupStorage.includedInSystemBackup ? WQML(@"BACKUP_STORAGE_SUB_SYSTEM", @"随系统备份")
+                                                              : WQML(@"BACKUP_STORAGE_SUB_NO_SYSTEM", @"不随系统备份")];
+            symbol = @"externaldrive.badge.icloud";
+            cell.accessibilityIdentifier = @"settings.backupStorage";
+            break;
         case WQMSettingsRowTrash: {
             NSUInteger count = WQMTrashStore.itemCount;
             title = WQML(@"SETTINGS_TRASH", @"空间透镜回收站");
@@ -889,6 +902,12 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
         case WQMSettingsRowStorage: {
             // This page has a compact title; the ones it opens keep their large one.
             UIViewController *controller = [WQMStorageViewController new];
+            controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+            [self.navigationController pushViewController:controller animated:YES];
+            return;
+        }
+        case WQMSettingsRowBackupStorage: {
+            UIViewController *controller = [WQMBackupStorageViewController new];
             controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
             [self.navigationController pushViewController:controller animated:YES];
             return;

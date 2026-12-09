@@ -2,6 +2,7 @@
 #import "WQMBackupStore.h"
 #import "WQAppsSupport.h"
 #import "WQMSharedInbox.h"
+#import "WQMBackupStorage.h"
 
 static NSString *gWQMStorageBackupRoot;
 static NSString *gWQMStorageTemporaryRoot;
@@ -26,6 +27,20 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 + (NSString *)backupRoot
 {
     return gWQMStorageBackupRoot.length ? gWQMStorageBackupRoot : WQMBackupStore.backupRoot;
+}
+
+/// Copies of interrupted backups. Since 0.7.1 they are made here rather than
+/// next to the published backups.
++ (NSArray<NSString *> *)stagingLeftovers
+{
+    NSString *staging = WQMBackupStorage.stagingPath;
+    NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:staging error:nil] ?: @[]) {
+        if ([name hasPrefix:@"."] && ![name isEqualToString:@".DS_Store"]) {
+            [paths addObject:[staging stringByAppendingPathComponent:name]];
+        }
+    }
+    return paths;
 }
 
 + (NSString *)temporaryRoot
@@ -81,6 +96,11 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 breakdown.safetyCount += 1;
             }
         }
+    }
+
+    for (NSString *path in [self stagingLeftovers]) {
+        breakdown.incompleteBytes += WQMAppsSupportTreeSize(path);
+        breakdown.incompleteCount += 1;
     }
 
     NSString *temporaryRoot = [self temporaryRoot];
@@ -149,6 +169,14 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
         if (options != 0 &&
             [fm contentsOfDirectoryAtPath:bundlePath error:nil].count == 0) {
             [fm removeItemAtPath:bundlePath error:nil];
+        }
+    }
+
+    if (options & WQMStorageCleanupIncomplete) {
+        for (NSString *path in [self stagingLeftovers]) {
+            if ([protected containsObject:path.stringByStandardizingPath]) continue;
+            freed += WQMAppsSupportTreeSize(path);
+            [fm removeItemAtPath:path error:nil];
         }
     }
 
