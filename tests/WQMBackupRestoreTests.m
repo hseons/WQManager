@@ -10,7 +10,29 @@
 #import "WQMAppModel.h"
 #import "WQMPreferences.h"
 #import "WQAccess.h"
+#import "WQMBackupRegistry.h"
+#import "WQMBackupStorage.h"
+#import "WQMEncryptedBackup.h"
+#import "WQMKeyStore.h"
 #import <stdarg.h>
+
+/// The device key in memory, no Secure Enclave: this Mac's keychain is never touched.
+@interface TestKeyBackend : NSObject <WQMKeyStoreBackend>
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
+@end
+@implementation TestKeyBackend
+- (instancetype)init { self = [super init]; _halves = [NSMutableDictionary new]; return self; }
+- (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error { return self.halves[@(version)]; }
+- (BOOL)storeKeychainHalf:(NSData *)blob version:(NSUInteger)version error:(NSError **)error { self.halves[@(version)] = blob; return YES; }
+- (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
+- (NSArray<NSNumber *> *)keychainHalfVersions { return self.halves.allKeys; }
+- (BOOL)enclaveAvailable { return NO; }
+- (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return nil; }
+- (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error { return nil; }
+- (void)deleteEnclaveKeyForVersion:(NSUInteger)version {}
+- (NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError **)error { return nil; }
+- (NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError **)error { return nil; }
+@end
 
 // The real backup/restore services run against a test-owned filesystem. These
 // stubs replace only the privileged access bridge, including one copy failure.
@@ -183,6 +205,8 @@ int main(void) { @autoreleasepool {
     [WQMStorageService setRootsForTesting:backupRoot temporaryRoot:[base stringByAppendingPathComponent:@"tmp"]];
     [WQMOperationStore setStorageRootForTesting:[base stringByAppendingPathComponent:@"Operations"]];
     [WQMRestoreService setRecoveryRootForTesting:[base stringByAppendingPathComponent:@"Recovery"]];
+    [WQMBackupRegistry setPathForTesting:[base stringByAppendingPathComponent:@"BackupRegistry.plist"]];
+    [WQMKeyStore setBackendForTesting:[TestKeyBackend new]];
     WQMLoadProfile previous = WQMLoadProfileCurrent(); WQMLoadProfileSetCurrent(WQMLoadProfileStandard);
     NSString *selected = [containerRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
     NSString *sibling = [containerRoot stringByAppendingPathComponent:@"Library/Caches/untouched.txt"];
@@ -197,6 +221,9 @@ int main(void) { @autoreleasepool {
     __block BOOL finished = NO;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { backup = record; finished = YES; if (error) fprintf(stderr, "backup error: %s\n", error.localizedDescription.UTF8String); }];
     Check(Wait(^BOOL{ return finished; }) && backup != nil, @"custom backup service publishes a valid format 3 package");
+    Check(backup.origin == WQMBackupOriginLocal && !backup.encrypted &&
+          [WQMBackupRecord recordAtPath:backup.path error:nil].origin == WQMBackupOriginLocal,
+          @"a plaintext backup is registered as made on this device");
     // An app seen running is not backed up: its files could be copied mid-write.
     gRunState = WQAppRunStateRunning; finished = NO; __block WQMBackupRecord *whileRunning = backup;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { whileRunning = record; finished = YES; }];
@@ -380,6 +407,72 @@ int main(void) { @autoreleasepool {
         Write([wideBackup.path stringByAppendingPathComponent:@"Documents/Included/value.txt"], @"tampered");
         inspect();
         Check(Wait(^BOOL{ return finished; }) && !verified && impacts.count == 0, @"changed backup bytes fail verification");
+    }
+    {
+        // Safety backups made before restores are registered as such and stay plaintext.
+        NSUInteger safeties = 0;
+        for (WQMBackupRecord *record in [WQMBackupStore allBackups]) {
+            if (record.origin == WQMBackupOriginSafety) { safeties++; Check(!record.encrypted, @"safety backups stay plaintext"); }
+        }
+        Check(safeties > 0, @"restores register their safety backups as safety");
+
+        // An encrypted backup: container in _encrypted, registered, listed without a key, deletable.
+        // Its own container: the cases above leave links and moved folders in the shared one.
+        NSString *sealedRoot = [base stringByAppendingPathComponent:@"SealedContainer"];
+        containerRoot = sealedRoot;
+        Write([sealedRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"], @"sealed value");
+        struct stat sealedStat; lstat(sealedRoot.fileSystemRepresentation, &sealedStat);
+        WQMAppModel *sealedApp = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.restore" displayName:@"Fixture"
+                                                               containerPath:sealedRoot dataSize:1];
+        sealedApp.accessAvailable = sealedApp.identityKnown = sealedApp.sizeKnown = YES;
+        sealedApp.containerDevice = sealedStat.st_dev; sealedApp.containerInode = sealedStat.st_ino;
+        WQMBackupService *service = [WQMBackupService new];
+        service.encrypt = YES;
+        __block WQMBackupRecord *sealed = nil;
+        finished = NO;
+        [service backupApp:sealedApp selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) {
+            sealed = record; finished = YES;
+            if (error) fprintf(stderr, "encrypted backup error: %s\n", error.localizedDescription.UTF8String);
+        }];
+        Check(Wait(^BOOL{ return finished; }) && sealed.encrypted, @"an encrypted backup is written");
+        if (sealed) {
+        Check([sealed.path.stringByDeletingLastPathComponent isEqualToString:[backupRoot stringByAppendingPathComponent:@"_encrypted"]] &&
+              [WQMBackupStore isEncryptedBackupAtPath:sealed.path], @"it is a container under _encrypted");
+        Check(![NSFileManager.defaultManager fileExistsAtPath:[sealed.path stringByAppendingPathComponent:@"manifest.plist"]],
+              @"no plaintext manifest is left in it");
+        NSArray *staged = [NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil];
+        Check([staged filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH '.incomplete-'"]].count == 0,
+              @"the plaintext staging copy is removed");
+        WQMBackupRecord *listed = nil;
+        for (WQMBackupRecord *record in [WQMBackupStore allBackups]) if ([record.path isEqual:sealed.path]) listed = record;
+        Check(listed.encrypted && listed.origin == WQMBackupOriginLocal && [listed.displayName isEqual:@"Fixture"] &&
+              [listed.bundleIdentifier isEqual:@"com.fixture.restore"] && listed.totalBytes == sealed.totalBytes,
+              @"the list shows it from the registry, without decrypting");
+        NSMutableData *deviceKey = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil];
+        WQMEncryptedBackup *opened = [WQMEncryptedBackup openAtPath:sealed.path deviceKey:deviceKey error:nil];
+        Check([opened.summary[@"BundleID"] isEqual:@"com.fixture.restore"] && [opened verifyWithProgress:nil error:nil],
+              @"it opens with the device key and verifies");
+        // Changed on disk: no longer the registered backup.
+        NSString *summaryPath = [sealed.path stringByAppendingPathComponent:@"summary.enc"];
+        NSData *original = [NSData dataWithContentsOfFile:summaryPath];
+        NSMutableData *touched = [original mutableCopy];
+        ((uint8_t *)touched.mutableBytes)[touched.length - 1] ^= 1;
+        [touched writeToFile:summaryPath atomically:YES];
+        Check([WQMBackupRecord encryptedRecordAtPath:sealed.path].origin == WQMBackupOriginUnverified &&
+              [[WQMBackupRecord encryptedRecordAtPath:sealed.path].displayName isEqual:@"已加密的备份"],
+              @"a changed container is unverified and shows nothing about itself");
+        [original writeToFile:summaryPath atomically:YES];
+        __block BOOL restoredEncrypted = YES;
+        finished = NO;
+        [[WQMRestoreService new] restoreBackup:listed toApp:sealedApp targetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restoredEncrypted = success; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && !restoredEncrypted, @"restoring an encrypted backup is refused until S4b");
+        __block BOOL deleted = NO;
+        finished = NO;
+        [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && deleted && ![NSFileManager.defaultManager fileExistsAtPath:sealed.path] &&
+              ![WQMBackupRegistry entryForPath:sealed.path], @"an encrypted backup is deleted with its registry entry");
+        }
     }
     WQMLoadProfileSetCurrent(previous);
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];

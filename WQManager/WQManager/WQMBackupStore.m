@@ -135,6 +135,48 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     record.createdAt = created;
     NSNumber *totalBytes = manifest[@"TotalBytes"];
     record.totalBytes = [totalBytes isKindOfClass:NSNumber.class] ? totalBytes.unsignedLongLongValue : 0;
+    record.origin = [WQMBackupRegistry originForPath:path
+                                         fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:fingerprint]];
+    return record;
+}
+
++ (instancetype)encryptedRecordAtPath:(NSString *)path
+{
+    if (![WQMBackupStore isEncryptedBackupAtPath:path]) return nil;
+    NSString *fingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
+    WQMBackupRecord *record = [WQMBackupRecord new];
+    record.path = path;
+    record.encrypted = YES;
+    record.manifestFingerprint = fingerprint;
+    record.reason = @"";
+    record.note = @"";
+    record.requestedParts = @[];
+    record.parts = @[];
+    record.partHashes = @{};
+    record.systemVersion = @"";
+    record.formatVersion = 2;
+    WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:path];
+    record.origin = [WQMBackupRegistry originForPath:path fingerprint:fingerprint];
+    if (entry && record.origin != WQMBackupOriginUnverified) {
+        record.bundleIdentifier = entry.bundleIdentifier;
+        record.displayName = entry.displayName.length ? entry.displayName : entry.bundleIdentifier;
+        record.scopeCode = entry.scopeCode;
+        record.scopeName = entry.scopeName;
+        record.requestedParts = entry.requestedParts;
+        record.createdAt = entry.createdAt;
+        record.totalBytes = entry.totalBytes;
+        record.note = entry.note;
+        record.protectedBackup = entry.protectedBackup;
+        return record;
+    }
+    // Not registered, or changed since: nothing about it is shown before it is opened (§5.4).
+    record.bundleIdentifier = @"";
+    record.displayName = WQML(@"ENCRYPTED_BACKUP_PLACEHOLDER", @"已加密的备份");
+    record.scopeCode = @"";
+    record.scopeName = WQML(@"ENCRYPTED_BACKUP_PLACEHOLDER", @"已加密的备份");
+    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL];
+    record.createdAt = attributes.fileModificationDate ?: NSDate.distantPast;
+    record.totalBytes = WQMAppsSupportTreeSize(path);
     return record;
 }
 
@@ -169,10 +211,70 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     gWQMBackupRootForTesting = [root copy];
 }
 
++ (BOOL)isEncryptedBackupAtPath:(NSString *)path
+{
+    NSDictionary *header = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"header.plist"]];
+    return [header isKindOfClass:NSDictionary.class] && [header[@"Container"] isEqual:@1];
+}
+
++ (NSString *)encryptedFingerprintAtPath:(NSString *)path
+{
+    NSMutableData *both = [[NSData dataWithContentsOfFile:[path stringByAppendingPathComponent:@"header.plist"]] mutableCopy];
+    NSData *summary = [NSData dataWithContentsOfFile:[path stringByAppendingPathComponent:@"summary.enc"]];
+    if (!both || !summary) return nil;
+    [both appendData:summary];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(both.bytes, (CC_LONG)both.length, digest);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (NSUInteger i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
+    return hex;
+}
+
++ (void)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(NSString *)safetyFor
+{
+    NSString *fingerprint = record.encrypted ? record.manifestFingerprint
+                                             : [WQMBackupRegistry contentDigestOfFingerprint:record.manifestFingerprint];
+    if (!fingerprint.length) return;
+    WQMBackupRegistryEntry *entry = [WQMBackupRegistryEntry new];
+    entry.relativePath = record.path;
+    entry.origin = origin;
+    entry.safetyFor = safetyFor;
+    entry.fingerprint = fingerprint;
+    entry.encrypted = record.encrypted;
+    entry.bundleIdentifier = record.bundleIdentifier ?: @"";
+    entry.displayName = record.displayName ?: @"";
+    entry.scopeCode = record.scopeCode ?: @"";
+    entry.scopeName = record.scopeName ?: @"";
+    entry.requestedParts = record.requestedParts ?: @[];
+    entry.createdAt = record.createdAt ?: NSDate.date;
+    entry.totalBytes = record.totalBytes;
+    entry.note = record.note ?: @"";
+    entry.protectedBackup = record.protectedBackup;
+    [WQMBackupRegistry registerEntry:entry];
+    record.origin = origin;
+}
+
++ (void)adoptLegacyBackups:(NSArray<NSString *> *)relativePaths
+{
+    NSString *root = self.backupRoot;
+    for (NSString *relative in relativePaths) {
+        NSString *path = [root stringByAppendingPathComponent:relative];
+        if ([WQMBackupRegistry entryForPath:path]) continue;
+        WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
+        if (record) [self registerBackup:record origin:WQMBackupOriginLegacy safetyFor:nil];
+    }
+}
+
 + (BOOL)updateBackup:(WQMBackupRecord *)backup note:(NSString *)note
           protected:(BOOL)protectedBackup error:(NSError **)error
 {
     @synchronized(self) {
+        if (backup.encrypted) {
+            // Rewriting an encrypted summary needs the device key: S4b.
+            if (error) *error = [NSError errorWithDomain:@"WQMBackupStore" code:5 userInfo:@{
+                NSLocalizedDescriptionKey: WQML(@"ENCRYPTED_BACKUP_NOT_YET", @"加密备份暂不支持这项操作。") }];
+            return NO;
+        }
         NSString *root = self.backupRoot.stringByStandardizingPath;
         NSString *path = backup.path.stringByStandardizingPath;
         NSString *relative = [path hasPrefix:[root stringByAppendingString:@"/"]]
@@ -208,6 +310,17 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
                 NSLocalizedDescriptionKey: WQML(@"BACKUP_METADATA_WRITE_FAILED", @"备份信息写入失败，请刷新后核对。") }];
             return NO;
         }
+        // A registered backup stays registered with its new manifest; an unverified one
+        // does not become verified by being edited.
+        WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:path];
+        WQMBackupRecord *saved = [WQMBackupRecord recordAtPath:path error:nil];
+        if (entry && saved &&
+            [entry.fingerprint isEqualToString:[WQMBackupRegistry contentDigestOfFingerprint:backup.manifestFingerprint] ?: @""]) {
+            entry.fingerprint = [WQMBackupRegistry contentDigestOfFingerprint:saved.manifestFingerprint] ?: @"";
+            entry.note = note ?: @"";
+            entry.protectedBackup = protectedBackup;
+            [WQMBackupRegistry registerEntry:entry];
+        }
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         return YES;
     }
@@ -230,6 +343,12 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
             WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
             if (record) [records addObject:record];
         }
+    }
+    NSString *encrypted = [root stringByAppendingPathComponent:@"_encrypted"];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
+        if ([name hasPrefix:@"."]) continue;
+        WQMBackupRecord *record = [WQMBackupRecord encryptedRecordAtPath:[encrypted stringByAppendingPathComponent:name]];
+        if (record) [records addObject:record];
     }
     [records sortUsingComparator:^NSComparisonResult(WQMBackupRecord *a, WQMBackupRecord *b) {
         return [b.createdAt compare:a.createdAt];

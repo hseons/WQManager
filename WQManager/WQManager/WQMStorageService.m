@@ -102,6 +102,13 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
         breakdown.incompleteBytes += WQMAppsSupportTreeSize(path);
         breakdown.incompleteCount += 1;
     }
+    NSString *encrypted = [root stringByAppendingPathComponent:@"_encrypted"];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
+        NSString *path = [encrypted stringByAppendingPathComponent:name];
+        if ([name hasPrefix:@"."] || ![WQMBackupStore isEncryptedBackupAtPath:path]) continue;
+        breakdown.backupBytes += WQMAppsSupportTreeSize(path);
+        breakdown.backupCount += 1;
+    }
 
     NSString *temporaryRoot = [self temporaryRoot];
     NSArray<NSString *> *temporaryNames = [fm contentsOfDirectoryAtPath:temporaryRoot error:nil] ?: @[];
@@ -223,6 +230,14 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
             if (record) [records addObject:record];
         }
     }
+    // Encrypted backups count too: retention applies to them, from the registry.
+    NSString *encrypted = [root stringByAppendingPathComponent:@"_encrypted"];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
+        if ([name hasPrefix:@"."]) continue;
+        WQMBackupRecord *record = [WQMBackupRecord encryptedRecordAtPath:[encrypted stringByAppendingPathComponent:name]];
+        // A placeholder (unregistered) has no app or scope to group by: never pruned.
+        if (record.bundleIdentifier.length) [records addObject:record];
+    }
     return records;
 }
 
@@ -260,7 +275,10 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) removed += 1;
+                if ([fm removeItemAtPath:record.path error:nil]) {
+                    removed += 1;
+                    [WQMBackupRegistry removeEntryForPath:record.path];
+                }
             }
         }
         if (deletedBytes) *deletedBytes = freed;
@@ -308,7 +326,10 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) removed += 1;
+                if ([fm removeItemAtPath:record.path error:nil]) {
+                    removed += 1;
+                    [WQMBackupRegistry removeEntryForPath:record.path];
+                }
             }
         }
         if (deletedBytes) *deletedBytes = freed;

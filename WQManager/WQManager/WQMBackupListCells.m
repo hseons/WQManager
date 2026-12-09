@@ -1,3 +1,4 @@
+#import "WQMKeyStore.h"
 #import "WQMBackupListCells.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupStore.h"
@@ -548,6 +549,33 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 
 #pragma mark - One backup
 
+/// Encryption and origin marks after the kind (docs/BACKUP_ENCRYPTION_PLAN.md §7.4).
+/// 0.7.0 backups (legacy) carry none beyond "unencrypted": nothing is wrong with them.
+static NSAttributedString *WQMBackupBadges(WQMBackupRecord *backup, UIFont *font)
+{
+    NSMutableAttributedString *badges = [NSMutableAttributedString new];
+    UIFont *bold = [UIFont systemFontOfSize:font.pointSize weight:UIFontWeightSemibold];
+    void (^add)(NSString *, UIColor *) = ^(NSString *text, UIColor *color) {
+        [badges appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
+            attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+        [badges appendAttributedString:[[NSAttributedString alloc] initWithString:text
+            attributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: color}]];
+    };
+    if (backup.encrypted && WQMKeyStore.state == WQMKeyStoreStateLost) {
+        add(WQML(@"BACKUP_BADGE_UNOPENABLE", @"无法打开"), UIColor.systemRedColor);
+    } else if (backup.encrypted) {
+        add(WQML(@"BACKUP_BADGE_ENCRYPTED", @"🔒 已加密"), UIColor.systemGreenColor);
+    } else {
+        add(WQML(@"BACKUP_BADGE_UNENCRYPTED", @"未加密"), UIColor.systemOrangeColor);
+    }
+    if (backup.origin == WQMBackupOriginImported) {
+        add(WQML(@"BACKUP_BADGE_IMPORTED", @"来自其他设备"), UIColor.secondaryLabelColor);
+    } else if (backup.origin == WQMBackupOriginUnverified) {
+        add(WQML(@"BACKUP_BADGE_UNVERIFIED", @"来源未验证"), UIColor.systemOrangeColor);
+    }
+    return badges;
+}
+
 @implementation WQMBackupVersionCell {
     UIView *_row;
     UIView *_kindDisc;
@@ -559,6 +587,7 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     UIView *_separator;
     UIStackView *_stack;
     NSString *_kindText;
+    NSAttributedString *_badges;
     NSString *_baseAccessibility;
 }
 
@@ -652,13 +681,18 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     _titleLabel.attributedText = WQMBackupTitleWithNote(WQMBackupTimestampText(backup.createdAt), backup.note,
         WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
     _kindText = WQMBackupKindText(backup);
-    _detailLabel.text = _kindText;
+    _badges = WQMBackupBadges(backup, _detailLabel.font);
+    NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
+        attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    [detail appendAttributedString:_badges];
+    _detailLabel.attributedText = detail;
     _sizeLabel.text = WQMBackupSizeText(backup);
     _lock.hidden = !backup.protectedBackup;
     BOOL large = WQMBackupLargeText(self.traitCollection);
     _stack.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _stack.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    _baseAccessibility = WQMBackupAccessibilityText(backup, nil);
+    _baseAccessibility = [NSString stringWithFormat:@"%@%@", WQMBackupAccessibilityText(backup, nil),
+                          [_badges.string stringByReplacingOccurrencesOfString:@" · " withString:@"，"]];
     self.accessibilityLabel = _baseAccessibility;
     self.accessibilityIdentifier = @"backups.backup";
 }
@@ -666,7 +700,10 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 - (void)setVerifiedAt:(NSDate *)verifiedAt failedAt:(NSDate *)failedAt
 {
     if (!failedAt && !verifiedAt) {
-        _detailLabel.text = _kindText;
+        NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
+            attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+        if (_badges) [detail appendAttributedString:_badges];
+        _detailLabel.attributedText = detail;
         self.accessibilityLabel = _baseAccessibility;
         return;
     }
@@ -675,9 +712,11 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
            WQMBackupVerificationTimestampText(failedAt)]
         : [@"✓ " stringByAppendingString:[NSString stringWithFormat:
            WQML(@"BACKUP_CONTENT_VERIFIED_SUFFIX", @"内容校验通过 %@"), WQMBackupVerificationTimestampText(verifiedAt)]];
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:
-        [NSString stringWithFormat:@"%@ · ", _kindText ?: @""]
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
         attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    if (_badges) [text appendAttributedString:_badges];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
+        attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:check attributes:@{
         NSFontAttributeName: WQMScaledFont(12, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
         NSForegroundColorAttributeName: failedAt ? UIColor.systemRedColor : UIColor.systemGreenColor}]];

@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "WQMBackupRegistry.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,10 +26,18 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 // Restore compares it against a fresh load to reuse the safety backup's hashes
 // without re-reading every part.
 @property (nonatomic, copy, nullable) NSString *manifestFingerprint;
+/// An encrypted container (_encrypted/<BackupID>): the fields above come from the
+/// registry, not from a manifest (docs/BACKUP_ENCRYPTION_PLAN.md §6, §9.3).
+@property (nonatomic) BOOL encrypted;
+/// Checked against the registry each time the record is loaded.
+@property (nonatomic) WQMBackupOrigin origin;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 + (nullable instancetype)recordAtPath:(NSString *)path error:(NSString *_Nullable *_Nullable)error;
+/// An encrypted backup as the list shows it, from the registry without decrypting;
+/// a placeholder when it is not registered.
++ (nullable instancetype)encryptedRecordAtPath:(NSString *)path;
 
 @end
 
@@ -48,6 +57,15 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 
 + (NSString *)backupRoot;
 + (NSArray<WQMBackupRecord *> *)allBackups;
+/// Whether `path` is an encrypted container (header.plist with Container = 1).
++ (BOOL)isEncryptedBackupAtPath:(NSString *)path;
+/// SHA-256 (hex) of header.plist ‖ summary.enc: an encrypted backup's fingerprint.
++ (nullable NSString *)encryptedFingerprintAtPath:(NSString *)path;
+/// Registers a backup this app just wrote (§9.3).
++ (void)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(nullable NSString *)safetyFor;
+/// Backups moved in from 0.7.0 (library-relative "bundle/name") not yet registered
+/// are registered as legacy (decision 28).
++ (void)adoptLegacyBackups:(NSArray<NSString *> *)relativePaths;
 + (BOOL)updateBackup:(WQMBackupRecord *)backup note:(NSString *)note
           protected:(BOOL)protectedBackup error:(NSError *_Nullable *_Nullable)error;
 + (void)setBackupRootForTesting:(nullable NSString *)root;

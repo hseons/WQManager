@@ -1403,3 +1403,17 @@
 "BACKUP_STORAGE_SUB_HIDDEN" = "隐藏";
 "BACKUP_STORAGE_SUB_SYSTEM" = "随系统备份";
 "BACKUP_STORAGE_SUB_NO_SYSTEM" = "不随系统备份";
+
+/* Encrypted backups (0.7.1, S4a) */
+"ENCRYPTED_BACKUP_PLACEHOLDER" = "已加密的备份";
+"ENCRYPTED_BACKUP_NOT_YET" = "加密备份暂不支持这项操作。";
+"BACKUP_ERROR_ENCRYPT_SPACE" = "可用空间不足以加密：需要 %@，当前 %@。";
+"BACKUP_ERROR_KEY_LOST" = "这台手机的加密密钥已丢失，无法创建加密备份。";
+"BACKUP_ERROR_KEY_FAILED" = "无法取得加密密钥：%@";
+"BACKUP_PROGRESS_ENCRYPT" = "正在加密备份…";
+"BACKUP_ERROR_ENCRYPT" = "加密失败：%@";
+"BACKUP_BADGE_UNOPENABLE" = "无法打开";
+"BACKUP_BADGE_ENCRYPTED" = "🔒 已加密";
+"BACKUP_BADGE_UNENCRYPTED" = "未加密";
+"BACKUP_BADGE_IMPORTED" = "来自其他设备";
+"BACKUP_BADGE_UNVERIFIED" = "来源未验证";

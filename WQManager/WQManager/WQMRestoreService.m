@@ -544,6 +544,11 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         dispatch_async(dispatch_get_main_queue(), ^{ completion(success, message, error); });
     };
 
+    if (backup.encrypted) {
+        // Restoring an encrypted backup comes with S4b (docs/BACKUP_ENCRYPTION_PLAN.md §9.1).
+        finish(NO, WQML(@"ENCRYPTED_BACKUP_NOT_YET", @"加密备份暂不支持这项操作。"), nil);
+        return;
+    }
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         for (NSDictionary *journal in WQMRestoreJournals()) {
@@ -610,6 +615,10 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                 ? WQMBackupScopeFull : WQMBackupScopeQuick];
         report(WQML(@"RESTORE_PROGRESS_SAFETY_BACKUP", @"正在备份目标当前数据…"));
         WQMBackupService *backupService = [WQMBackupService new];
+        // Registered as this device's safety backup; stays plaintext so a rollback never
+        // depends on a key (docs/BACKUP_ENCRYPTION_PLAN.md §9.1).
+        backupService.origin = WQMBackupOriginSafety;
+        backupService.encrypt = NO;
         [backupService backupApp:app selection:safetySelection
                           reason:WQML(@"RESTORE_SAFETY_REASON", @"恢复前自动安全备份")
                         progress:report

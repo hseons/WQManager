@@ -1403,3 +1403,17 @@
 "BACKUP_STORAGE_SUB_HIDDEN" = "Hidden";
 "BACKUP_STORAGE_SUB_SYSTEM" = "In system backups";
 "BACKUP_STORAGE_SUB_NO_SYSTEM" = "Not in system backups";
+
+/* Encrypted backups (0.7.1, S4a) */
+"ENCRYPTED_BACKUP_PLACEHOLDER" = "Encrypted backup";
+"ENCRYPTED_BACKUP_NOT_YET" = "Encrypted backups do not support this yet.";
+"BACKUP_ERROR_ENCRYPT_SPACE" = "Not enough space to encrypt: %@ needed, %@ available.";
+"BACKUP_ERROR_KEY_LOST" = "This iPhone's encryption key is lost; an encrypted backup cannot be made.";
+"BACKUP_ERROR_KEY_FAILED" = "Could not get the encryption key: %@";
+"BACKUP_PROGRESS_ENCRYPT" = "Encrypting the backup…";
+"BACKUP_ERROR_ENCRYPT" = "Encryption failed: %@";
+"BACKUP_BADGE_UNOPENABLE" = "Cannot open";
+"BACKUP_BADGE_ENCRYPTED" = "🔒 Encrypted";
+"BACKUP_BADGE_UNENCRYPTED" = "Not encrypted";
+"BACKUP_BADGE_IMPORTED" = "From another device";
+"BACKUP_BADGE_UNVERIFIED" = "Origin unverified";

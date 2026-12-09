@@ -99,6 +99,19 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                   preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     __weak UIViewController *weakHost = host;
+    if (backup.encrypted) {
+        // S4a: encrypted backups can be made, listed and deleted; reading them comes with S4b.
+        sheet.message = [sheet.message stringByAppendingFormat:@"\n%@", WQML(@"ENCRYPTED_BACKUP_NOT_YET", @"加密备份暂不支持这项操作。")];
+        if (!backup.protectedBackup) {
+            [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"DELETE_BACKUP", @"删除备份") style:UIAlertActionStyleDestructive
+                                                    handler:^(__unused UIAlertAction *action) { [weakSelf confirmDeleteBackup:backup]; }]];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = sourceView;
+        sheet.popoverPresentationController.sourceRect = sourceRect;
+        [host presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"EXPORT_BACKUP", @"导出备份包") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) { [weakSelf exportBackup:backup]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") style:UIAlertActionStyleDefault

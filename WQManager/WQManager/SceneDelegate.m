@@ -78,6 +78,13 @@
     [window makeKeyAndVisible];
     NSSet<UIOpenURLContext *> *launchURLs = connectionOptions.URLContexts;
     [self prepareStorageThen:^{
+        // 0.7.0 backups moved in are registered as legacy before anything relies on the registry.
+        NSArray<NSString *> *legacy = WQMStorageMigration.movedLegacyBackups;
+        if (legacy.count) {
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [WQMBackupStore adoptLegacyBackups:legacy];
+            });
+        }
         [WQMHousekeeping runAtLaunch];
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];

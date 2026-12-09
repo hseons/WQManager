@@ -282,6 +282,9 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
                                                         @"导入后的备份校验失败"));
             if (!saved) {
                 [NSFileManager.defaultManager removeItemAtPath:destination error:nil];
+            } else {
+                // From another device: never a safety backup, whatever its manifest says (§9.3).
+                [WQMBackupStore registerBackup:saved origin:WQMBackupOriginImported safetyFor:nil];
             }
         }
         operation.status = error ? WQMOperationStatusFailure : WQMOperationStatusSuccess;
@@ -318,7 +321,11 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
             return;
         }
         NSString *reason = nil;
-        WQMBackupRecord *verified = [WQMBackupRecord recordAtPath:backup.path error:&reason];
+        // An encrypted backup is a container under _encrypted; it is deleted without its key.
+        WQMBackupRecord *verified = backup.encrypted
+            ? ([backup.path.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"_encrypted"]
+               ? [WQMBackupRecord encryptedRecordAtPath:backup.path] : nil)
+            : [WQMBackupRecord recordAtPath:backup.path error:&reason];
         if (!verified) {
             finish(NO, WQMArchiveError(6, reason ?: WQML(@"ARCHIVE_ERROR_RECORD_INVALID",
                                                          @"备份记录无效")));
@@ -344,6 +351,7 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
             : WQML(@"ARCHIVE_DELETED", @"备份已删除");
         [WQMOperationStore updateRecord:operation];
         if (!error) {
+            [WQMBackupRegistry removeEntryForPath:verified.path];
             [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         }
         finish(error == nil, error);

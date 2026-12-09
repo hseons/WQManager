@@ -8,6 +8,9 @@
 #import "WQAccess.h"
 #import "WQAppsSupport.h"
 #import "WQAccessSafety.h"
+#import "WQMEncryptedBackup.h"
+#import "WQMKeyStore.h"
+#import "WQMPerf.h"
 
 #import <errno.h>
 #import <math.h>
@@ -165,6 +168,71 @@ static BOOL WQMSyncDirectory(NSString *path)
 }
 
 @implementation WQMBackupService
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        _origin = WQMBackupOriginLocal;
+#if WQM_PERF_ENABLED && WQM_S0
+        // Test builds encrypt ordinary backups so S4 can be checked on a device.
+        _encrypt = YES;
+#endif
+    }
+    return self;
+}
+
+/// Turns the finished staging tree into an encrypted container in the library and
+/// removes the plaintext. Returns the record, or nil with `failure` set.
+- (WQMBackupRecord *)encryptStaging:(NSString *)staging app:(WQMAppModel *)app
+                                load:(WQMLoadController *)load report:(void (^)(NSString *))report
+                             failure:(NSString **)failure
+{
+    NSString *validation = nil;
+    WQMBackupRecord *plain = [WQMBackupRecord recordAtPath:staging error:&validation];
+    NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:[staging stringByAppendingPathComponent:kWQMBackupManifestName]];
+    if (!plain || ![manifest isKindOfClass:NSDictionary.class]) {
+        *failure = validation ?: WQML(@"BACKUP_ERROR_VALIDATION", @"备份校验失败");
+        return nil;
+    }
+    // Ciphertext takes real space, unlike the clone (§6.7 step 4).
+    unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(staging);
+    if (freeBytes < plain.totalBytes + WQM_MIN_FREE_SPACE) {
+        *failure = [NSString stringWithFormat:WQML(@"BACKUP_ERROR_ENCRYPT_SPACE", @"可用空间不足以加密：需要 %@，当前 %@。"),
+                    WQMFormatBytes(plain.totalBytes + WQM_MIN_FREE_SPACE), WQMFormatBytes(freeBytes)];
+        return nil;
+    }
+    NSError *keyError = nil;
+    NSMutableData *deviceKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:&keyError];
+    if (!deviceKey) {
+        *failure = keyError.code == WQMKeyStoreErrorLost
+            ? WQML(@"BACKUP_ERROR_KEY_LOST", @"这台手机的加密密钥已丢失，无法创建加密备份。")
+            : [NSString stringWithFormat:WQML(@"BACKUP_ERROR_KEY_FAILED", @"无法取得加密密钥：%@"),
+               keyError.localizedDescription ?: @""];
+        return nil;
+    }
+    report(WQML(@"BACKUP_PROGRESS_ENCRYPT", @"正在加密备份…"));
+    NSError *writeError = nil;
+    NSString *path = [WQMEncryptedBackup writeFromDirectory:staging parts:plain.parts summary:manifest
+                                                  deviceKey:deviceKey keyVersion:WQMKeyStore.keyVersion
+                                                    library:WQMBackupStore.backupRoot
+                                                    staging:WQMBackupStorage.stagingPath
+                                                   progress:^BOOL(int64_t bytes) {
+        [load consumeBytes:(unsigned long long)bytes];
+        return YES;
+    } error:&writeError];
+    [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
+    if (!path) {
+        *failure = [NSString stringWithFormat:WQML(@"BACKUP_ERROR_ENCRYPT", @"加密失败：%@"),
+                    writeError.localizedDescription ?: @""];
+        return nil;
+    }
+    [NSFileManager.defaultManager removeItemAtPath:staging error:nil];
+    plain.path = path;
+    plain.encrypted = YES;
+    plain.manifestFingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
+    return plain;
+}
 
 - (void)backupApp:(WQMAppModel *)app
             scope:(NSInteger)scope
@@ -437,7 +505,12 @@ static BOOL WQMSyncDirectory(NSString *path)
 
         WQMBackupRecord *record = nil;
         NSString *finalPath = nil;
-        if (!failure) {
+        BOOL encrypt = self.encrypt && self.origin != WQMBackupOriginSafety;
+        if (!failure && encrypt) {
+            // Encrypted: the plaintext copy never enters the library (§6.7 step 3).
+            record = [self encryptStaging:staging app:app load:load report:report failure:&failure];
+            if (record) finalPath = record.path;
+        } else if (!failure) {
             finalPath = [root stringByAppendingPathComponent:baseName];
             NSUInteger sequence = 2;
             while ([fm fileExistsAtPath:finalPath]) {
@@ -467,7 +540,8 @@ static BOOL WQMSyncDirectory(NSString *path)
             return;
         }
 
-        wq_log(@"backup %@: OK (%@)", app.bundleIdentifier, finalPath);
+        [WQMBackupStore registerBackup:record origin:self.origin safetyFor:nil];
+        wq_log(@"backup %@: OK (%@%@)", app.bundleIdentifier, encrypt ? @"encrypted " : @"", finalPath);
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         finish(record, nil);
     });
