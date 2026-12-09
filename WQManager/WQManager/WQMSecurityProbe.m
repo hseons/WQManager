@@ -12,6 +12,7 @@ void WQMSecurityProbeRunIfBuilt(void) {}
 #import <fcntl.h>
 #import <sys/xattr.h>
 #import <unistd.h>
+#import <objc/message.h>
 #import "WQAccess.h"
 #import "WQBulkListing.h"
 #import "WQMAppCache.h"
@@ -647,6 +648,34 @@ static void S0SmallFiles(void)
     }
 }
 
+#pragma mark - M. Opening another app (restore result, 2026-12-09)
+
+/// Whether LaunchServices opens another app for us: tried once per install (it leaves
+/// WQManager), with Settings as the app.
+static void S0OpenOtherApp(void)
+{
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults boolForKey:@"WQMS0OpenAppTried"]) {
+        S0(@"M open app: tried on an earlier launch");
+        return;
+    }
+    [defaults setBool:YES forKey:@"WQMS0OpenAppTried"];
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    SEL defaultSel = NSSelectorFromString(@"defaultWorkspace");
+    SEL openSel = NSSelectorFromString(@"openApplicationWithBundleID:");
+    id (*send)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+    id workspace = [workspaceClass respondsToSelector:defaultSel] ? send(workspaceClass, defaultSel) : nil;
+    BOOL responds = [workspace respondsToSelector:openSel];
+    if (!responds) {
+        S0(@"M open app: workspace %@, openApplicationWithBundleID: NOT available", workspace ? @"yes" : @"NO");
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL opened = ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, openSel, @"com.apple.Preferences");
+        S0(@"M open app: openApplicationWithBundleID:(Settings) returned %@", opened ? @"YES" : @"NO");
+    });
+}
+
 #pragma mark - Run
 
 void WQMSecurityProbeRunIfBuilt(void)
@@ -670,6 +699,7 @@ void WQMSecurityProbeRunIfBuilt(void)
         S0OtherAppFiles();
         S0OwnFiles();
         S0DeviceKey();
+        S0OpenOtherApp();
         S0IsolationItems();
         S0OtherFileHalf();
         S0SmallFiles();
