@@ -1,3 +1,4 @@
+#import "WQMBackupFlowViewController.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMAlertPresenter.h"
 #import "WQMAppLocator.h"
@@ -314,68 +315,14 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)confirmBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
 {
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"BACKUP_CONFIRM_MESSAGE",
-                              @"%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。"
-                               "这不是文件系统快照，运行中的数据可能导致备份失败。"),
-                         scope.title, scope.detail, [scope.relativePaths componentsJoinedByString:@", "]];
-    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+    // Closing the app, choosing encryption, progress and the result, in one sheet.
+    WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app scope:scope];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [weakSelf startBackupForApp:app scope:scope];
-    }]];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
-{
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
-    __weak typeof(self) weakSelf = self;
-    [[WQMBackupService new] backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(WQMBackupRecord *backup, NSError *error) {
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        [banner hideWithCompletion:^{
-            __strong typeof(weakSelf) self = weakSelf;
-            [self notifyChange];
-            if (error || !backup) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
-                                                 message:error.localizedDescription
-                                                         ?: WQML(@"BACKUP_FAILED_UNKNOWN", @"备份没有完成，请重试。")];
-                return;
-            }
-            [self presentBackupNextStepsForBackup:backup];
-        }];
-    }];
-}
-
-/// The natural next step after a backup is to look at it; exporting comes second.
-- (void)presentBackupNextStepsForBackup:(WQMBackupRecord *)backup
-{
-    __weak typeof(self) weakSelf = self;
-    UIAlertController *alert = [WQMNextSteps
-        alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
-               message:[NSString stringWithFormat:@"%@ · %@", backup.displayName, backup.scopeName]
-          primaryTitle:WQML(@"BACKUP_VIEW_THIS", @"查看这份备份")
-        primaryHandler:^{
-            // recordAtPath reads the manifest: off the main thread; fall back to what the service returned.
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                WQMBackupRecord *record = [WQMBackupRecord recordAtPath:backup.path error:NULL];
-                dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf showDetailsForBackup:record ?: backup]; });
-            });
-        }
-      secondaryTitle:WQML(@"EXPORT_BACKUP", @"导出备份包")
-    secondaryHandler:^{ [weakSelf exportBackup:backup]; }];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+    flow.finishHandler = ^(WQMBackupRecord *backup) {
+        if (backup) [weakSelf notifyChange];
+    };
+    flow.viewBackupHandler = ^(WQMBackupRecord *backup) { [weakSelf showDetailsForBackup:backup]; };
+    [WQMAlertPresenter presentViewController:flow animated:YES completion:nil];
 }
 
 - (void)presentImportNextStepsForBackup:(WQMBackupRecord *)backup

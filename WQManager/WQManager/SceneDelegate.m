@@ -17,6 +17,8 @@
 #import "WQMBackupStorage.h"
 #import "WQMStorageMigration.h"
 #import "WQMStorageMigrationViewController.h"
+#import "WQMBackupFlowViewController.h"
+#import "WQMAppModel.h"
 #import "WQMStorageViewController.h"
 #import "WQMPreferences.h"
 #import "WQMRestoreService.h"
@@ -102,6 +104,20 @@
                 [(UINavigationController *)root pushViewController:[WQMStorageViewController new]
                                                           animated:NO];
             }
+        });
+    }
+    if (getenv("WQM_UI_BACKUP_FLOW")) {
+        // UI checks of the backup sheet: WQM_UI_BACKUP_FLOW=first|running|choice|risk|progress|done.
+        NSString *page = @(getenv("WQM_UI_BACKUP_FLOW"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            WQMAppModel *app = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.example.app" displayName:@"示例 App"
+                                                               containerPath:@"" dataSize:0];
+            WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app
+                scope:[WQMBackupScopeDescriptor descriptorForScope:WQMBackupScopeQuick]];
+            flow.debugStartPage = page;
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:flow animated:YES completion:nil];
         });
     }
     if (getenv("WQM_UI_BACKUP_STORAGE")) {

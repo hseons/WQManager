@@ -25,6 +25,7 @@
 #import "WQMAppActionsViewController.h"
 #import "WQMSpaceLensViewController.h"
 #import "WQMBackupService.h"
+#import "WQMBackupFlowViewController.h"
 #import "WQMBackupStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
@@ -1774,86 +1775,21 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
 - (void)confirmBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
 {
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"BACKUP_CONFIRM_MESSAGE",
-                              @"%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。"
-                               "这不是文件系统快照，运行中的数据可能导致备份失败。"),
-                         scope.title, scope.detail,
-                         [scope.relativePaths componentsJoinedByString:@", "]];
-    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [self startBackupForApp:app scope:scope];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
-{
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
-
-    WQMBackupService *service = [WQMBackupService new];
+    // Closing the app, choosing encryption, progress and the result, in one sheet.
+    WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app scope:scope];
     __weak typeof(self) weakSelf = self;
-    [service backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(WQMBackupRecord *backup, NSError *error) {
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        if (!error) [self refreshBackupSummary];
-        [banner hideWithCompletion:^{
-            if (error != nil) {
-                UIAlertController *failure = [UIAlertController
-                    alertControllerWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
-                                     message:error.localizedDescription
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                            style:UIAlertActionStyleDefault handler:nil]];
-                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力")
-                                                          style:UIAlertActionStyleDefault
-                                                        handler:^(__unused UIAlertAction *action) {
-                    // The alert shows wherever the user is now; bring this tab forward
-                    // so the page does not open on a tab that is out of sight.
-                    UINavigationController *navigation = self.navigationController;
-                    if (navigation.tabBarController) navigation.tabBarController.selectedViewController = navigation;
-                    [navigation pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
-                }]];
-                [WQMAlertPresenter presentViewController:failure animated:YES completion:nil];
-                return;
-            }
-            // 备份成功后最自然的下一步就是看这份备份；导出放在次要位置，
-            // 不让用户在一堆按钮里重新找入口。
-            __weak typeof(weakSelf) self = weakSelf;
-            UIAlertController *result = [WQMNextSteps
-                alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
-                      message:[NSString stringWithFormat:WQML(@"BACKUP_COMPLETE_MESSAGE",
-                                                             @"%@ · %@\n%@"),
-                               backup.displayName, backup.scopeName, WQMFormatBytes(backup.totalBytes)]
-                 primaryTitle:WQML(@"VIEW_THIS_BACKUP", @"查看这份备份")
-               primaryHandler:^{
-                __strong typeof(weakSelf) self = weakSelf;
-                if (!self) return;
-                [self.navigationController pushViewController:
-                    [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup
-                                                                     targetApp:app
-                                                                       restore:^(WQMBackupRecord *selected) {
-                        [self beginRestoreConfirmationForBackup:selected app:app];
-                    }] animated:YES];
-            }
-               secondaryTitle:WQML(@"EXPORT_CENTER_TITLE", @"导出")
-             secondaryHandler:^{
-                [WQMNextSteps exportBackup:backup from:self sourceView:nil];
-            }];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
-        }];
-    }];
+    flow.finishHandler = ^(WQMBackupRecord *backup) {
+        if (backup) [weakSelf refreshBackupSummary];
+    };
+    flow.viewBackupHandler = ^(WQMBackupRecord *backup) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self.navigationController pushViewController:
+            [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup targetApp:app restore:^(WQMBackupRecord *selected) {
+                [self beginRestoreConfirmationForBackup:selected app:app];
+            }] animated:YES];
+    };
+    [WQMAlertPresenter presentViewController:flow animated:YES completion:nil];
 }
 
 @end

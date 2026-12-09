@@ -170,6 +170,13 @@ static BOOL WQMSyncDirectory(NSString *path)
 
 @implementation WQMBackupService
 
+- (void)reportPhase:(WQMBackupPhase)phase fraction:(double)fraction
+{
+    void (^handler)(WQMBackupPhase, double) = self.phaseHandler;
+    if (!handler) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ handler(phase, MAX(0, MIN(1, fraction))); });
+}
+
 - (instancetype)init
 {
     self = [super init];
@@ -215,6 +222,9 @@ static BOOL WQMSyncDirectory(NSString *path)
     report(WQML(@"BACKUP_PROGRESS_ENCRYPT", @"正在加密备份…"));
     NSError *writeError = nil;
     WQMEncryptedBackupStats *stats = [WQMEncryptedBackupStats new];
+    __block unsigned long long done = 0;
+    __block double reported = -1;
+    [self reportPhase:WQMBackupPhaseEncrypt fraction:0];
     NSString *path = [WQMEncryptedBackup writeFromDirectory:staging parts:plain.parts summary:manifest
                                                   deviceKey:deviceKey keyVersion:WQMKeyStore.keyVersion
                                                     library:WQMBackupStore.backupRoot
@@ -222,6 +232,17 @@ static BOOL WQMSyncDirectory(NSString *path)
                                                       stats:stats
                                                    progress:^BOOL(int64_t bytes) {
         [load consumeBytes:(unsigned long long)bytes];
+        // Encryption reports every plaintext byte once, then the read-back does again.
+        @synchronized (stats) {
+            done += (unsigned long long)bytes;
+            unsigned long long total = MAX(plain.totalBytes, 1ULL);
+            double now = (double)done / total;
+            if (now - reported >= 0.01) {
+                reported = now;
+                if (now <= 1) [self reportPhase:WQMBackupPhaseEncrypt fraction:now];
+                else [self reportPhase:WQMBackupPhaseVerify fraction:MIN(now - 1, 1.0)];
+            }
+        }
         return YES;
     } error:&writeError];
     [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
@@ -397,8 +418,12 @@ static BOOL WQMSyncDirectory(NSString *path)
         unsigned long long totalBytes = 0;
         NSString *failure = nil;
 
+        NSUInteger partIndex = 0, partCount = MAX(descriptor.relativePaths.count, (NSUInteger)1);
         for (NSString *part in descriptor.relativePaths) {
             @autoreleasepool {
+                [self reportPhase:WQMBackupPhaseCopy fraction:(double)partIndex / partCount];
+                [self reportPhase:WQMBackupPhaseCheck fraction:(double)partIndex / partCount];
+                partIndex++;
                 report([NSString stringWithFormat:WQML(@"BACKUP_PROGRESS_PART", @"正在备份 %@…"), part]);
                 NSString *source = [app.containerPath stringByAppendingPathComponent:part];
                 int sourceFD = WQOpenDirectoryNoLinks(source);
@@ -437,6 +462,7 @@ static BOOL WQMSyncDirectory(NSString *path)
                 // copied is read again; what keeps changing is noted in the
                 // manifest instead of failing the whole backup.
                 NSArray<NSString *> *unsettled = WQMBackupSettleCopy(source, destination, excludedTop, &failure);
+                [self reportPhase:WQMBackupPhaseCopy fraction:(double)partIndex / partCount];
                 if (!unsettled) {
                     failure = failure ?: [NSString stringWithFormat:
                                           WQML(@"BACKUP_ERROR_VERIFY_PART", @"无法验证 %@"), part];
@@ -471,6 +497,7 @@ static BOOL WQMSyncDirectory(NSString *path)
                 }
                 hashes[part] = contentHash;
                 [parts addObject:part];
+                [self reportPhase:WQMBackupPhaseCheck fraction:(double)partIndex / partCount];
             }
         }
 
@@ -522,6 +549,8 @@ static BOOL WQMSyncDirectory(NSString *path)
         WQMBackupRecord *record = nil;
         NSString *finalPath = nil;
         BOOL encrypt = self.encrypt && self.origin != WQMBackupOriginSafety;
+        [self reportPhase:WQMBackupPhaseCopy fraction:1];
+        [self reportPhase:WQMBackupPhaseCheck fraction:1];
         if (!failure && encrypt) {
             // Encrypted: the plaintext copy never enters the library (§6.7 step 3).
             record = [self encryptStaging:staging app:app load:load report:report failure:&failure];

@@ -2,6 +2,18 @@
 #import "WQMBackupRegistry.h"
 
 @class WQMAppModel;
+
+/// Where a backup is, for a progress display (docs/BACKUP_ENCRYPTION_PLAN.md §7).
+typedef NS_ENUM(NSInteger, WQMBackupPhase) {
+    /// Cloning into staging and re-reading entries that changed.
+    WQMBackupPhaseCopy = 0,
+    /// The content signature (PartHashes).
+    WQMBackupPhaseCheck,
+    /// Encrypting into a container (encrypted backups only).
+    WQMBackupPhaseEncrypt,
+    /// Reading the container back before it is published (encrypted backups only).
+    WQMBackupPhaseVerify,
+};
 @class WQMBackupRecord;
 @class WQMBackupScopeDescriptor;
 
@@ -14,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL encrypt;
 /// How the new backup is registered (§9.3): Local, or Safety before a restore.
 @property (nonatomic) WQMBackupOrigin origin;
+/// Phase and how far it is (0–1), on the main queue. Fractions only grow.
+@property (nonatomic, copy, nullable) void (^phaseHandler)(WQMBackupPhase phase, double fraction);
 
 - (void)backupApp:(WQMAppModel *)app
             scope:(NSInteger)scope
