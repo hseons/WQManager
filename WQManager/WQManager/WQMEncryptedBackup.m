@@ -3,6 +3,8 @@
 #import "WQManager-Swift.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
+#include <mach/mach_time.h>
+#import <Security/Security.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -184,6 +186,9 @@ static NSString *const kWQMEntryProtection = @"Protection";
 static NSString *const kWQMEntryBlock = @"Block";
 static NSString *const kWQMEntryDigest = @"SHA256";
 
+@implementation WQMEncryptedBackupStats
+@end
+
 @implementation WQMEncryptedEntry
 
 - (instancetype)init
@@ -242,6 +247,15 @@ static NSString *const kWQMEntryDigest = @"SHA256";
     return entry;
 }
 
+@end
+
+/// One regular file waiting to be encrypted: where it is and the row it becomes.
+@interface WQMPendingFile : NSObject
+@property (nonatomic, copy) NSString *relative;
+@property (nonatomic) NSUInteger row;
+@property (nonatomic) struct stat info;
+@end
+@implementation WQMPendingFile
 @end
 
 #pragma mark - Backup
@@ -381,11 +395,17 @@ static NSString *const kWQMEntryDigest = @"SHA256";
 
 #pragma mark Writing
 
-/// Adds `relative` (and everything under it) to `entries`, encrypting regular files
-/// into `container`/data.
-+ (BOOL)addPath:(NSString *)relative source:(NSString *)source container:(NSString *)container
-     contentKey:(NSData *)contentKey entries:(NSMutableArray<NSDictionary *> *)entries
-       progress:(BOOL (^)(int64_t))progress error:(NSError **)error
+static double WQMSeconds(uint64_t start)
+{
+    static mach_timebase_info_data_t timebase;
+    if (!timebase.denom) mach_timebase_info(&timebase);
+    return (double)(mach_absolute_time() - start) * timebase.numer / timebase.denom / 1e9;
+}
+
+/// Lists `relative` and everything under it in path order. Folders and links are
+/// finished rows; files are left for the encryption pass.
++ (BOOL)walkPath:(NSString *)relative source:(NSString *)source rows:(NSMutableArray *)rows
+           files:(NSMutableArray<WQMPendingFile *> *)files error:(NSError **)error
 {
     NSString *full = [source stringByAppendingPathComponent:relative];
     struct stat info;
@@ -398,7 +418,6 @@ static NSString *const kWQMEntryDigest = @"SHA256";
     entry.mode = info.st_mode & 07777;
     entry.modifiedSeconds = info.st_mtimespec.tv_sec;
     entry.modifiedNanoseconds = info.st_mtimespec.tv_nsec;
-
     if (S_ISLNK(info.st_mode)) {
         char target[PATH_MAX + 1];
         ssize_t length = readlink(full.fileSystemRepresentation, target, PATH_MAX);
@@ -409,12 +428,20 @@ static NSString *const kWQMEntryDigest = @"SHA256";
         target[length] = 0;
         entry.type = WQMEncryptedEntryTypeLink;
         entry.linkTarget = @(target);
-        [entries addObject:entry.dictionary];
+        [rows addObject:entry.dictionary];
         return YES;
     }
-    if (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode)) return YES;   // sockets, pipes: nothing to keep
-
-    int fd = open(full.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (S_ISDIR(info.st_mode) ? O_DIRECTORY : 0));
+    if (S_ISREG(info.st_mode)) {
+        WQMPendingFile *file = [WQMPendingFile new];
+        file.relative = relative;
+        file.row = rows.count;
+        file.info = info;
+        [files addObject:file];
+        [rows addObject:NSNull.null];
+        return YES;
+    }
+    if (!S_ISDIR(info.st_mode)) return YES;   // sockets, pipes: nothing to keep
+    int fd = open(full.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) {
         if (error) *error = WQMEBPosix(relative);
         return NO;
@@ -422,64 +449,102 @@ static NSString *const kWQMEntryDigest = @"SHA256";
     entry.extendedAttributes = WQMReadXattrs(fd);
     int protection = fcntl(fd, F_GETPROTECTIONCLASS);
     entry.protectionClass = protection > 0 ? protection : -1;
-
-    if (S_ISDIR(info.st_mode)) {
-        close(fd);
-        entry.type = WQMEncryptedEntryTypeDirectory;
-        [entries addObject:entry.dictionary];
-        NSArray *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:full error:NULL]
-                          sortedArrayUsingSelector:@selector(compare:)];
-        for (NSString *name in names) {
-            if (![self addPath:[relative stringByAppendingPathComponent:name] source:source container:container
-                    contentKey:contentKey entries:entries progress:progress error:error]) return NO;
-        }
-        return YES;
+    close(fd);
+    entry.type = WQMEncryptedEntryTypeDirectory;
+    [rows addObject:entry.dictionary];
+    NSArray *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:full error:NULL]
+                      sortedArrayUsingSelector:@selector(compare:)];
+    for (NSString *name in names) {
+        if (![self walkPath:[relative stringByAppendingPathComponent:name] source:source rows:rows files:files error:error]) return NO;
     }
+    return YES;
+}
 
-    // A regular file: one data block under a fresh identifier and its own key.
-    NSData *identifier = [WQMCrypto randomBytes:16 error:error];
-    if (!identifier) { close(fd); return NO; }
-    NSString *blockID = WQMHexString(identifier);
-    NSString *folder = [[container stringByAppendingPathComponent:kWQMDataFolder] stringByAppendingPathComponent:[blockID substringToIndex:2]];
-    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
-    NSString *blockPath = [folder stringByAppendingPathComponent:blockID];
+/// One regular file into one data block under a fresh identifier and its own key.
++ (NSDictionary *)encryptFile:(WQMPendingFile *)file source:(NSString *)source data:(NSString *)data
+                   contentKey:(NSData *)contentKey progress:(BOOL (^)(int64_t))progress
+                        stats:(WQMEncryptedBackupStats *)stats error:(NSError **)error
+{
+    uint64_t start = mach_absolute_time();
+    int fd = open([source stringByAppendingPathComponent:file.relative].fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        if (error) *error = WQMEBPosix(file.relative);
+        return nil;
+    }
+    WQMEncryptedEntry *entry = [WQMEncryptedEntry new];
+    entry.path = file.relative;
+    entry.mode = file.info.st_mode & 07777;
+    entry.modifiedSeconds = file.info.st_mtimespec.tv_sec;
+    entry.modifiedNanoseconds = file.info.st_mtimespec.tv_nsec;
+    entry.extendedAttributes = WQMReadXattrs(fd);
+    int protection = fcntl(fd, F_GETPROTECTIONCLASS);
+    entry.protectionClass = protection > 0 ? protection : -1;
+    uint8_t random[16];
+    if (SecRandomCopyBytes(kSecRandomDefault, sizeof(random), random) != errSecSuccess) {
+        close(fd);
+        if (error) *error = WQMEBError(WQMEncryptedBackupErrorIO, file.relative, nil);
+        return nil;
+    }
+    NSString *blockID = WQMHexString([NSData dataWithBytes:random length:sizeof(random)]);
+    double opened = WQMSeconds(start);
+    start = mach_absolute_time();
+    NSString *blockPath = [[data stringByAppendingPathComponent:[blockID substringToIndex:2]] stringByAppendingPathComponent:blockID];
     int out = open(blockPath.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (out < 0) {
         close(fd);
-        if (error) *error = WQMEBPosix(relative);
-        return NO;
+        if (error) *error = WQMEBPosix(file.relative);
+        return nil;
     }
+    double created = WQMSeconds(start);
+    start = mach_absolute_time();
     NSData *digest = nil;
     NSError *cryptoError = nil;
     NSNumber *length = [WQMCrypto encryptStreamFrom:fd to:out key:WQMDerive(contentKey, @"file:", WQMUTF8(blockID))
                                              digest:&digest progress:progress error:&cryptoError];
     close(fd);
     BOOL closed = close(out) == 0;
+    double encrypted = WQMSeconds(start);
     if (!length || !closed) {
         BOOL cancelled = [cryptoError.userInfo[NSDebugDescriptionErrorKey] isEqual:@"cancelled"];
-        if (error) *error = WQMEBError(cancelled ? WQMEncryptedBackupErrorCancelled : WQMEncryptedBackupErrorIO, relative, cryptoError);
-        return NO;
+        if (error) *error = WQMEBError(cancelled ? WQMEncryptedBackupErrorCancelled : WQMEncryptedBackupErrorIO, file.relative, cryptoError);
+        return nil;
     }
     entry.type = WQMEncryptedEntryTypeFile;
     entry.size = length.unsignedLongLongValue;
     entry.blockID = blockID;
     entry.sha256 = digest;
-    [entries addObject:entry.dictionary];
-    return YES;
+    @synchronized (stats) {
+        stats.files += 1;
+        stats.bytes += entry.size;
+        stats.openSeconds += opened;
+        stats.createSeconds += created;
+        stats.encryptSeconds += encrypted;
+    }
+    return entry.dictionary;
 }
 
 + (NSString *)writeFromDirectory:(NSString *)source parts:(NSArray<NSString *> *)parts summary:(NSDictionary *)summary
                        deviceKey:(NSData *)deviceKey keyVersion:(NSUInteger)keyVersion library:(NSString *)library
-                         staging:(NSString *)staging progress:(BOOL (^)(int64_t))progress error:(NSError **)error
+                         staging:(NSString *)staging stats:(WQMEncryptedBackupStats *)givenStats
+                        progress:(BOOL (^)(int64_t))progress error:(NSError **)error
 {
+    uint64_t wallStart = mach_absolute_time();
+    WQMEncryptedBackupStats *stats = givenStats ?: [WQMEncryptedBackupStats new];
     NSFileManager *manager = NSFileManager.defaultManager;
     NSString *backupID = NSUUID.UUID.UUIDString;
     NSString *container = [staging stringByAppendingPathComponent:[@"Encrypt-" stringByAppendingString:backupID]];
-    if (![manager createDirectoryAtPath:[container stringByAppendingPathComponent:kWQMDataFolder]
-            withIntermediateDirectories:YES attributes:nil error:error]) return nil;
+    NSString *data = [container stringByAppendingPathComponent:kWQMDataFolder];
+    if (![manager createDirectoryAtPath:data withIntermediateDirectories:YES attributes:nil error:error]) return nil;
+    // All 256 block folders up front, not one check per file.
+    for (unsigned folder = 0; folder < 256; folder++) {
+        mkdir([data stringByAppendingPathComponent:[NSString stringWithFormat:@"%02x", folder]].fileSystemRepresentation, 0700);
+    }
     NSMutableData *contentKey = [[WQMCrypto randomBytes:32 error:error] mutableCopy];
     BOOL ok = contentKey != nil;
-    NSMutableArray<NSDictionary *> *entries = [NSMutableArray new];
+
+    uint64_t walkStart = mach_absolute_time();
+    NSMutableArray *rows = [NSMutableArray new];
+    NSMutableArray<WQMPendingFile *> *files = [NSMutableArray new];
     for (NSString *part in [parts sortedArrayUsingSelector:@selector(compare:)]) {
         if (!ok) break;
         if (![self isSafeRelativePath:part]) {
@@ -489,10 +554,55 @@ static NSString *const kWQMEntryDigest = @"SHA256";
         }
         struct stat info;
         if (lstat([source stringByAppendingPathComponent:part].fileSystemRepresentation, &info) != 0) continue;
-        ok = [self addPath:part source:source container:container contentKey:contentKey entries:entries
-                  progress:progress error:error];
+        ok = [self walkPath:part source:source rows:rows files:files error:error];
     }
-    NSData *index = ok ? WQMSealMetadata(@{@"Version": @1, @"Entries": entries}, @"index:", contentKey, error) : nil;
+    stats.walkSeconds = WQMSeconds(walkStart);
+
+    // Files in parallel, each worker taking every width-th file; rows keep path order.
+    // Progress (pacing) is called by one worker at a time.
+    NSUInteger width = MIN((NSUInteger)4, MAX((NSUInteger)1, NSProcessInfo.processInfo.activeProcessorCount));
+    stats.width = width;
+    __block BOOL failed = !ok;
+    __block NSError *firstError = nil;
+    NSObject *progressLock = [NSObject new];
+    BOOL (^serialProgress)(int64_t) = progress ? ^BOOL(int64_t bytes) {
+        if (failed) return NO;
+        @synchronized (progressLock) {
+            uint64_t paced = mach_absolute_time();
+            BOOL go = progress(bytes);
+            double waited = WQMSeconds(paced);
+            @synchronized (stats) { stats.progressSeconds += waited; }
+            return go;
+        }
+    } : ^BOOL(int64_t bytes) { return !failed; };
+    uint64_t encryptStart = mach_absolute_time();
+    if (ok && files.count) {
+        dispatch_apply(width, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t worker) {
+            for (NSUInteger index = worker; index < files.count && !failed; index += width) {
+                @autoreleasepool {
+                    NSError *fileError = nil;
+                    NSDictionary *row = [self encryptFile:files[index] source:source data:data contentKey:contentKey
+                                                 progress:serialProgress stats:stats error:&fileError];
+                    @synchronized (rows) {
+                        if (row) {
+                            rows[files[index].row] = row;
+                        } else if (!failed) {
+                            failed = YES;
+                            firstError = fileError;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    stats.encryptWallSeconds = WQMSeconds(encryptStart);
+    if (failed && ok) {
+        ok = NO;
+        if (error) *error = firstError ?: WQMEBError(WQMEncryptedBackupErrorIO, nil, nil);
+    }
+
+    uint64_t metadataStart = mach_absolute_time();
+    NSData *index = ok ? WQMSealMetadata(@{@"Version": @1, @"Entries": rows}, @"index:", contentKey, error) : nil;
     NSData *sealedSummary = index ? WQMSealMetadata(summary, @"summary:", contentKey, error) : nil;
     NSDictionary *wrap = sealedSummary ? [self wrapContentKey:contentKey backupID:backupID kind:@"device" wrappingKey:deviceKey
         fields:@{@"KeyVersion": @(keyVersion), @"KeyID": [WQMKeyStore keyIDForDeviceKey:deviceKey]} error:error] : nil;
@@ -509,6 +619,8 @@ static NSString *const kWQMEntryDigest = @"SHA256";
         if (error) *error = WQMEBPosix(final);
         ok = NO;
     }
+    stats.metadataSeconds = WQMSeconds(metadataStart);
+    stats.wallSeconds = WQMSeconds(wallStart);
     if (!ok) {
         [manager removeItemAtPath:container error:NULL];
         return nil;

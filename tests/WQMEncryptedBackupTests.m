@@ -90,7 +90,7 @@ int main(void)
         NSError *error = nil;
         NSString *path = [WQMEncryptedBackup writeFromDirectory:source parts:@[@"Library", @"Documents", @"tmp"]
                                                         summary:summary deviceKey:deviceKey keyVersion:1
-                                                        library:library staging:staging progress:nil error:&error];
+                                                        library:library staging:staging stats:nil progress:nil error:&error];
         WQMAssert(path != nil, [NSString stringWithFormat:@"the backup is written: %@", error]);
         WQMAssert([path.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"_encrypted"],
                   @"it lands in <library>/_encrypted/<BackupID>");
@@ -175,7 +175,7 @@ int main(void)
 
         // A second backup of the same tree: never the same block names.
         NSString *second = [WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey
-                                                       keyVersion:1 library:library staging:staging progress:nil error:NULL];
+                                                       keyVersion:1 library:library staging:staging stats:nil progress:nil error:NULL];
         NSMutableSet *firstNames = [NSMutableSet new], *secondNames = [NSMutableSet new];
         for (NSString *block in blocks) [firstNames addObject:block.lastPathComponent];
         for (NSString *block in WQMBlocks(second)) [secondNames addObject:block.lastPathComponent];
@@ -264,7 +264,7 @@ int main(void)
         NSUInteger before = [fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count;
         error = nil;
         WQMAssert(![WQMEncryptedBackup writeFromDirectory:source parts:@[@"Documents"] summary:summary deviceKey:deviceKey keyVersion:1
-                                                  library:library staging:staging progress:^BOOL(int64_t bytes) { return NO; } error:&error] &&
+                                                  library:library staging:staging stats:nil progress:^BOOL(int64_t bytes) { return NO; } error:&error] &&
                   error.code == WQMEncryptedBackupErrorCancelled, @"a cancelled write reports cancellation");
         WQMAssert([fm contentsOfDirectoryAtPath:staging error:NULL].count == 0 &&
                   [fm contentsOfDirectoryAtPath:[library stringByAppendingPathComponent:@"_encrypted"] error:NULL].count == before,

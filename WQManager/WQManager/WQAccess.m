@@ -13,6 +13,7 @@
 //
 
 #import "WQAccess.h"
+#import <UIKit/UIKit.h>
 #import "WQMBackupStorage.h"
 #import "WQGrantTable.h"
 #import "WQBulkListing.h"
@@ -256,10 +257,25 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
     if (![files createDirectoryAtPath:libraryPath withIntermediateDirectories:YES attributes:nil error:nil]) return -4;
     int library = WQOpenDirectoryNoLinks(libraryPath);
     if (library < 0) return -4;
+    // A process suspended while it holds a file lock in a shared container is killed
+    // by the system (0xdead10cc): ask for a moment more until the lock is released.
+    // This only covers the lock, not the work around it.
+    __block UIBackgroundTaskIdentifier hold = UIBackgroundTaskInvalid;
+    hold = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"WQManager caches lock" expirationHandler:^{
+        UIBackgroundTaskIdentifier expired = hold;
+        hold = UIBackgroundTaskInvalid;
+        if (expired != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:expired];
+    }];
+    void (^release)(void) = ^{
+        UIBackgroundTaskIdentifier ending = hold;
+        hold = UIBackgroundTaskInvalid;
+        if (ending != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:ending];
+    };
     int lock = WQOpenRegularAt(library, ".wq-caches-lock", O_RDWR | O_CREAT, 0600);
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) {
         if (lock >= 0) close(lock);
         close(library);
+        release();
         return -4;
     }
     int64_t handle = -4;
@@ -279,6 +295,7 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
         }
         close(lock);
         close(library);
+        release();
     }
     return handle;
 }

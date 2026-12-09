@@ -10,8 +10,10 @@
     NSString *recoveryRoot = WQMBackupStorage.recoveryPath;
     NSString *temporaryRoot = NSTemporaryDirectory();
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSDate *launched = NSDate.date;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [self removeLegacyDiagnosticsIn:documents];
+        [self removeStagingIn:stagingRoot changedBefore:launched];
         [self runWithStagingRoot:stagingRoot
                     recoveryRoot:recoveryRoot
                    temporaryRoot:temporaryRoot
@@ -38,6 +40,19 @@
     [self sweepDirectory:temporaryRoot prefix:@"WQMSharedImport-" suffix:nil maxAge:maxAge];
     [self sweepDirectory:temporaryRoot prefix:@"WQMInspect-" suffix:nil maxAge:maxAge];
     [WQMSharedInbox purgeStaleItemsOlderThan:maxAge freedBytes:NULL];
+}
+
++ (void)removeStagingIn:(NSString *)stagingRoot changedBefore:(NSDate *)cutoff
+{
+    if (!stagingRoot.length || !cutoff) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:stagingRoot error:nil] ?: @[]) {
+        NSString *path = [stagingRoot stringByAppendingPathComponent:name];
+        NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate];
+        if ([modified isKindOfClass:NSDate.class] && [modified compare:cutoff] == NSOrderedAscending) {
+            [fm removeItemAtPath:path error:nil];
+        }
+    }
 }
 
 + (void)removeLegacyDiagnosticsIn:(NSString *)documents

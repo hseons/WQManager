@@ -42,6 +42,25 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 @property (nonatomic, copy, nullable) NSData *sha256;
 @end
 
+/// Where the time of one write went: for the timing log and tuning.
+@interface WQMEncryptedBackupStats : NSObject
+@property (nonatomic) NSUInteger files;
+@property (nonatomic) unsigned long long bytes;
+@property (nonatomic) NSUInteger width;
+@property (nonatomic) double wallSeconds;
+@property (nonatomic) double walkSeconds;
+/// Wall time of the parallel file pass.
+@property (nonatomic) double encryptWallSeconds;
+/// Summed over all files (across workers): opening sources and reading their
+/// attributes, creating blocks, encrypting and writing.
+@property (nonatomic) double openSeconds;
+@property (nonatomic) double createSeconds;
+@property (nonatomic) double encryptSeconds;
+/// Time spent in the caller's progress block (load pacing), across workers.
+@property (nonatomic) double progressSeconds;
+@property (nonatomic) double metadataSeconds;
+@end
+
 /// An encrypted backup (§6): header.plist in the clear, summary.enc and index.enc,
 /// and one data block per regular file under data/. Each piece has its own key derived
 /// from the backup's content key K, which only the header's key wraps give out.
@@ -64,7 +83,8 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
 /// Encrypts the `parts` of `source` (a staging tree) into a new container built in
 /// `staging`, then moves it to <library>/_encrypted/<BackupID>. Returns that path.
 /// `summary` is stored as given; the caller puts PartHashes and the rest in it.
-/// `progress` gets plaintext bytes done; returning NO cancels.
+/// Files are encrypted in parallel. `progress` gets plaintext bytes done, from one
+/// worker at a time; returning NO cancels. `stats`, when given, is filled in.
 + (nullable NSString *)writeFromDirectory:(NSString *)source
                                     parts:(NSArray<NSString *> *)parts
                                   summary:(NSDictionary *)summary
@@ -72,6 +92,7 @@ typedef NS_ENUM(NSInteger, WQMEncryptedEntryType) {
                                keyVersion:(NSUInteger)keyVersion
                                   library:(NSString *)library
                                   staging:(NSString *)staging
+                                    stats:(nullable WQMEncryptedBackupStats *)stats
                                  progress:(nullable BOOL (^)(int64_t bytes))progress
                                     error:(NSError *_Nullable *_Nullable)error;
 

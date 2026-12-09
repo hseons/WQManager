@@ -54,7 +54,7 @@ static NSInteger gOutstandingBorrows;
 BOOL wq_grant_acquire(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows++; } return YES; }
 void wq_grant_release(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows--; } }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
-NSString *wq_container_label(NSString *path) { return @"com.fixture.restore"; }
+NSString *wq_container_label(NSString *path) { return [path.lastPathComponent isEqual:@"SealedContainer"] ? @"com.fixture.sealed" : @"com.fixture.restore"; }
 static WQAppRunState gRunState = WQAppRunStateNotRunning;
 int wq_process_id_for_bundle(NSString *bundleID) { return gRunState == WQAppRunStateRunning ? 4242 : 0; }
 WQAppRunState wq_app_run_state(NSString *bundleID) { return gRunState; }
@@ -422,7 +422,7 @@ int main(void) { @autoreleasepool {
         containerRoot = sealedRoot;
         Write([sealedRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"], @"sealed value");
         struct stat sealedStat; lstat(sealedRoot.fileSystemRepresentation, &sealedStat);
-        WQMAppModel *sealedApp = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.restore" displayName:@"Fixture"
+        WQMAppModel *sealedApp = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.sealed" displayName:@"Fixture"
                                                                containerPath:sealedRoot dataSize:1];
         sealedApp.accessAvailable = sealedApp.identityKnown = sealedApp.sizeKnown = YES;
         sealedApp.containerDevice = sealedStat.st_dev; sealedApp.containerInode = sealedStat.st_ino;
@@ -440,17 +440,19 @@ int main(void) { @autoreleasepool {
               [WQMBackupStore isEncryptedBackupAtPath:sealed.path], @"it is a container under _encrypted");
         Check(![NSFileManager.defaultManager fileExistsAtPath:[sealed.path stringByAppendingPathComponent:@"manifest.plist"]],
               @"no plaintext manifest is left in it");
+        Check(![NSFileManager.defaultManager fileExistsAtPath:[backupRoot stringByAppendingPathComponent:@"com.fixture.sealed"]],
+              @"no empty app folder is made in the library for an encrypted backup");
         NSArray *staged = [NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil];
         Check([staged filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH '.incomplete-'"]].count == 0,
               @"the plaintext staging copy is removed");
         WQMBackupRecord *listed = nil;
         for (WQMBackupRecord *record in [WQMBackupStore allBackups]) if ([record.path isEqual:sealed.path]) listed = record;
         Check(listed.encrypted && listed.origin == WQMBackupOriginLocal && [listed.displayName isEqual:@"Fixture"] &&
-              [listed.bundleIdentifier isEqual:@"com.fixture.restore"] && listed.totalBytes == sealed.totalBytes,
+              [listed.bundleIdentifier isEqual:@"com.fixture.sealed"] && listed.totalBytes == sealed.totalBytes,
               @"the list shows it from the registry, without decrypting");
         NSMutableData *deviceKey = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil];
         WQMEncryptedBackup *opened = [WQMEncryptedBackup openAtPath:sealed.path deviceKey:deviceKey error:nil];
-        Check([opened.summary[@"BundleID"] isEqual:@"com.fixture.restore"] && [opened verifyWithProgress:nil error:nil],
+        Check([opened.summary[@"BundleID"] isEqual:@"com.fixture.sealed"] && [opened verifyWithProgress:nil error:nil],
               @"it opens with the device key and verifies");
         // Changed on disk: no longer the registered backup.
         NSString *summaryPath = [sealed.path stringByAppendingPathComponent:@"summary.enc"];

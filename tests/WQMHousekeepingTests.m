@@ -75,6 +75,17 @@ int main(void)
         WQMAssert([fm fileExistsAtPath:freshDataExport], @"fresh data export dir should be kept");
         WQMAssert([fm fileExistsAtPath:unrelated], @"unrelated temp content must be kept");
 
+        // At launch, staging left by earlier runs goes at once; work of this launch stays.
+        NSString *staging = WQMMakeDirectory(root, @"StagingNow", 0);
+        NSString *earlierCopy = WQMMakeDirectory(staging, @".incomplete-earlier", 60);
+        NSString *earlierContainer = WQMMakeDirectory(staging, @"Encrypt-earlier", 60);
+        NSDate *launched = [NSDate dateWithTimeIntervalSinceNow:-30];
+        NSString *current = WQMMakeDirectory(staging, @".incomplete-current", 0);
+        [WQMHousekeeping removeStagingIn:staging changedBefore:launched];
+        WQMAssert(![fm fileExistsAtPath:earlierCopy] && ![fm fileExistsAtPath:earlierContainer],
+                  @"staging from before this launch is cleared at once, whatever its age");
+        WQMAssert([fm fileExistsAtPath:current], @"staging of this launch is kept");
+
         // Diagnostics left in Documents by 0.7.0 go; everything else stays.
         NSString *documents = WQMMakeDirectory(root, @"Documents", 0);
         for (NSString *name in @[@"perf-latest.log", @"scan-diag-latest.log", @"icon-diag-20261201.log",

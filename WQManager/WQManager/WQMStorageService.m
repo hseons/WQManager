@@ -36,7 +36,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     NSString *staging = WQMBackupStorage.stagingPath;
     NSMutableArray<NSString *> *paths = [NSMutableArray new];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:staging error:nil] ?: @[]) {
-        if ([name hasPrefix:@"."] && ![name isEqualToString:@".DS_Store"]) {
+        if (([name hasPrefix:@"."] || [name hasPrefix:@"Encrypt-"]) && ![name isEqualToString:@".DS_Store"]) {
             [paths addObject:[staging stringByAppendingPathComponent:name]];
         }
     }

@@ -12,6 +12,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// are written to Library/Caches since 0.7.1 (docs/BACKUP_ENCRYPTION_PLAN.md §10.3).
 + (void)removeLegacyDiagnosticsIn:(nullable NSString *)documents;
 
+/// Everything in the staging area last changed before this launch: what interrupted
+/// backups left (plaintext copies, half-written containers). Cleared at once rather than
+/// after an hour (docs/BACKUP_ENCRYPTION_PLAN.md §6.7 step 5); work started in this
+/// launch is newer and stays.
++ (void)removeStagingIn:(nullable NSString *)stagingRoot changedBefore:(NSDate *)cutoff;
+
 /// Testable core. Only entries older than `maxAge` are removed.
 + (void)runWithStagingRoot:(nullable NSString *)stagingRoot
               recoveryRoot:(nullable NSString *)recoveryRoot

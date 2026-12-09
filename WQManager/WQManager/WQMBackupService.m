@@ -213,15 +213,28 @@ static BOOL WQMSyncDirectory(NSString *path)
     }
     report(WQML(@"BACKUP_PROGRESS_ENCRYPT", @"正在加密备份…"));
     NSError *writeError = nil;
+    WQMEncryptedBackupStats *stats = [WQMEncryptedBackupStats new];
     NSString *path = [WQMEncryptedBackup writeFromDirectory:staging parts:plain.parts summary:manifest
                                                   deviceKey:deviceKey keyVersion:WQMKeyStore.keyVersion
                                                     library:WQMBackupStore.backupRoot
                                                     staging:WQMBackupStorage.stagingPath
+                                                      stats:stats
                                                    progress:^BOOL(int64_t bytes) {
         [load consumeBytes:(unsigned long long)bytes];
         return YES;
     } error:&writeError];
     [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
+    // Where the encryption time went, for tuning (timing builds only).
+    NSString *timing = [NSString stringWithFormat:
+        @"backup.encrypt %@: %lu files, %llu bytes, width %lu; wall %.2fs = walk %.2fs + files %.2fs + metadata %.2fs; "
+        @"summed per file: open %.2fs, create %.2fs, encrypt+write %.2fs, pacing %.2fs",
+        app.bundleIdentifier, (unsigned long)stats.files, stats.bytes, (unsigned long)stats.width, stats.wallSeconds,
+        stats.walkSeconds, stats.encryptWallSeconds, stats.metadataSeconds, stats.openSeconds, stats.createSeconds,
+        stats.encryptSeconds, stats.progressSeconds];
+    wq_log(@"%@", timing);
+#if defined(WQM_PERF) && WQM_PERF
+    WQMPerfNote(@"%@", timing);
+#endif
     if (!path) {
         *failure = [NSString stringWithFormat:WQML(@"BACKUP_ERROR_ENCRYPT", @"加密失败：%@"),
                     writeError.localizedDescription ?: @""];
@@ -341,12 +354,14 @@ static BOOL WQMSyncDirectory(NSString *path)
         NSString *root = [[WQMBackupStore backupRoot]
                           stringByAppendingPathComponent:app.bundleIdentifier];
         NSError *fileError = nil;
-        if (![fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&fileError]) {
+        // The app's folder in the library is made only when a plaintext backup is
+        // published into it; an encrypted one goes to _encrypted.
+        [WQMBackupStorage prepareDirectories];
+        if (![fm createDirectoryAtPath:WQMBackupStore.backupRoot withIntermediateDirectories:YES attributes:nil error:&fileError]) {
             finish(nil, fileError);
             return;
         }
-
-        unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(root);
+        unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(WQMBackupStore.backupRoot);
         if (freeBytes < WQM_MIN_FREE_SPACE) {
             finish(nil, [NSError errorWithDomain:@"WQMBackupService" code:6
                                         userInfo:@{NSLocalizedDescriptionKey:
@@ -511,6 +526,9 @@ static BOOL WQMSyncDirectory(NSString *path)
             record = [self encryptStaging:staging app:app load:load report:report failure:&failure];
             if (record) finalPath = record.path;
         } else if (!failure) {
+            if (![fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&fileError]) {
+                failure = fileError.localizedDescription ?: WQML(@"BACKUP_ERROR_SYNC", @"无法将备份写入磁盘");
+            }
             finalPath = [root stringByAppendingPathComponent:baseName];
             NSUInteger sequence = 2;
             while ([fm fileExistsAtPath:finalPath]) {
