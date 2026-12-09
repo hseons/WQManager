@@ -289,6 +289,13 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreF
   "$SOURCE_DIR/WQMBackupStore.m" "$ROOT/tests/WQMBackupSelectionTests.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" -o "$OUTPUT_DIR/WQMBackupSelectionTests"
 "$OUTPUT_DIR/WQMBackupSelectionTests"
 
+# What the backup detail page greys out, decided in one place.
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupStore.m" \
+  "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMBackupCapability.m" \
+  "$ROOT/tests/WQMBackupCapabilityTests.m" -o "$OUTPUT_DIR/WQMBackupCapabilityTests"
+"$OUTPUT_DIR/WQMBackupCapabilityTests"
+
 clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation -framework Network \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupService.m" \

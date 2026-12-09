@@ -20,6 +20,8 @@
 #import "WQMBackupFlowViewController.h"
 #import "WQMRestoreFlowViewController.h"
 #import "WQMRestoreWorkbenchViewController.h"
+#import "WQMAppBackupsViewController.h"
+#import "WQMBackupDetailViewController.h"
 #import "WQMAppModel.h"
 #import "WQMStorageViewController.h"
 #import "WQMPreferences.h"
@@ -40,6 +42,49 @@
 @property (nonatomic) BOOL storagePreparing;
 
 @end
+
+#if DEBUG
+/// Made-up backups of 示例 App for UI checks, newest first: the newest, one saved before a
+/// restore, an older one, one kept with a note, one whose source is not verified, one from
+/// another device and an old one. `edge` gives the newest a long note and protection.
+static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, BOOL edge)
+{
+    NSString *root = [WQMBackupStore.backupRoot stringByAppendingPathComponent:@"com.example.app"];
+    [NSFileManager.defaultManager removeItemAtPath:root error:nil];
+    NSString *longNote = @"更新到 3.2 之前留的一份：里面有离线下载的三个合集、两个本地歌单和还没同步到云端的草稿；换手机之前别删，确认新设备上都在了再清理。";
+    NSArray *made = @[@[@"20261209-191100", @(-480), @(WQMBackupOriginLocal), @"quick", @(98400000), edge ? longNote : @"", @(edge)],
+                      @[@"20261209-191000", @(-540), @(WQMBackupOriginSafety), @"quick", @(98400000), @"", @NO],
+                      @[@"20261209-180600", @(-4380), @(WQMBackupOriginLocal), @"quick", @(85300000), @"", @NO],
+                      @[@"20261208-224000", @(-72000), @(WQMBackupOriginLocal), @"quick", @(84900000), @"更新到新版本前", @YES],
+                      @[@"20261208-091500", @(-122400), @(WQMBackupOriginUnverified), @"quick", @(80200000), @"", @NO],
+                      @[@"20261202-211500", @(-7 * 86400), @(WQMBackupOriginImported), @"full", @(1210000000), @"", @NO],
+                      @[@"20261128-080200", @(-11 * 86400), @(WQMBackupOriginLocal), @"quick", @(76000000), @"", @NO]];
+    NSMutableArray<WQMBackupRecord *> *records = [NSMutableArray new];
+    for (NSArray *one in [made subarrayWithRange:NSMakeRange(0, MIN(count, made.count))]) {
+        NSString *path = [root stringByAppendingPathComponent:one[0]];
+        [NSFileManager.defaultManager createDirectoryAtPath:[path stringByAppendingPathComponent:@"Documents"]
+                                withIntermediateDirectories:YES attributes:nil error:nil];
+        [@"x" writeToFile:[path stringByAppendingPathComponent:@"Documents/f.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        BOOL full = [one[3] isEqual:@"full"];
+        WQMBackupOrigin origin = [one[2] integerValue];
+        [@{@"Complete": @YES, @"Format": @2, @"BundleID": @"com.example.app", @"DisplayName": @"示例 App",
+           @"Scope": full ? @"完整备份" : @"快速备份", @"ScopeCode": one[3],
+           @"Reason": origin == WQMBackupOriginSafety ? @"恢复前自动安全备份" : @"",
+           @"Created": [NSDate dateWithTimeIntervalSinceNow:[one[1] doubleValue]], @"Parts": @[@"Documents"],
+           @"PartHashes": @{@"Documents": @"x"}, @"TotalBytes": one[4], @"SystemVersion": @"26.1",
+           @"Note": one[5], @"Protected": one[6]}
+            writeToFile:[path stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+        WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
+        if (!record) continue;
+        // Not registered: the source cannot be verified.
+        if (origin != WQMBackupOriginUnverified) [WQMBackupStore registerBackup:record origin:origin safetyFor:nil];
+        record = [WQMBackupRecord recordAtPath:path error:nil] ?: record;
+        record.origin = origin;
+        [records addObject:record];
+    }
+    return records;
+}
+#endif
 
 @implementation SceneDelegate
 
@@ -137,36 +182,33 @@
         // UI checks of the restore timeline: three made-up backups of 示例 App (latest,
         // saved before a restore, from another device), opened as the workbench.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NSString *root = [WQMBackupStore.backupRoot stringByAppendingPathComponent:@"com.example.app"];
-            NSArray *made = @[@[@"20261209-101000", @(-600), @"", @(WQMBackupOriginLocal), @"quick", @(98370000)],
-                              @[@"20261209-084000", @(-6000), @"恢复前自动安全备份", @(WQMBackupOriginSafety), @"quick", @(97900000)],
-                              @[@"20261202-211500", @(-7 * 86400), @"", @(WQMBackupOriginImported), @"full", @(1210000000)]];
-            NSMutableArray<WQMBackupRecord *> *records = [NSMutableArray new];
-            for (NSArray *one in made) {
-                NSString *path = [root stringByAppendingPathComponent:one[0]];
-                [NSFileManager.defaultManager createDirectoryAtPath:[path stringByAppendingPathComponent:@"Documents"]
-                                        withIntermediateDirectories:YES attributes:nil error:nil];
-                [@"x" writeToFile:[path stringByAppendingPathComponent:@"Documents/f.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                BOOL full = [one[4] isEqual:@"full"];
-                [@{@"Complete": @YES, @"Format": @2, @"BundleID": @"com.example.app", @"DisplayName": @"示例 App",
-                   @"Scope": full ? @"完整备份" : @"快速备份", @"ScopeCode": one[4], @"Reason": one[2],
-                   @"Created": [NSDate dateWithTimeIntervalSinceNow:[one[1] doubleValue]], @"Parts": @[@"Documents"],
-                   @"PartHashes": @{@"Documents": @"x"}, @"TotalBytes": one[5], @"SystemVersion": @"26.0"}
-                    writeToFile:[path stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
-                WQMBackupRecord *record = [WQMBackupRecord recordAtPath:path error:nil];
-                if (!record) continue;
-                if ([one[3] integerValue] != WQMBackupOriginImported) [WQMBackupStore registerBackup:record origin:[one[3] integerValue] safetyFor:nil];
-                record = [WQMBackupRecord recordAtPath:path error:nil];
-                if ([one[0] hasPrefix:@"20261209-1010"]) record.encrypted = YES;   // shows the mark
-                [records addObject:record];
-            }
-            UIViewController *root2 = self.window.rootViewController;
-            UINavigationController *navigation = [root2 isKindOfClass:UITabBarController.class]
-                ? (UINavigationController *)((UITabBarController *)root2).selectedViewController : (UINavigationController *)root2;
-            if (![navigation isKindOfClass:UINavigationController.class]) return;
+            NSArray<WQMBackupRecord *> *made = WQMDebugMakeExampleBackups(6, NO);
+            if (made.count < 6) return;
+            NSArray<WQMBackupRecord *> *records = @[made[0], made[1], made[5]];
+            made[0].encrypted = YES;   // shows the mark
+            UINavigationController *navigation = [self debugNavigation];
             [navigation pushViewController:[[WQMRestoreWorkbenchViewController alloc] initWithBackups:records targetApp:nil
-                                                                                              restore:^(WQMBackupRecord *backup) {}]
+                                                                                              restore:^(__unused WQMBackupRecord *backup) {}]
                                   animated:NO];
+        });
+    }
+    if (getenv("WQM_UI_APP_BACKUPS") || getenv("WQM_UI_BACKUP_DETAIL")) {
+        // UI checks of one app's backup page and the backup detail page, with made-up backups of 示例 App:
+        // WQM_UI_APP_BACKUPS=0|3|7 opens the page with that many; WQM_UI_BACKUP_DETAIL=<0–6> opens one of
+        // seven; WQM_UI_BACKUP_EDGE=1 gives the newest a long note and protection. The pages themselves read
+        // WQM_UI_BACKUP_PAGE_ENCRYPTED, WQM_UI_BACKUP_DETAIL_APP and WQM_UI_BACKUP_DETAIL_SCROLL.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            const char *detail = getenv("WQM_UI_BACKUP_DETAIL");
+            NSUInteger count = detail ? 7 : (NSUInteger)MAX(0, atoi(getenv("WQM_UI_APP_BACKUPS")));
+            NSArray<WQMBackupRecord *> *records = WQMDebugMakeExampleBackups(count, getenv("WQM_UI_BACKUP_EDGE") != NULL);
+            UINavigationController *navigation = [self debugNavigation];
+            [navigation pushViewController:[[WQMAppBackupsViewController alloc] initWithBundleIdentifier:@"com.example.app"
+                                                                                             displayName:@"示例 App"] animated:NO];
+            NSUInteger index = detail ? (NSUInteger)MAX(0, atoi(detail)) : NSNotFound;
+            if (index < records.count) {
+                [navigation pushViewController:[[WQMBackupDetailViewController alloc] initWithBackup:records[index] versions:records]
+                                      animated:NO];
+            }
         });
     }
     if (getenv("WQM_UI_BACKUP_STORAGE")) {
@@ -189,6 +231,16 @@
     }
 #endif
 }
+
+#if DEBUG
+/// The navigation stack of the selected tab, for the UI-check pages above.
+- (nullable UINavigationController *)debugNavigation
+{
+    UIViewController *root = self.window.rootViewController;
+    UIViewController *selected = [root isKindOfClass:UITabBarController.class] ? ((UITabBarController *)root).selectedViewController : root;
+    return [selected isKindOfClass:UINavigationController.class] ? (UINavigationController *)selected : nil;
+}
+#endif
 
 /// Moves 0.7.0's storage before anything else touches backups: cleanup,
 /// retention and imports wait for it (docs/BACKUP_ENCRYPTION_PLAN.md §4.4).

@@ -34,6 +34,7 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
     NSURL *_exportFile;
     WQMBackupFileVersion *_exportVersion;
     NSString *_initialQuery;
+    WQMBackupRecord *_onlyBackup;
 }
 
 - (instancetype)init
@@ -45,6 +46,13 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
 {
     self = [self init];
     if (self) _initialQuery = [query copy];
+    return self;
+}
+
+- (instancetype)initWithBackup:(WQMBackupRecord *)backup
+{
+    self = [self init];
+    if (self) _onlyBackup = backup;
     return self;
 }
 
@@ -110,9 +118,10 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
 {
     WQMFileCatalogCancellation *cancellation = [WQMFileCatalogCancellation new];
     _indexCancellation = cancellation;
+    WQMBackupRecord *onlyBackup = _onlyBackup;
     __weak typeof(self) weakSelf = self;
     dispatch_async(_worker, ^{
-        NSArray *backups = [WQMBackupStore allBackups];
+        NSArray *backups = onlyBackup ? @[onlyBackup] : [WQMBackupStore allBackups];
         WQMBackupFileRecovery *index = [WQMBackupFileRecovery indexBackups:backups cancellation:cancellation];
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;

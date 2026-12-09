@@ -2,6 +2,7 @@
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
+#import "WQMBackupTimelineView.h"
 #import "WQMFlowKit.h"
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
@@ -189,33 +190,16 @@ static UILabel *WQMWorkbenchSection(NSString *text)
         [_content addArrangedSubview:WQMWorkbenchLabel(WQML(@"RESTORE_NO_BACKUPS_TITLE", @"没有可用备份"), 15, UIFontWeightRegular, WQMTheme.textSecondaryColor)];
         return;
     }
-    // One axis down the left, a day label on it where the day changes, a node per
-    // backup with its card beside it (mu/WQManager-恢复时间线-demo-v3.html, S1).
-    NSMutableArray<NSArray *> *days = [NSMutableArray new];   // @[dayKey, label, NSMutableArray<index>]
-    NSCalendar *calendar = NSCalendar.currentCalendar;
-    [_backups enumerateObjectsUsingBlock:^(WQMBackupRecord *backup, NSUInteger index, BOOL *stop) {
-        NSDate *day = [calendar startOfDayForDate:backup.createdAt ?: NSDate.distantPast];
-        if (![days.lastObject[0] isEqual:day]) [days addObject:@[day, [self dayText:day], [NSMutableArray new]]];
-        [days.lastObject[2] addObject:@(index)];
-    }];
-    UIStackView *timeline = [UIStackView new];
-    timeline.axis = UILayoutConstraintAxisVertical;
-    NSUInteger total = 0;
-    for (NSArray *day in days) total += 1 + [day[2] count];
-    NSUInteger position = 0;
-    for (NSArray *day in days) {
-        BOOL firstRow = position == 0;
-        position += 1;
-        [timeline addArrangedSubview:[self axisRow:[self dayRow:day[1] count:[day[2] count]] node:nil
-                                             first:firstRow last:position == total]];
-        for (NSNumber *index in day[2]) {
-            WQMBackupRecord *backup = _backups[index.unsignedIntegerValue];
-            position += 1;
-            [timeline addArrangedSubview:[self axisRow:[self versionCard:backup index:index.unsignedIntegerValue]
-                                                 node:[self nodeFor:backup index:index.unsignedIntegerValue]
-                                                first:NO last:position == total]];
-        }
-    }
+    // The same timeline as one app's backup page (mu/WQManager-恢复时间线-demo-v3.html, S1).
+    WQMBackupTimelineView *timeline = [[WQMBackupTimelineView alloc] initWithBackups:_backups];
+    __weak typeof(self) weakSelf = self;
+    timeline.selectHandler = ^(WQMBackupRecord *backup, __unused NSUInteger index) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        WQMRestoreWorkbenchViewController *inspection = [[WQMRestoreWorkbenchViewController alloc]
+            initWithBackup:backup targetApp:self->_app restore:self->_restore];
+        [self.navigationController pushViewController:inspection animated:YES];
+    };
     [_content addArrangedSubview:timeline];
     if (_restore) {
         UILabel *foot = WQMWorkbenchLabel(WQML(@"WORKBENCH_SAFE_FOOT", @"恢复前会先自动保存当前数据，随时可以退回。"),
@@ -225,237 +209,6 @@ static UILabel *WQMWorkbenchSection(NSString *text)
         wrap.layoutMarginsRelativeArrangement = YES;
         [_content addArrangedSubview:wrap];
     }
-}
-
-static const CGFloat kWQMAxisGutter = 46, kWQMAxisX = 16;
-
-- (NSString *)dayText:(NSDate *)day
-{
-    NSCalendar *calendar = NSCalendar.currentCalendar;
-    if ([calendar isDateInToday:day]) return WQML(@"WORKBENCH_TODAY", @"今天");
-    if ([calendar isDateInYesterday:day]) return WQML(@"WORKBENCH_YESTERDAY", @"昨天");
-    NSDateFormatter *formatter = [NSDateFormatter new];
-    formatter.locale = WQMLanguageManager.sharedManager.locale;
-    BOOL thisYear = [calendar component:NSCalendarUnitYear fromDate:day] == [calendar component:NSCalendarUnitYear fromDate:NSDate.date];
-    [formatter setLocalizedDateFormatFromTemplate:thisYear ? @"MMMdEEE" : @"yMMMdEEE"];
-    return [formatter stringFromDate:day];
-}
-
-/// A row on the axis: the axis line (left out above the first row and below the last),
-/// an optional node centred on the content, and the content beside the axis.
-- (UIView *)axisRow:(UIView *)content node:(nullable UIView *)node first:(BOOL)first last:(BOOL)last
-{
-    UIView *row = [UIView new];
-    UIView *up = [UIView new], *down = [UIView new];
-    for (UIView *line in @[up, down]) {
-        line.backgroundColor = UIColor.systemGray4Color;
-        line.translatesAutoresizingMaskIntoConstraints = NO;
-        line.userInteractionEnabled = NO;
-        [row addSubview:line];
-    }
-    up.hidden = first;
-    down.hidden = last;
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [row addSubview:content];
-    BOOL isDay = node == nil;
-    // A day label sits on the axis itself; a card sits to its right.
-    CGFloat leading = isDay ? 0 : kWQMAxisGutter;
-    [NSLayoutConstraint activateConstraints:@[
-        [content.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:leading],
-        [content.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
-        [content.topAnchor constraintEqualToAnchor:row.topAnchor],
-        [content.bottomAnchor constraintEqualToAnchor:row.bottomAnchor constant:isDay ? -8 : -10],
-        [up.widthAnchor constraintEqualToConstant:2], [down.widthAnchor constraintEqualToConstant:2],
-        [up.centerXAnchor constraintEqualToAnchor:row.leadingAnchor constant:kWQMAxisX],
-        [down.centerXAnchor constraintEqualToAnchor:row.leadingAnchor constant:kWQMAxisX],
-        [up.topAnchor constraintEqualToAnchor:row.topAnchor],
-        [up.bottomAnchor constraintEqualToAnchor:content.centerYAnchor],
-        [down.topAnchor constraintEqualToAnchor:content.centerYAnchor],
-        [down.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-    ]];
-    if (node) {
-        node.translatesAutoresizingMaskIntoConstraints = NO;
-        [row addSubview:node];
-        [NSLayoutConstraint activateConstraints:@[
-            [node.centerXAnchor constraintEqualToAnchor:row.leadingAnchor constant:kWQMAxisX],
-            [node.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
-        ]];
-    }
-    [row bringSubviewToFront:content];
-    if (node) [row bringSubviewToFront:node];
-    return row;
-}
-
-/// "今天" on a solid pill over the axis, the count at the right.
-- (UIView *)dayRow:(NSString *)title count:(NSUInteger)count
-{
-    UILabel *label = WQMWorkbenchLabel(title, 12, UIFontWeightSemibold, WQMTheme.textPrimaryColor);
-    label.numberOfLines = 1;
-    UIView *pill = [UIView new];
-    pill.backgroundColor = UIColor.systemGray5Color;   // solid: the axis passes behind it
-    pill.layer.cornerRadius = 10;
-    pill.layer.cornerCurve = kCACornerCurveContinuous;
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    [pill addSubview:label];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor constant:10],
-        [label.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:-10],
-        [label.topAnchor constraintEqualToAnchor:pill.topAnchor constant:3],
-        [label.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor constant:-3],
-    ]];
-    UILabel *number = WQMWorkbenchLabel([NSString localizedStringWithFormat:WQML(@"WORKBENCH_COUNT", @"%lu 份"), (unsigned long)count],
-                                        12, UIFontWeightRegular, WQMTheme.textSecondaryColor);
-    number.textAlignment = NSTextAlignmentRight;
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[pill, number]];
-    row.alignment = UIStackViewAlignmentCenter;
-    [pill setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [label setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    row.isAccessibilityElement = YES;
-    row.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", title, number.text];
-    row.accessibilityTraits = UIAccessibilityTraitHeader;
-    return row;
-}
-
-typedef NS_ENUM(NSInteger, WQMTimelineKind) { WQMTimelineKindPlain, WQMTimelineKindLatest, WQMTimelineKindSafety, WQMTimelineKindDoubtful };
-
-/// Where a backup came from says more than being the latest; the latest is marked
-/// only when it is an ordinary backup of this device.
-- (WQMTimelineKind)kindFor:(WQMBackupRecord *)backup index:(NSUInteger)index
-{
-    if (backup.origin == WQMBackupOriginSafety) return WQMTimelineKindSafety;
-    if (backup.origin == WQMBackupOriginImported || backup.origin == WQMBackupOriginUnverified) return WQMTimelineKindDoubtful;
-    return index == 0 ? WQMTimelineKindLatest : WQMTimelineKindPlain;
-}
-
-/// A solid disc with a white symbol: blue clock (latest), green shield (saved before a
-/// restore), orange exclamation mark (from elsewhere or not verified), grey box.
-- (UIView *)nodeFor:(WQMBackupRecord *)backup index:(NSUInteger)index
-{
-    WQMTimelineKind kind = [self kindFor:backup index:index];
-    NSString *symbol = kind == WQMTimelineKindLatest ? @"clock" : kind == WQMTimelineKindSafety ? @"checkmark.shield"
-                     : kind == WQMTimelineKindDoubtful ? @"exclamationmark" : @"archivebox";
-    UIColor *tint = kind == WQMTimelineKindLatest ? UIColor.systemBlueColor : kind == WQMTimelineKindSafety ? UIColor.systemGreenColor
-                  : kind == WQMTimelineKindDoubtful ? UIColor.systemOrangeColor : UIColor.systemGrayColor;
-    // A ring in the page colour (a view, so it follows light and dark) keeps the axis
-    // from touching the disc.
-    UIView *node = [UIView new];
-    node.backgroundColor = WQMTheme.canvasColor;
-    node.layer.cornerRadius = 17;
-    node.userInteractionEnabled = NO;
-    UIView *disc = [UIView new];
-    disc.backgroundColor = tint;
-    disc.layer.cornerRadius = 14;
-    disc.translatesAutoresizingMaskIntoConstraints = NO;
-    [node addSubview:disc];
-    UIImageView *glyph = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightBold]]];
-    glyph.tintColor = UIColor.whiteColor;
-    glyph.translatesAutoresizingMaskIntoConstraints = NO;
-    [node addSubview:glyph];
-    [NSLayoutConstraint activateConstraints:@[
-        [node.widthAnchor constraintEqualToConstant:34], [node.heightAnchor constraintEqualToConstant:34],
-        [disc.widthAnchor constraintEqualToConstant:28], [disc.heightAnchor constraintEqualToConstant:28],
-        [disc.centerXAnchor constraintEqualToAnchor:node.centerXAnchor], [disc.centerYAnchor constraintEqualToAnchor:node.centerYAnchor],
-        [glyph.centerXAnchor constraintEqualToAnchor:node.centerXAnchor], [glyph.centerYAnchor constraintEqualToAnchor:node.centerYAnchor],
-    ]];
-    return node;
-}
-
-/// One backup: its time, "encrypted · where from · scope · size", how long ago.
-- (UIView *)versionCard:(WQMBackupRecord *)backup index:(NSUInteger)index
-{
-    UIControl *card = [UIControl new];
-    card.backgroundColor = WQMTheme.surfaceColor;
-    card.layer.cornerRadius = 18;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.accessibilityIdentifier = [NSString stringWithFormat:@"restore.version.%lu", (unsigned long)index];
-    card.isAccessibilityElement = YES;
-    card.accessibilityTraits = UIAccessibilityTraitButton;
-
-    NSDateFormatter *clock = [NSDateFormatter new];
-    clock.locale = WQMLanguageManager.sharedManager.locale;
-    [clock setLocalizedDateFormatFromTemplate:@"jm"];
-    UILabel *time = WQMWorkbenchLabel([clock stringFromDate:backup.createdAt ?: NSDate.distantPast], 16, UIFontWeightBold, WQMTheme.textPrimaryColor);
-    time.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightBold];
-
-    WQMTimelineKind kind = [self kindFor:backup index:index];
-    NSMutableArray<NSString *> *parts = [NSMutableArray new];
-    if (kind == WQMTimelineKindSafety) [parts addObject:WQML(@"WORKBENCH_TAG_SAFETY", @"恢复前自动保存")];
-    if (kind == WQMTimelineKindDoubtful) {
-        [parts addObject:backup.origin == WQMBackupOriginImported ? WQML(@"WORKBENCH_TAG_IMPORTED", @"来自其他设备")
-                                                                  : WQML(@"WORKBENCH_TAG_UNVERIFIED", @"来源未验证")];
-    }
-    if (backup.scopeName.length) [parts addObject:backup.scopeName];
-    [parts addObject:WQMFormatBytes(backup.totalBytes)];
-    NSMutableAttributedString *detail = [NSMutableAttributedString new];
-    UIFont *small = WQMScaledFont(13, UIFontWeightRegular, UIFontTextStyleFootnote, 21);
-    if (backup.encrypted) {
-        NSTextAttachment *lock = [NSTextAttachment textAttachmentWithImage:[[UIImage systemImageNamed:@"lock.fill"
-            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]]
-                imageWithTintColor:UIColor.systemGreenColor renderingMode:UIImageRenderingModeAlwaysOriginal]];
-        [detail appendAttributedString:[NSAttributedString attributedStringWithAttachment:lock]];
-        [detail appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:WQML(@"WORKBENCH_TAG_ENCRYPTED", @"已加密")]
-            attributes:@{NSFontAttributeName: small, NSForegroundColorAttributeName: UIColor.systemGreenColor}]];
-        [detail appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
-            attributes:@{NSFontAttributeName: small, NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}]];
-    }
-    [detail appendAttributedString:[[NSAttributedString alloc] initWithString:[parts componentsJoinedByString:@" · "]
-        attributes:@{NSFontAttributeName: small, NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}]];
-    UILabel *sub = WQMWorkbenchLabel(@"", 13, UIFontWeightRegular, WQMTheme.textSecondaryColor);
-    sub.attributedText = detail;
-    sub.numberOfLines = 1;
-    sub.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSMutableArray<UIView *> *lines = [NSMutableArray arrayWithObjects:time, sub, nil];
-    if (backup.note.length) {
-        UILabel *note = WQMWorkbenchLabel(backup.note, 12.5, UIFontWeightRegular, WQMTheme.textSecondaryColor);
-        note.numberOfLines = 2;
-        [lines addObject:note];
-    }
-    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:lines];
-    texts.axis = UILayoutConstraintAxisVertical;
-    texts.spacing = 2;
-    texts.userInteractionEnabled = NO;
-
-    NSRelativeDateTimeFormatter *relative = [NSRelativeDateTimeFormatter new];
-    relative.locale = WQMLanguageManager.sharedManager.locale;
-    relative.unitsStyle = NSRelativeDateTimeFormatterUnitsStyleFull;
-    NSString *agoText = backup.createdAt ? [relative localizedStringForDate:backup.createdAt relativeToDate:NSDate.date] : @"";
-    UILabel *ago = WQMWorkbenchLabel(agoText, 12, UIFontWeightRegular, UIColor.tertiaryLabelColor);
-    ago.numberOfLines = 1;
-    [ago setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [ago setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
-    chevron.tintColor = UIColor.tertiaryLabelColor;
-    [chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    for (UIView *view in @[texts, ago, chevron]) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        view.userInteractionEnabled = NO;
-        [card addSubview:view];
-    }
-    [NSLayoutConstraint activateConstraints:@[
-        [texts.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-        [texts.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
-        [texts.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12],
-        [ago.leadingAnchor constraintGreaterThanOrEqualToAnchor:texts.trailingAnchor constant:8],
-        [ago.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [chevron.leadingAnchor constraintEqualToAnchor:ago.trailingAnchor constant:8],
-        [chevron.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
-        [chevron.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-    ]];
-    card.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@", time.text, detail.string, agoText];
-    [card addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
-        WQMRestoreWorkbenchViewController *inspection = [[WQMRestoreWorkbenchViewController alloc]
-            initWithBackup:backup targetApp:self->_app restore:self->_restore];
-        [self.navigationController pushViewController:inspection animated:YES];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    [card addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
-        [UIView animateWithDuration:0.12 animations:^{ card.transform = CGAffineTransformMakeScale(0.97, 0.97); }];
-    }] forControlEvents:UIControlEventTouchDown];
-    [card addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
-        [UIView animateWithDuration:0.2 animations:^{ card.transform = CGAffineTransformIdentity; }];
-    }] forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    return card;
 }
 
 #pragma mark Check before restoring

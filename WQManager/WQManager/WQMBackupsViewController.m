@@ -1206,8 +1206,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
             WQMBackupRecord *backup = item.backup;
             NSArray<WQMBackupRecord *> *versions = [_backups filteredArrayUsingPredicate:
                 [NSPredicate predicateWithFormat:@"bundleIdentifier == %@", backup.bundleIdentifier]];
-            [_actions presentActionsForBackup:backup versions:versions
-                                   sourceView:tableView sourceRect:[tableView rectForRowAtIndexPath:indexPath]];
+            [_actions openDetailForBackup:backup versions:versions];
             break;
         }
         case WQMBackupsItemAnomaly:

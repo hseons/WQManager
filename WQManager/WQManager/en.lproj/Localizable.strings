@@ -58,7 +58,6 @@
 "COPY_BUNDLE" = "Copy Bundle ID";
 "EXPORT_BACKUP" = "Export Backup";
 "DELETE_BACKUP" = "Delete Backup";
-"VIEW_DETAILS" = "View Details";
 "RECLAIMABLE" = "Reclaimable";
 "CLEAN" = "Clean";
 "CLEAN_SELECTED_ACTION_BYTES" = "Clean %@";
@@ -172,7 +171,6 @@
 "BACKUP_COMPLETE_TITLE" = "Backup Complete";
 "BACKUP_CONFIRM_MESSAGE" = "%@\n\n%@\nDirectories: %@\n\nKeep the target app closed during backup. This is not a filesystem snapshot; running data may cause the backup to fail.";
 "BACKUP_CONFIRM_TITLE" = "Start Backup?";
-"BACKUP_DETAILS_MESSAGE" = "Bundle ID: %@\nScope: %@\nReason: %@\nDirectories: %@\nSystem: %@\n\n%@";
 "BACKUP_DETAILS_TITLE" = "Backup Details";
 "BACKUP_ERROR_CONTAINER_CHANGED" = "The app container changed after scanning. Refresh and try again.";
 "BACKUP_ERROR_COPY_PART" = "Could not copy %@";
@@ -597,14 +595,12 @@
 "BACKUP_NOTE_PLACEHOLDER" = "For example: Before update, Finished game";
 "BACKUP_NO_FOLDERS" = "No subfolders to select";
 "BACKUP_PARENT_SELECTED" = "Included by the selected parent folder";
-"BACKUP_PROTECT" = "Protect important backup";
 "BACKUP_PROTECTED" = "Important backup protected";
 "BACKUP_PROTECTED_DELETE" = "Remove protection before deleting this backup.";
 "BACKUP_SELECTED_FOLDERS" = "%lu folders selected";
 "BACKUP_SELECTION_FOOTER" = "Tap a folder to browse, or its circle to select. Only selected folders are backed up and replaced during restore; other folders are kept. A parent includes all its contents. Selecting only Documents creates a smaller document backup that may omit settings or sign-in state.";
 "BACKUP_SELECTION_LIMIT" = "Select at most 128 folders with distinct, nonconflicting names.";
 "BACKUP_SELECTION_UNAVAILABLE" = "A selected folder contains a link, changed, or is inaccessible. Refresh and try again.";
-"BACKUP_UNPROTECT" = "Remove backup protection";
 "BACKUP_USE_SELECTION" = "Use selection";
 "BATCH_BACKUP" = "Batch backup";
 "BATCH_CANCELLED" = "Stopped";
@@ -1082,8 +1078,6 @@
 "BACKUP_GROUP_OPEN_HINT" = "Shows every backup of this app";
 "BACKUP_GROUP_SEE_ALL" = "See All %lu";
 "APP_BACKUPS_FIND_HINT" = "Searches files of “%@”";
-"APP_BACKUPS_LATEST" = "Latest %@";
-"APP_BACKUPS_PROTECTED_COUNT" = "%lu protected";
 "APP_BACKUPS_EMPTY_DETAIL" = "All backups of this app have been deleted.";
 "BACKUPS_RECOVERY_BANNER" = "A restore did not finish";
 "BACKUPS_RECOVERY_BANNER_DETAIL" = "%@ · Can roll back from the safety backup";
@@ -1280,8 +1274,6 @@
 "HISTORY_DELETE_FAILED" = "Could not delete record";
 "HISTORY_DELETE_UNAVAILABLE" = "The record is missing or the operation is still running. Refresh and try again.";
 "BACKUP_VERIFY_CONTENT" = "Verify contents";
-"BACKUP_DETAILS_CONTENT_VERIFIED" = "Content check: passed · %@";
-"BACKUP_DETAILS_CONTENT_UNVERIFIED" = "Content check: not verified";
 "BACKUP_DETAILS_MANIFEST_PASSED" = "Manifest check: passed";
 "BACKUP_PICKER_TITLE" = "New backup";
 "COMMON_CANCEL" = "Cancel";
@@ -1342,7 +1334,6 @@
 "APP_OVERVIEW_VALUE_EMPTY" = "Empty";
 "BACKUP_CONTENT_FAILED_SUFFIX" = "Content check failed %@";
 "BACKUP_VERIFY_FAILURE_SAVE_FAILED" = "The failed verification could not be saved. Do not use the previous passed time as proof that this backup is valid.";
-"BACKUP_DETAILS_CONTENT_FAILED" = "Content check: failed · %@";
 "APP_CACHE_LOCATION_HINT" = "Switch between cache and temporary files";
 "APP_CACHE_FOLDER_MISSING" = "This cache folder has not been created yet";
 "APP_STATE_UNKNOWN_TITLE" = "Can't Tell Whether the App Is Closed";
@@ -1525,7 +1516,6 @@
 "RESTORE_PROGRESS_KEEP_SAFETY" = "Encrypting the safety backup…";
 "RESTORE_SAFETY_PLAIN_NOTE" = "The safety backup could not be encrypted (%@) and was kept unencrypted.";
 "RESTORE_PROGRESS_DECRYPT" = "Decrypting and checking the backup…";
-"ENCRYPTED_BACKUP_LIMITED" = "Encrypted backups can only be restored or deleted for now.";
 
 /* Key state and restore results (0.7.1, review fixes) */
 "KEY_ERROR_LOCKED" = "The iPhone is locked, so the encryption key cannot be used now. Unlock it and try again.";
@@ -1614,3 +1604,60 @@
 "RESTORE_ERROR_TARGET_BUSY" = "The app's data changed after it was saved; it may still be running in the background. Swipe it away in the app switcher and try again.";
 "WORKBENCH_TODAY" = "Today";
 "WORKBENCH_YESTERDAY" = "Yesterday";
+
+/* 备份详情页与单个 App 备份页（0.7.1） */
+"APP_BACKUPS_STAT_COUNT" = "backups";
+"APP_BACKUPS_STAT_COUNT_LONG" = "Backups";
+"APP_BACKUPS_STAT_SIZE" = "Total size";
+"APP_BACKUPS_STAT_LATEST" = "Latest";
+"APP_BACKUPS_STAT_NONE" = "None";
+"APP_BACKUPS_FOOT" = "Tap a backup to see its details or restore it. The current data is saved first before any restore.";
+"APP_BACKUPS_EMPTY_HINT" = "Tap “Back up current data” to keep one.";
+"BACKUP_DETAIL_MORE" = "More";
+"BACKUP_DETAIL_KIND_LATEST" = "Latest";
+"BACKUP_DETAIL_NOT_ENCRYPTED" = "Not encrypted";
+"BACKUP_DETAIL_SOURCE_LOCAL" = "This iPhone";
+"BACKUP_DETAIL_SOURCE_SAFETY" = "This iPhone · Saved before a restore";
+"BACKUP_DETAIL_SOURCE_LEGACY" = "Moved in from 0.7.0";
+"BACKUP_DETAIL_PROTECTED_CHIP" = "Important";
+"BACKUP_DETAIL_LIST_SEPARATOR" = ", ";
+"BACKUP_DETAIL_LOCATING" = "Looking for %@…";
+"BACKUP_DETAIL_LOCATING_NOTE" = "You can restore once it is found";
+"BACKUP_DETAIL_RESTORE_NOTE" = "First checks the backup is intact, then shows which folders will change";
+"BACKUP_DETAIL_APP_MISSING" = "%@ was not found on this device; install it again to restore. Browsing, checking and the rest still work.";
+"BACKUP_DETAIL_SECTION_CONTENT" = "Contents";
+"BACKUP_DETAIL_SECTION_SHARE" = "Share";
+"BACKUP_DETAIL_SECTION_MANAGE" = "Manage";
+"BACKUP_DETAIL_SECTION_INFO" = "Information";
+"BACKUP_DETAIL_FIND_DETAIL" = "Get single files back from this backup";
+"BACKUP_DETAIL_VERIFY_PASSED" = "Last: passed · %@";
+"BACKUP_DETAIL_VERIFY_FAILED" = "Last: failed · %@";
+"BACKUP_DETAIL_VERIFY_NEVER" = "Not checked yet";
+"BACKUP_DETAIL_COMPARE" = "Compare with another";
+"BACKUP_DETAIL_COMPARE_DETAIL" = "See what changed between the two";
+"BACKUP_DETAIL_EXPORT_DETAIL" = "Save to Files or send to another device";
+"BACKUP_DETAIL_MIGRATE" = "Wi‑Fi Transfer to Another Device";
+"BACKUP_DETAIL_MIGRATE_DETAIL" = "Send to a device on the same network";
+"BACKUP_DETAIL_NOTE" = "Note";
+"BACKUP_DETAIL_NOTE_EMPTY" = "None";
+"BACKUP_DETAIL_NOTE_ADD" = "Add";
+"BACKUP_DETAIL_NOTE_EDIT" = "Edit";
+"BACKUP_DETAIL_PROTECT" = "Important backup";
+"BACKUP_DETAIL_PROTECT_DETAIL" = "Never cleaned up automatically or deleted by mistake";
+"BACKUP_DETAIL_DELETE_PROTECTED" = "Turn off “Important backup” to delete it";
+"BACKUP_DETAIL_ENCRYPTED_UNSUPPORTED" = "Not yet available for encrypted backups";
+"BACKUP_DETAIL_NEEDS_EXPORT_PASSWORD" = "Needs an export password; coming in a later version";
+"BACKUP_DETAIL_INFO_SCOPE" = "Scope";
+"BACKUP_DETAIL_INFO_FOLDERS" = "Folders";
+"BACKUP_DETAIL_INFO_SOURCE" = "Source";
+"BACKUP_DETAIL_INFO_ENCRYPTION" = "Encryption";
+"BACKUP_DETAIL_INFO_CHECK" = "Last check";
+"BACKUP_DETAIL_INFO_SYSTEM" = "System";
+"BACKUP_DETAIL_INFO_LOCATION" = "Location";
+"BACKUP_DETAIL_SCOPE_NO_CACHES" = "%@ (without caches)";
+"BACKUP_DETAIL_ENCRYPTED_LINE" = "Encrypted · Only this iPhone can open it";
+"BACKUP_DETAIL_PLAIN_LINE" = "Not encrypted · Anyone with the files can read them";
+"BACKUP_DETAIL_CHECK_PASSED" = "Passed · %@";
+"BACKUP_DETAIL_CHECK_FAILED" = "Failed · %@";
+"BACKUP_DETAIL_LIBRARY" = "Library";
+"BACKUP_DETAIL_COPY_HINT" = "Copy the location from ⋯ at the top right.";

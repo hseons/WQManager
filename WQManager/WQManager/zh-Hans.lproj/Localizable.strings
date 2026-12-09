@@ -58,7 +58,6 @@
 "COPY_BUNDLE" = "复制 Bundle ID";
 "EXPORT_BACKUP" = "导出备份包";
 "DELETE_BACKUP" = "删除备份";
-"VIEW_DETAILS" = "查看详情";
 "RECLAIMABLE" = "可清理空间";
 "CLEAN" = "清理";
 "CLEAN_SELECTED_ACTION_BYTES" = "清理已选 %@";
@@ -172,7 +171,6 @@
 "BACKUP_COMPLETE_TITLE" = "备份完成";
 "BACKUP_CONFIRM_MESSAGE" = "%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。这不是文件系统快照，运行中的数据可能导致备份失败。";
 "BACKUP_CONFIRM_TITLE" = "开始备份？";
-"BACKUP_DETAILS_MESSAGE" = "Bundle ID: %@\n范围: %@\n原因: %@\n目录: %@\n系统: %@\n\n%@";
 "BACKUP_DETAILS_TITLE" = "备份详情";
 "BACKUP_ERROR_CONTAINER_CHANGED" = "App 容器在扫描后发生变化，请刷新后重试";
 "BACKUP_ERROR_COPY_PART" = "复制 %@ 失败";
@@ -597,14 +595,12 @@
 "BACKUP_NOTE_PLACEHOLDER" = "例如：更新前、通关存档";
 "BACKUP_NO_FOLDERS" = "没有可选的子目录";
 "BACKUP_PARENT_SELECTED" = "已包含在选中的父目录中";
-"BACKUP_PROTECT" = "保护重要备份";
 "BACKUP_PROTECTED" = "重要备份已保护";
 "BACKUP_PROTECTED_DELETE" = "请先取消重要备份保护，再删除这份备份。";
 "BACKUP_SELECTED_FOLDERS" = "已选 %lu 个目录";
 "BACKUP_SELECTION_FOOTER" = "点击目录进入，点击圆圈选择。只备份并恢复勾选目录；选择父目录会包含其全部内容。恢复会替换所选目录，保留其他目录。只选 Documents 可创建精简的文稿备份，可能不包含设置或登录状态。";
 "BACKUP_SELECTION_LIMIT" = "最多选择 128 个目录，目录名称须互不冲突。";
 "BACKUP_SELECTION_UNAVAILABLE" = "所选目录含链接、已变化或不可访问，请刷新后重试。";
-"BACKUP_UNPROTECT" = "取消重要备份保护";
 "BACKUP_USE_SELECTION" = "使用所选";
 "BATCH_BACKUP" = "批量备份";
 "BATCH_CANCELLED" = "已停止";
@@ -1082,8 +1078,6 @@
 "BACKUP_GROUP_OPEN_HINT" = "查看这个 App 的全部备份";
 "BACKUP_GROUP_SEE_ALL" = "查看全部 %lu 份";
 "APP_BACKUPS_FIND_HINT" = "搜索“%@”的文件";
-"APP_BACKUPS_LATEST" = "最近 %@";
-"APP_BACKUPS_PROTECTED_COUNT" = "%lu 份已保护";
 "APP_BACKUPS_EMPTY_DETAIL" = "这个 App 的备份都已删除。";
 "BACKUPS_RECOVERY_BANNER" = "有一次恢复没有完成";
 "BACKUPS_RECOVERY_BANNER_DETAIL" = "%@ · 可用安全备份回滚";
@@ -1280,8 +1274,6 @@
 "HISTORY_DELETE_FAILED" = "记录删除失败";
 "HISTORY_DELETE_UNAVAILABLE" = "记录不存在或操作仍在进行中，请刷新后重试。";
 "BACKUP_VERIFY_CONTENT" = "校验备份内容";
-"BACKUP_DETAILS_CONTENT_VERIFIED" = "内容校验：通过 · %@";
-"BACKUP_DETAILS_CONTENT_UNVERIFIED" = "内容校验：未校验";
 "BACKUP_DETAILS_MANIFEST_PASSED" = "清单检查：通过";
 "BACKUP_PICKER_TITLE" = "新建备份";
 "COMMON_CANCEL" = "取消";
@@ -1342,7 +1334,6 @@
 "APP_OVERVIEW_VALUE_EMPTY" = "空";
 "BACKUP_CONTENT_FAILED_SUFFIX" = "内容校验未通过 %@";
 "BACKUP_VERIFY_FAILURE_SAVE_FAILED" = "未能保存本次校验失败状态，请勿依据旧的通过时间判断备份有效。";
-"BACKUP_DETAILS_CONTENT_FAILED" = "内容校验：未通过 · %@";
 "APP_CACHE_LOCATION_HINT" = "切换缓存与临时文件目录";
 "APP_CACHE_FOLDER_MISSING" = "这个缓存目录尚未创建";
 "APP_STATE_UNKNOWN_TITLE" = "无法确认 App 是否已关闭";
@@ -1525,7 +1516,6 @@
 "RESTORE_PROGRESS_KEEP_SAFETY" = "正在加密安全备份…";
 "RESTORE_SAFETY_PLAIN_NOTE" = "安全备份未能加密（%@），已以未加密的形式保留。";
 "RESTORE_PROGRESS_DECRYPT" = "正在解密并校验备份…";
-"ENCRYPTED_BACKUP_LIMITED" = "加密备份暂时只能恢复和删除。";
 
 /* Key state and restore results (0.7.1, review fixes) */
 "KEY_ERROR_LOCKED" = "手机已锁定，暂时无法使用加密密钥，请解锁后再试。";
@@ -1614,3 +1604,60 @@
 "RESTORE_ERROR_TARGET_BUSY" = "保存当前数据之后，App 的数据又变了，它可能还在后台运行。从多任务里划掉它，再试一次。";
 "WORKBENCH_TODAY" = "今天";
 "WORKBENCH_YESTERDAY" = "昨天";
+
+/* 备份详情页与单个 App 备份页（0.7.1） */
+"APP_BACKUPS_STAT_COUNT" = "份备份";
+"APP_BACKUPS_STAT_COUNT_LONG" = "份数";
+"APP_BACKUPS_STAT_SIZE" = "共占用";
+"APP_BACKUPS_STAT_LATEST" = "最近一次";
+"APP_BACKUPS_STAT_NONE" = "无";
+"APP_BACKUPS_FOOT" = "点一份备份查看详情或恢复。恢复前会先自动保存当前数据。";
+"APP_BACKUPS_EMPTY_HINT" = "点「备份当前数据」留一份。";
+"BACKUP_DETAIL_MORE" = "更多";
+"BACKUP_DETAIL_KIND_LATEST" = "最新";
+"BACKUP_DETAIL_NOT_ENCRYPTED" = "未加密";
+"BACKUP_DETAIL_SOURCE_LOCAL" = "这台手机";
+"BACKUP_DETAIL_SOURCE_SAFETY" = "这台手机 · 恢复前自动保存";
+"BACKUP_DETAIL_SOURCE_LEGACY" = "从 0.7.0 迁入";
+"BACKUP_DETAIL_PROTECTED_CHIP" = "重要";
+"BACKUP_DETAIL_LIST_SEPARATOR" = "、";
+"BACKUP_DETAIL_LOCATING" = "正在查找%@…";
+"BACKUP_DETAIL_LOCATING_NOTE" = "找到后就能恢复";
+"BACKUP_DETAIL_RESTORE_NOTE" = "先检查备份完整，再看看哪些文件夹会变化";
+"BACKUP_DETAIL_APP_MISSING" = "这台设备上没有找到%@，装回后才能恢复。浏览、校验等不受影响。";
+"BACKUP_DETAIL_SECTION_CONTENT" = "内容";
+"BACKUP_DETAIL_SECTION_SHARE" = "分享";
+"BACKUP_DETAIL_SECTION_MANAGE" = "管理";
+"BACKUP_DETAIL_SECTION_INFO" = "信息";
+"BACKUP_DETAIL_FIND_DETAIL" = "从这份备份取回单个文件";
+"BACKUP_DETAIL_VERIFY_PASSED" = "上次：通过 · %@";
+"BACKUP_DETAIL_VERIFY_FAILED" = "上次：未通过 · %@";
+"BACKUP_DETAIL_VERIFY_NEVER" = "还没校验过";
+"BACKUP_DETAIL_COMPARE" = "和另一份对比";
+"BACKUP_DETAIL_COMPARE_DETAIL" = "看看两份之间改了什么";
+"BACKUP_DETAIL_EXPORT_DETAIL" = "存到「文件」或发给别的设备";
+"BACKUP_DETAIL_MIGRATE" = "Wi‑Fi 迁移到另一台设备";
+"BACKUP_DETAIL_MIGRATE_DETAIL" = "传到同一网络里的另一台设备";
+"BACKUP_DETAIL_NOTE" = "备注";
+"BACKUP_DETAIL_NOTE_EMPTY" = "未填写";
+"BACKUP_DETAIL_NOTE_ADD" = "添加";
+"BACKUP_DETAIL_NOTE_EDIT" = "编辑";
+"BACKUP_DETAIL_PROTECT" = "重要备份";
+"BACKUP_DETAIL_PROTECT_DETAIL" = "打开后不会被自动清理或误删";
+"BACKUP_DETAIL_DELETE_PROTECTED" = "先关闭「重要备份」才能删除";
+"BACKUP_DETAIL_ENCRYPTED_UNSUPPORTED" = "加密备份暂不支持";
+"BACKUP_DETAIL_NEEDS_EXPORT_PASSWORD" = "需要导出密码，之后的版本支持";
+"BACKUP_DETAIL_INFO_SCOPE" = "范围";
+"BACKUP_DETAIL_INFO_FOLDERS" = "文件夹";
+"BACKUP_DETAIL_INFO_SOURCE" = "来源";
+"BACKUP_DETAIL_INFO_ENCRYPTION" = "加密";
+"BACKUP_DETAIL_INFO_CHECK" = "上次校验";
+"BACKUP_DETAIL_INFO_SYSTEM" = "系统";
+"BACKUP_DETAIL_INFO_LOCATION" = "位置";
+"BACKUP_DETAIL_SCOPE_NO_CACHES" = "%@（不含缓存）";
+"BACKUP_DETAIL_ENCRYPTED_LINE" = "已加密 · 只有这台手机能打开";
+"BACKUP_DETAIL_PLAIN_LINE" = "未加密 · 拿到备份文件就能读";
+"BACKUP_DETAIL_CHECK_PASSED" = "通过 · %@";
+"BACKUP_DETAIL_CHECK_FAILED" = "未通过 · %@";
+"BACKUP_DETAIL_LIBRARY" = "备份库";
+"BACKUP_DETAIL_COPY_HINT" = "位置可在右上角 ⋯ 里复制。";
