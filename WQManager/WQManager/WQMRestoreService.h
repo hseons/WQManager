@@ -70,6 +70,8 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
 /// staging with its journal: moved in now, when the key opens without asking (else the next
 /// restore or repair does it).
 + (void)finishCompletedRestoresAtLaunch;
+/// The same; `completion` (main queue) when it is done or there was nothing to do.
++ (void)finishCompletedRestoresAtLaunchWithCompletion:(nullable void (^)(void))completion;
 + (nullable NSString *)activeRecoverySummary;
 + (NSArray<NSString *> *)pendingRecoveryBackupPaths;
 /// Bundle id of the app an interrupted restore was writing to. Nil when no

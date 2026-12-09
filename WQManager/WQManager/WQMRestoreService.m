@@ -943,15 +943,22 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
 
 + (void)finishCompletedRestoresAtLaunch
 {
+    [self finishCompletedRestoresAtLaunchWithCompletion:nil];
+}
+
++ (void)finishCompletedRestoresAtLaunchWithCompletion:(void (^)(void))completion
+{
+    void (^done)(void) = ^{ if (completion) dispatch_async(dispatch_get_main_queue(), completion); };
     // Moving a safety backup in encrypts it: only with a key that opens without asking. With
     // verification on (or no key yet) it waits for the next restore or repair, which asks.
-    if (WQMKeyStore.state != WQMKeyStoreStateReady || WQMKeyStore.verificationEnabled) return;
+    if (WQMKeyStore.state != WQMKeyStoreStateReady || WQMKeyStore.verificationEnabled) { done(); return; }
     BOOL pending = NO;
     for (NSDictionary *journal in WQMRestoreJournals()) pending = pending || [journal[@"State"] isEqualToString:@"Committed"];
-    if (!pending) return;
+    if (!pending) { done(); return; }
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         WQMRestoreFinishCommittedJournals(load, ^(__unused NSString *status) {});
+        done();
     });
 }
 

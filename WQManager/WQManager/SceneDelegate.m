@@ -6,6 +6,7 @@
 //
 
 #import "SceneDelegate.h"
+#import "WQMKeyStore.h"
 #import "WQMBackupQueueViewController.h"
 #import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
@@ -139,10 +140,18 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             });
         }
         [WQMHousekeeping runAtLaunch];
-        [WQMRestoreService finishCompletedRestoresAtLaunch];
-        // A key reset interrupted earlier carries on, while nothing else runs.
-        if (WQMKeyChange.canResumeWithoutAsking && [WQMLongOperationBanner tryClaimQuietOperation]) {
-            [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+        // A key reset interrupted earlier carries on, while nothing else runs. Safety backups of
+        // finished restores move into the library at launch only when no reset is pending (they
+        // would be encrypted with the key being replaced); otherwise the next restore or repair
+        // moves them. Each holds the long-operation lock, so they never overlap.
+        if (WQMKeyStore.hasPendingKeyChange) {
+            if (WQMKeyChange.canResumeWithoutAsking && [WQMLongOperationBanner tryClaimQuietOperation]) {
+                [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+                    [WQMLongOperationBanner.shared releaseQuietOperation];
+                }];
+            }
+        } else if ([WQMLongOperationBanner tryClaimQuietOperation]) {
+            [WQMRestoreService finishCompletedRestoresAtLaunchWithCompletion:^{
                 [WQMLongOperationBanner.shared releaseQuietOperation];
             }];
         }
