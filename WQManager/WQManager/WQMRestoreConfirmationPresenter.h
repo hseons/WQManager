@@ -9,10 +9,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// 恢复前统一的确认文案：「负载模式：…」这一行两句确认都要带。
 FOUNDATION_EXPORT NSString *WQMLoadProfileConfirmationLine(void);
 
-/// 恢复的三段式确认与执行：范围确认 → 输入 App 名称 → 调 WQMRestoreService。
+/// 恢复的确认与执行：弹出恢复面板（WQMRestoreFlowViewController）——会变的目录、按住开始、
+/// 目标 App 关闭检查、分步进度和结果都在面板里。
 ///
-/// 应用页和备份页都用它，保证两个入口的文案、顺序、失败兜底完全一致。
-/// 所有 UI 都通过 WQMAlertPresenter 展示，调用者不需要自己持有 gate。
+/// 应用页、备份页、记录详情、空间透镜都用它，保证各入口的文案、顺序、失败兜底完全一致。
 @interface WQMRestoreConfirmationPresenter : NSObject
 
 /// 失败时如果需要跳「访问能力」页，就用这个导航控制器。

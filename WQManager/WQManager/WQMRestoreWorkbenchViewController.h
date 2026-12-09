@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface WQMRestoreWorkbenchViewController : UITableViewController
+@interface WQMRestoreWorkbenchViewController : UIViewController
 
 - (instancetype)initWithBackups:(NSArray<WQMBackupRecord *> *)backups
                       targetApp:(nullable WQMAppModel *)app

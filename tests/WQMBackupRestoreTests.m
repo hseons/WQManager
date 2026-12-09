@@ -325,14 +325,19 @@ int main(void) { @autoreleasepool {
     // cannot be checked stops it too, until the user vouches that it is closed.
     Write(selected, @"new while running");
     gRunState = WQAppRunStateRunning; finished = NO; restored = YES;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    WQMRestoreService *refused = [WQMRestoreService new];
+    [refused restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && !restored && [Read(selected) isEqual:@"new while running"], @"running target is refused even when confirmed closed");
+    Check(refused.outcome == WQMRestoreOutcomeNotStarted && refused.reason.length, @"a refused restore says nothing was changed, and why");
     gRunState = WQAppRunStateUnknown; finished = NO; restored = YES;
     [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && !restored && [Read(selected) isEqual:@"new while running"], @"unknown target state is refused without the user's word");
     finished = NO; restored = NO;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    WQMRestoreService *vouched = [WQMRestoreService new];
+    [vouched restoreBackup:backup toApp:app targetConfirmedClosed:YES progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && restored && [Read(selected) isEqual:@"old selected"], @"unknown target state restores once the user confirms");
+    Check(vouched.outcome == WQMRestoreOutcomeRestored && !vouched.reason && vouched.keptSafety.encrypted,
+          @"a restore that worked says so and names its encrypted safety backup");
     gRunState = WQAppRunStateNotRunning;
     WQMBackupRecord *migrated = TestMigration(backup);
     NSString *newRoot = [base stringByAppendingPathComponent:@"ReinstalledContainer"];
@@ -362,8 +367,15 @@ int main(void) { @autoreleasepool {
     WQMLoadProfileSetCurrent(WQMLoadProfileStandard);
     Write(selected, @"before failing restore");
     failTargetCopies = 1; finished = NO; restored = YES;
-    [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    WQMRestoreService *failing = [WQMRestoreService new];
+    NSMutableSet<NSNumber *> *stagesHeard = [NSMutableSet new];
+    failing.stageHandler = ^(WQMRestoreStage stage, double fraction) { [stagesHeard addObject:@(stage)]; };
+    [failing restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && !restored, @"injected partial apply is reported as failure");
+    Check(failing.outcome == WQMRestoreOutcomeRolledBack && [failing.reason isEqualToString:@"injected apply failure"] && failing.keptSafety,
+          @"a failed write that was put back says so, with the short reason and the kept safety backup");
+    Check([stagesHeard containsObject:@(WQMRestoreStageSafety)] && [stagesHeard containsObject:@(WQMRestoreStageWrite)],
+          @"the restore sheet hears the safety and write stages");
     Check([Read(selected) isEqual:@"before failing restore"], @"automatic safety backup rolls selected subtree back");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"rollback does not widen the directory scope");
     Check([WQMRestoreService activeRecoverySummary] == nil, @"successful rollback clears recovery journal");

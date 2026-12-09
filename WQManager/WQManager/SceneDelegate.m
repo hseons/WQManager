@@ -18,6 +18,7 @@
 #import "WQMStorageMigration.h"
 #import "WQMStorageMigrationViewController.h"
 #import "WQMBackupFlowViewController.h"
+#import "WQMRestoreFlowViewController.h"
 #import "WQMAppModel.h"
 #import "WQMStorageViewController.h"
 #import "WQMPreferences.h"
@@ -114,6 +115,17 @@
                                                                containerPath:@"" dataSize:0];
             WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app
                 scope:[WQMBackupScopeDescriptor descriptorForScope:WQMBackupScopeQuick]];
+            flow.debugStartPage = page;
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:flow animated:YES completion:nil];
+        });
+    }
+    if (getenv("WQM_UI_RESTORE_FLOW")) {
+        // UI checks of the restore sheet: WQM_UI_RESTORE_FLOW=confirm|running|unknown|progress|ok|back|no|repair.
+        NSString *page = @(getenv("WQM_UI_RESTORE_FLOW"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            WQMRestoreFlowViewController *flow = [[WQMRestoreFlowViewController alloc] initForDebugWithAppName:@"示例 App" encrypted:YES];
             flow.debugStartPage = page;
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;

@@ -3,8 +3,6 @@
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
-#import "WQMTwoStepConfirmation.h"
-#import "WQMAppClosedPrompt.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupFileRecoveryViewController.h"
@@ -14,6 +12,7 @@
 #import "WQMLongOperationBanner.h"
 #import "WQMMigrationReceiveViewController.h"
 #import "WQMRestoreService.h"
+#import "WQMRestoreFlowViewController.h"
 #import "WQMRestoreWorkbenchViewController.h"
 #import "WQMSafetyPolicy.h"
 #import "WQMSegmentBarView.h"
@@ -1354,61 +1353,23 @@ static void WQMRemoveSharedImportSource(NSURL *url)
 
 - (void)showRecoveryConfirmation
 {
-    NSString *summary = [WQMRestoreService activeRecoverySummary];
-    if (!summary) return;
-    WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
-    confirmation.host = self;
-    confirmation.scopeTitle = WQML(@"RECOVERY_FOUND_TITLE", @"发现中断的恢复");
-    confirmation.scopeMessage = [NSString stringWithFormat:
-                                 WQML(@"RECOVERY_FOUND_MESSAGE",
-                                      @"%@ 上次恢复没有正常完成。\n\n"
-                                       "可尝试用自动安全备份回滚目标数据。请先关闭目标 App。"),
-                                 summary];
-    confirmation.scopeCancelTitle = WQML(@"RECOVERY_LATER", @"稍后处理");
-    confirmation.continueTitle = WQML(@"RECOVERY_CONTINUE", @"继续修复");
-    confirmation.finalTitle = WQML(@"RECOVERY_FINAL_TITLE", @"最终确认：回滚中断恢复");
-    confirmation.finalMessage = WQML(@"RECOVERY_FINAL_MESSAGE",
-                                     @"第二次确认。执行后会再次清空目标目录，并从恢复前自动安全备份复制数据。");
-    confirmation.finalActionTitle = WQML(@"RECOVERY_EXECUTE", @"执行回滚");
+    // The repair sheet says which app, which saved data and which folders (§9.3).
+    NSDictionary<NSString *, id> *details = [WQMRestoreService activeRecoveryDetails];
+    if (!details) {
+        // A journal that cannot be read: nothing to repair automatically.
+        NSString *summary = [WQMRestoreService activeRecoverySummary];
+        if (summary) [WQMAlertPresenter presentAlertWithTitle:WQML(@"RECOVERY_FOUND_TITLE", @"发现中断的恢复") message:summary];
+        return;
+    }
+    WQMRestoreFlowViewController *flow = [[WQMRestoreFlowViewController alloc] initForRepairWithDetails:details];
     __weak typeof(self) weakSelf = self;
-    [confirmation beginForOperation:[@"recover:" stringByAppendingString:NSUUID.UUID.UUIDString]
-                            execute:^{ [weakSelf runRecovery]; }];
-}
-
-- (void)runRecovery
-{
-    // When the system will not say whether the target runs, ask before starting.
-    NSString *target = [WQMRestoreService activeRecoveryBundleIdentifier];
-    __weak typeof(self) weakSelf = self;
-    [WQMAppClosedPrompt confirmClosedForApps:target.length ? @{target: @""} : @{}
-                                     proceed:^(NSSet<NSString *> *confirmedClosed) {
-        [weakSelf runRecoveryWithTargetConfirmedClosed:confirmedClosed.count > 0];
-    } cancel:nil];
-}
-
-- (void)runRecoveryWithTargetConfirmedClosed:(BOOL)targetConfirmedClosed
-{
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RECOVERY_PROGRESS_TITLE", @"正在修复")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:targetConfirmedClosed progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(BOOL success, NSString *message, NSError *error) {
-        [banner hideWithCompletion:^{
-            self->_recoveryPrompted = YES;
-            [self reloadBackups];
-            UIAlertController *result = [UIAlertController
-                alertControllerWithTitle:success
-                    ? WQML(@"RECOVERY_COMPLETE_TITLE", @"修复完成")
-                    : WQML(@"RECOVERY_INCOMPLETE_TITLE", @"修复未完成")
-                                 message:message ?: error.localizedDescription
-                          preferredStyle:UIAlertControllerStyleAlert];
-            [result addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                       style:UIAlertActionStyleDefault handler:nil]];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
-        }];
-    }];
+    flow.finishHandler = ^(BOOL repaired) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self->_recoveryPrompted = YES;
+        [self reloadBackups];
+    };
+    [self presentViewController:flow animated:YES completion:nil];
 }
 
 @end

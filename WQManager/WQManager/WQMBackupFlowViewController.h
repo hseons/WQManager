@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "WQMFlowKit.h"
 
 @class WQMAppModel;
 @class WQMBackupRecord;
@@ -12,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// The close-the-app guide shows the first time a backup is made and whenever the app
 /// is seen running; a running app cannot be backed up.
-@interface WQMBackupFlowViewController : UIViewController
+@interface WQMBackupFlowViewController : WQMFlowSheetViewController
 
 - (instancetype)initWithApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope;
 - (instancetype)initWithNibName:(nullable NSString *)nibName bundle:(nullable NSBundle *)bundle NS_UNAVAILABLE;

@@ -235,7 +235,12 @@ static BOOL WQMRestoreVerifyBackupIn(WQMBackupRecord *record, NSString *rootPath
         NSString *partPath = [path stringByAppendingPathComponent:part];
         NSString *hash = WQAppsSupportTreeContentSignatureCancellable(
             partPath, &exists,
-            ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, inspection, reason);
+            ^(unsigned long long bytes) {
+                [load consumeBytes:bytes];
+                // The workbench shows how far the check is.
+                if (inspection) inspection.completedUnitCount = MIN(inspection.completedUnitCount + (int64_t)bytes,
+                                                                    inspection.totalUnitCount - 1);
+            }, inspection, reason);
         if (!hash || !exists || ![hash isEqualToString:fresh.partHashes[part]]) {
             if (reason && !*reason) *reason = [NSString stringWithFormat:
                                                WQML(@"RESTORE_ERROR_BACKUP_PART_CHANGED",
@@ -368,10 +373,14 @@ static BOOL WQMRestoreBackupMetadataUnchanged(WQMBackupRecord *backup,
     return YES;
 }
 
+/// `stage`, when given, hears Write (per part copied) and Check (bytes read back).
 static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedParts,
                             WQMBackupRecord *source, WQMLoadController *load,
-                            NSString **reason)
+                            void (^stage)(WQMRestoreStage, double), NSString **reason)
 {
+    NSUInteger partsDone = 0;
+    __block unsigned long long checked = 0;
+    unsigned long long total = MAX(source.totalBytes, 1ULL);
     for (NSString *part in requestedParts) {
         if (!WQMRestoreAllowedPart(part)) {
             if (reason) *reason = WQML(@"RESTORE_ERROR_PART_NOT_ALLOWED",
@@ -411,6 +420,7 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
                 return NO;
             }
         }
+        if (stage) stage(WQMRestoreStageWrite, (double)++partsDone / MAX(requestedParts.count, 1UL));
     }
 
     for (NSString *part in requestedParts) {
@@ -419,7 +429,11 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
             BOOL exists = NO;
             NSString *hash = WQAppsSupportTreeContentSignatureExcluding(
                 target, WQMRestoreExcludedNames(source.excludedPaths, part), &exists,
-                ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, nil, reason);
+                ^(unsigned long long bytes) {
+                    [load consumeBytes:bytes];
+                    checked += bytes;
+                    if (stage) stage(WQMRestoreStageCheck, MIN(0.99, (double)checked / total));
+                }, nil, reason);
             if (!hash || !exists || ![hash isEqualToString:source.partHashes[part]]) {
                 if (reason && !*reason) *reason = [NSString stringWithFormat:
                                                    WQML(@"RESTORE_ERROR_VERIFY_TARGET",
@@ -577,9 +591,11 @@ static BOOL WQMRestoreSummaryParts(NSDictionary *summary, NSString *bundleID,
 /// read), puts its summary there as the manifest and checks the plaintext against
 /// PartHashes (§9.1 step 2). Returns that plaintext backup; nil with `reason`.
 static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSString *destination,
-                                                WQMLoadController *load, NSArray<NSString *> **attributeFailures,
-                                                NSString **reason)
+                                                WQMLoadController *load, void (^fraction)(double),
+                                                NSArray<NSString *> **attributeFailures, NSString **reason)
 {
+    __block unsigned long long decrypted = 0;
+    unsigned long long total = MAX(backup.totalBytes, 1ULL);
     [WQMBackupStorage prepareDirectories];
     unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(WQMBackupStorage.stagingPath);
     if (freeBytes < backup.totalBytes + WQM_MIN_FREE_SPACE) {
@@ -595,6 +611,10 @@ static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSStrin
     if (![fm createDirectoryAtPath:destination withIntermediateDirectories:NO attributes:nil error:&error] ||
         ![container restoreToDirectory:destination progress:^BOOL(int64_t bytes) {
             [load consumeBytes:(unsigned long long)bytes];
+            @synchronized (container) {
+                decrypted += (unsigned long long)bytes;
+                if (fraction) fraction(MIN(0.9, 0.9 * decrypted / total));   // the last part is the check
+            }
             return YES;
         } attributeFailures:attributeFailures error:&error]) {
         if (reason) *reason = WQMRestoreEncryptedFailure(error);
@@ -613,6 +633,7 @@ static WQMBackupRecord *WQMRestoreDecryptSource(WQMBackupRecord *backup, NSStrin
         return nil;
     }
     if (!WQMRestoreVerifyBackupIn(plain, WQMBackupStorage.stagingPath, load, nil, reason)) return nil;
+    if (fraction) fraction(1);
     return plain;
 }
 
@@ -627,6 +648,9 @@ static BOOL WQMRestoreInspectEncrypted(WQMBackupRecord *backup, WQMLoadControlle
     NSError *error = nil;
     if (![container verifyWithProgress:^BOOL(int64_t bytes) {
             [load consumeBytes:(unsigned long long)bytes];
+            @synchronized (inspection) {
+                inspection.completedUnitCount = MIN(inspection.completedUnitCount + bytes, inspection.totalUnitCount - 1);
+            }
             return !inspection.cancelled;
         } error:&error]) {
         if (reason) *reason = inspection.cancelled ? nil : WQMRestoreEncryptedFailure(error);
@@ -816,14 +840,48 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
     }
 }
 
-@implementation WQMRestoreService
+@interface WQMRestoreService ()
+@property (nonatomic, readwrite) WQMRestoreOutcome outcome;
+@property (nonatomic, readwrite, copy, nullable) NSString *reason;
+@property (nonatomic, readwrite, strong, nullable) WQMBackupRecord *keptSafety;
+@property (nonatomic, readwrite, copy, nullable) NSString *safetyNote;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *attributeFailures;
+@end
+
+@implementation WQMRestoreService {
+    // Last fraction reported per stage: the sheet hears about each whole percent once.
+    double _reported[4];
+}
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        _attributeFailures = @[];
+        for (int stage = 0; stage < 4; stage++) _reported[stage] = -1;   // a stage starting at 0 is heard too
+    }
+    return self;
+}
+
+- (void)reportStage:(WQMRestoreStage)stage fraction:(double)fraction
+{
+    void (^handler)(WQMRestoreStage, double) = self.stageHandler;
+    if (!handler || stage < 0 || stage > 3) return;
+    fraction = MAX(0, MIN(1, fraction));
+    @synchronized (self) {
+        if (fraction < 1 && fraction - _reported[stage] < 0.01) return;
+        _reported[stage] = fraction;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{ handler(stage, fraction); });
+}
 
 + (NSProgress *)inspectBackup:(WQMBackupRecord *)backup
              targetApp:(WQMAppModel *)app
             completion:(void (^)(BOOL verified, NSDictionary<NSString *, NSNumber *> *impacts,
                                  NSString *_Nullable message))completion
 {
-    NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:1];
+    // In bytes of the backup, read once to check it; complete only when the check is.
+    NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:(int64_t)MAX(backup.totalBytes, 1ULL) + 1];
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         if (inspection.cancelled) return;
@@ -884,7 +942,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                 backup.partHashes = hashes;
                 backup.excludedPaths = excluded;
             }
-            inspection.completedUnitCount = 1;
+            inspection.completedUnitCount = inspection.totalUnitCount;
             completion(verified, result, message);
         });
     });
@@ -925,6 +983,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             [fm removeItemAtPath:safetyStaging error:nil];
             [WQMBackupRegistry removeEntryForPath:safetyStaging];
         }
+        // Set by the paths that wrote to the app; every other exit wrote nothing.
+        if (success) self.outcome = WQMRestoreOutcomeRestored;
+        if (!success && !self.reason) self.reason = message;
         if (operation) {
             if (operation.status == WQMOperationStatusRunning) {
                 operation.status = success ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
@@ -980,8 +1041,12 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         if (backup.encrypted) {
             report(WQML(@"RESTORE_PROGRESS_DECRYPT", @"正在解密并校验备份…"));
             NSArray<NSString *> *failures = nil;
-            source = WQMRestoreDecryptSource(backup, sourceStaging, load, &failures, &reason);
+            [self reportStage:WQMRestoreStageDecrypt fraction:0];
+            source = WQMRestoreDecryptSource(backup, sourceStaging, load,
+                                             ^(double fraction) { [self reportStage:WQMRestoreStageDecrypt fraction:fraction]; },
+                                             &failures, &reason);
             attributeFailures = failures;
+            self.attributeFailures = failures ?: @[];
             if (failures.count) wq_log(@"restore %@: attributes not set on %lu entries, first %@",
                                        app.bundleIdentifier, (unsigned long)failures.count, failures.firstObject);
             if (!source) {
@@ -1027,6 +1092,14 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         backupService.encrypt = NO;
         backupService.safetyFor = restoreID;
         backupService.destinationPath = safetyStaging;
+        // Copying, then reading the copy back: one stage for the sheet.
+        __block double copied = 0, checkedCopy = 0;
+        backupService.phaseHandler = ^(WQMBackupPhase phase, double fraction) {
+            if (phase == WQMBackupPhaseCopy) copied = fraction;
+            if (phase == WQMBackupPhaseCheck) checkedCopy = fraction;
+            [self reportStage:WQMRestoreStageSafety fraction:MIN(0.99, copied * 0.6 + checkedCopy * 0.4)];
+        };
+        [self reportStage:WQMRestoreStageSafety fraction:0];
         [backupService backupApp:app selection:safetySelection
                           reason:WQML(@"RESTORE_SAFETY_REASON", @"恢复前自动安全备份")
                         progress:report
@@ -1062,10 +1135,10 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                     : WQMRestoreTargetMatchesBackup(app.containerPath, requestedParts, safety,
                                                     &validation);
                 if (!targetMatches) {
-                    finish(NO, [NSString stringWithFormat:
-                                WQML(@"RESTORE_ERROR_TARGET_CHANGED_AFTER_SAFETY_SHORT",
-                                     @"目标数据在安全备份后发生变化，未修改数据。%@"),
-                                validation ?: @""], nil);
+                    // The details are for the log; the person needs what to do.
+                    wq_log(@"restore %@: target changed after the safety backup: %@", app.bundleIdentifier, validation ?: @"");
+                    finish(NO, WQML(@"RESTORE_ERROR_TARGET_BUSY",
+                                    @"保存当前数据之后，App 的数据又变了，它可能还在后台运行。从多任务里划掉它，再试一次。"), nil);
                     return;
                 }
                 BOOL sourceOK = reducePasses
@@ -1129,13 +1202,20 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                 }
                 // From here on the safety backup is what a rollback needs.
                 discardSafety = NO;
+                [self reportStage:WQMRestoreStageSafety fraction:1];
+                [self reportStage:WQMRestoreStageWrite fraction:0];
 
                 report(WQML(@"RESTORE_PROGRESS_REPLACE", @"正在替换 App 数据…"));
                 NSString *applyError = nil;
-                BOOL applied = WQMRestoreApply(app.containerPath, requestedParts, source, load, &applyError);
+                BOOL applied = WQMRestoreApply(app.containerPath, requestedParts, source, load,
+                                               ^(WQMRestoreStage stage, double fraction) { [self reportStage:stage fraction:fraction]; },
+                                               &applyError);
                 if (applied) {
                     NSString *note = nil;
                     WQMBackupRecord *kept = WQMRestoreCloseJournal(journal, journalPath, safety, restoreID, load, report, &note);
+                    [self reportStage:WQMRestoreStageCheck fraction:1];
+                    self.keptSafety = kept;
+                    self.safetyNote = note;
                     wq_log(@"restore %@: OK from %@; safety %@", app.bundleIdentifier, backup.path, kept.path);
                     operation.safetyBackupPath = kept.path;
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -1162,10 +1242,14 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
 
                 report(WQML(@"RESTORE_PROGRESS_ROLLBACK", @"替换失败，正在回滚…"));
                 NSString *rollbackError = nil;
-                BOOL rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, &rollbackError);
+                BOOL rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, nil, &rollbackError);
                 if (rolledBack) {
                     NSString *note = nil;
                     WQMBackupRecord *kept = WQMRestoreCloseJournal(journal, journalPath, safety, restoreID, load, report, &note);
+                    self.outcome = WQMRestoreOutcomeRolledBack;
+                    self.reason = applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
+                    self.keptSafety = kept;
+                    self.safetyNote = note;
                     operation.status = WQMOperationStatusRolledBack;
                     operation.safetyBackupPath = kept.path;
                     wq_log(@"restore %@: FAILED (%@), rolled back from %@", app.bundleIdentifier,
@@ -1179,6 +1263,8 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                     return;
                 }
 
+                self.outcome = WQMRestoreOutcomeRollbackFailed;
+                self.reason = applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
                 wq_log(@"restore %@: FAILED (%@), rollback FAILED (%@), journal %@",
                        app.bundleIdentifier, applyError ?: @"unknown",
                        rollbackError ?: @"unknown", journalPath);
@@ -1227,6 +1313,27 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         }
     }
     return paths;
+}
+
++ (nullable NSDictionary<NSString *, id> *)activeRecoveryDetails
+{
+    for (NSDictionary *journal in WQMRestoreJournals()) {
+        if (![journal[@"State"] isEqualToString:@"Active"]) continue;
+        id restoreID = journal[@"RestoreID"];
+        NSString *safetyPath = WQMRestoreIDValid(restoreID) ? WQMRestoreSafetyPath(restoreID) : journal[@"SafetyBackup"];
+        // For showing only: the repair itself checks everything again (§9.3).
+        WQMBackupRecord *safety = [safetyPath isKindOfClass:NSString.class] ? [WQMBackupRecord recordAtPath:safetyPath error:nil] : nil;
+        NSMutableDictionary *details = [NSMutableDictionary new];
+        NSString *bundleID = [journal[@"BundleID"] isKindOfClass:NSString.class] ? journal[@"BundleID"] : @"";
+        details[@"BundleID"] = bundleID;
+        details[@"DisplayName"] = [journal[@"DisplayName"] isKindOfClass:NSString.class] ? journal[@"DisplayName"] : bundleID;
+        details[@"Parts"] = [journal[@"RequestedParts"] isKindOfClass:NSArray.class] ? journal[@"RequestedParts"] : @[];
+        NSDate *created = safety.createdAt ?: ([journal[@"Created"] isKindOfClass:NSDate.class] ? journal[@"Created"] : nil);
+        if (created) details[@"SafetyCreated"] = created;
+        if (safety) details[@"SafetyBytes"] = @(safety.totalBytes);
+        return details;
+    }
+    return nil;
 }
 
 + (nullable NSString *)activeRecoveryBundleIdentifier
@@ -1358,7 +1465,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             return;
         }
         report(WQML(@"RECOVERY_PROGRESS", @"正在回滚上次中断的恢复…"));
-        if (!WQMRestoreApply(container, parts, safety, load, &reason)) {
+        if (!WQMRestoreApply(container, parts, safety, load, nil, &reason)) {
             finish(NO, reason ?: WQML(@"RECOVERY_ERROR_FAILED", @"中断恢复回滚失败。"), nil);
             return;
         }
