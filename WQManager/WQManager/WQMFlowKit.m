@@ -224,6 +224,8 @@ UIView *WQMFlowChip(UIColor *tint, NSString *mark, NSString *title, NSString *de
 {
     [super setEnabled:enabled];
     self.alpha = enabled ? 1 : 0.38;
+    // VoiceOver (and UI tests) hear it as dimmed until it can be held.
+    self.accessibilityTraits = enabled ? UIAccessibilityTraitButton : (UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled);
 }
 
 - (void)reset

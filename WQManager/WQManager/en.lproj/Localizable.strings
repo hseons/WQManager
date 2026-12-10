@@ -1985,3 +1985,4 @@
 "VERIFY_REASON_IMPORT" = "Import an encrypted backup";
 "VERIFY_REASON_RECOVER" = "Recover encrypted backups";
 "VERIFY_REASON_RECOVERY" = "Set the recovery password";
+"EXPORT_SHEET_RUNNING" = "Exporting";

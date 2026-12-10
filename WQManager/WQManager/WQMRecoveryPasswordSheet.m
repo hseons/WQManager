@@ -413,7 +413,7 @@ static void WQMKeyForOffer(void (^completion)(NSMutableData *key, NSUInteger ver
     [self showEnter];
 #if DEBUG
     if ([_debugPage isEqualToString:@"wrong"]) {
-        [_fields rejectWithMessage:WQML(@"RECOVER_WRONG", @"密码不正确，没有改动任何备份。") waitSeconds:4];
+        [_fields rejectWithMessage:WQML(@"RECOVER_WRONG", @"密码不正确，没有改动任何备份。") waitSeconds:12];
     }
 #endif
 }

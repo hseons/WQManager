@@ -184,7 +184,7 @@ static void WQMShareExport(NSURL *url, UIViewController *host, UIView *sourceVie
 
 - (void)showRunning
 {
-    UIView *header = [self headerWithTitle:WQML(@"EXPORT_RUNNING", @"正在导出") subtitle:self.subtitle closable:NO];
+    UIView *header = [self headerWithTitle:WQML(@"EXPORT_SHEET_RUNNING", @"正在导出") subtitle:self.subtitle closable:NO];
     _bar = [WQMFlowBar new];
     _bar.fillColor = UIColor.systemBlueColor;
     UILabel *line = WQMFlowLabel(_backup.encrypted
