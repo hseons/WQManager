@@ -6,6 +6,7 @@
 //
 
 #import "AppDelegate.h"
+#import "WQMFixtureNames.h"
 #import "WQMBackupStore.h"
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
@@ -38,7 +39,7 @@
         ];
         for (NSArray *fixture in fixtures) {
             WQMOperationRecord *record = [WQMOperationStore beginOperation:[fixture[2] integerValue]
-                                                                  appName:fixture[0]
+                                                                  appName:WQMFixtureName(fixture[0])
                                                          bundleIdentifier:fixture[1]];
             record.status = [fixture[3] integerValue];
             record.scope = fixture[4];
@@ -135,7 +136,7 @@
             @"Complete": @YES,
             @"Format": @2,
             @"BundleID": fixture[1],
-            @"DisplayName": fixture[0],
+            @"DisplayName": WQMFixtureName(fixture[0]),
             @"Scope": fixture[2],
             @"ScopeCode": fixture[3],
             @"Reason": fixture[2],

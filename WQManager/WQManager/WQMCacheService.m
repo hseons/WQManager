@@ -1,4 +1,5 @@
 #import "WQMCacheService.h"
+#import "WQMFixtureNames.h"
 #import "WQMPerf.h"
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
@@ -176,7 +177,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                 BOOL split = [fixture[1] isEqualToString:@"com.example.social"];
                 target.bytes = split ? total * 4 / 5 : total;
                 WQMCleanItem *item = [WQMCleanItem new];
-                item.name = fixture[0];
+                item.name = WQMFixtureName(fixture[0]);
                 item.bundleIdentifier = fixture[1];
                 item.targets = @[target];
                 if (split) {

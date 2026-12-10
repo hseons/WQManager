@@ -1,4 +1,5 @@
 #import "WQMAppScanner.h"
+#import "WQMFixtureNames.h"
 #import "WQMScanConcurrency.h"
 #import "WQMPerf.h"
 #import "WQMScanHistory.h"
@@ -278,7 +279,7 @@ static dispatch_queue_t WQMScanQueue(void)
             for (NSArray *fixture in fixtures) {
                 WQMAppModel *app = [[WQMAppModel alloc]
                     initWithBundleIdentifier:fixture[1]
-                                displayName:fixture[0]
+                                displayName:WQMFixtureName(fixture[0])
                               containerPath:(apps.count == 0
                                              ? WQMSeedContainerFixture()
                                              : [@"/private/var/mobile/Containers/Data/Application/"
