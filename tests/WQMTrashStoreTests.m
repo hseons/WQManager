@@ -51,7 +51,7 @@ int main(void)
         setenv("WQM_TRASH_ROOT", [scratch stringByAppendingPathComponent:@"Trash"].UTF8String, 1);
 
         NSString *container = [scratch stringByAppendingPathComponent:@"Container"];
-        NSString *level = [container stringByAppendingPathComponent:@"Documents/WeChat Files"];
+        NSString *level = [container stringByAppendingPathComponent:@"Documents/Work Files"];
         WQMWriteFile(level, @"chat.db", 4096);
 
         NSString *session = [WQMTrashStore createSessionForLevel:level];
@@ -215,21 +215,6 @@ int main(void)
         WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:@"group.mumu.wqmanager"] &&
                   [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
                   @"unreadable or malformed entitlements fall back to the default");
-
-        // A bin kept in the old place moves into the new one, without replacing anything.
-        NSString *legacyBin = [scratch stringByAppendingPathComponent:@"LegacyBin"];
-        NSString *groupBin = [scratch stringByAppendingPathComponent:@"GroupBin"];
-        WQMWriteFile([legacyBin stringByAppendingPathComponent:@"session-a"], @"item-0", 16);
-        WQMWriteFile([legacyBin stringByAppendingPathComponent:@"session-b"], @"item-0", 16);
-        WQMWriteFile([groupBin stringByAppendingPathComponent:@"session-a"], @"kept", 8);
-        [WQMTrashStore adoptSessionsFromLegacyRoot:legacyBin intoRoot:groupBin];
-        NSFileManager *bins = NSFileManager.defaultManager;
-        WQMAssert([bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-a/kept"]],
-                  @"a session already in the bin is not replaced");
-        WQMAssert([bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-a-2/item-0"]] &&
-                  [bins fileExistsAtPath:[groupBin stringByAppendingPathComponent:@"session-b/item-0"]],
-                  @"legacy sessions move into the bin");
-        WQMAssert(![bins fileExistsAtPath:legacyBin], @"the emptied legacy bin is removed");
 
         // Restores that carry the container's identity must match it, open the
         // destination folder below it without links, and never rebuild folders.

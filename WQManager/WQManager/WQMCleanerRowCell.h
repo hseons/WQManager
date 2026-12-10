@@ -17,7 +17,6 @@ typedef NS_ENUM(NSInteger, WQMCleanRowPhase) {
 @property (nonatomic, copy, nullable) dispatch_block_t changeHandler;
 @property (nonatomic, copy, nullable) dispatch_block_t expandHandler;
 - (void)configureWithItem:(WQMCleanItem *)item expanded:(BOOL)expanded interactive:(BOOL)interactive;
-- (void)refreshIcon;
 @property (nonatomic, readonly) WQMCleanCheckState checkState;
 - (void)setPhase:(WQMCleanRowPhase)phase animated:(BOOL)animated;
 /// The size counts down to what is left once the picked places are gone.

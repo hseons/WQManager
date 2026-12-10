@@ -1,3 +1,7 @@
+#import "WQMBackupFlowViewController.h"
+#import "WQMEncryptedBackupReader.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyStore.h"
 #import "WQMBackupActionsPresenter.h"
 #import "WQMAlertPresenter.h"
 #import "WQMAppLocator.h"
@@ -9,6 +13,8 @@
 #import "WQMRestoreConfirmationPresenter.h"
 #import "WQAccess.h"
 #import "WQMBackupArchiveService.h"
+#import "WQMBackupCapability.h"
+#import "WQMBackupDetailViewController.h"
 #import "WQMBackupListCells.h"
 #import "WQMBackupStore.h"
 #import "WQMFilesViewController.h"
@@ -20,6 +26,9 @@
 #import "WQMTheme.h"
 #import "WQMTwoStepConfirmation.h"
 #import "WQMWiFiShareViewController.h"
+#import "WQMSealedPackage.h"
+#import "WQMExportSheet.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 @implementation WQMBackupActionsPresenter {
     __weak UIViewController *_host;
@@ -83,57 +92,13 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
     if (self.changeHandler) self.changeHandler();
 }
 
-- (void)presentActionsForBackup:(WQMBackupRecord *)backup
-                       versions:(NSArray<WQMBackupRecord *> *)versions
-                     sourceView:(UIView *)sourceView
-                     sourceRect:(CGRect)sourceRect
+- (void)openDetailForBackup:(WQMBackupRecord *)backup versions:(NSArray<WQMBackupRecord *> *)versions
 {
     UIViewController *host = _host;
-    if (!host) return;
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [feedback impactOccurred];
-    UIAlertController *sheet = [UIAlertController
-        alertControllerWithTitle:backup.displayName
-                         message:[NSString stringWithFormat:@"%@ · %@", backup.scopeName,
-                                  WQMFormatBytes(backup.totalBytes)]
-                  preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    __weak UIViewController *weakHost = host;
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"EXPORT_BACKUP", @"导出备份包") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf exportBackup:backup]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf shareMigrationForBackup:backup]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_DETAILS", @"查看详情") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf showDetailsForBackup:backup]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_VERIFY_CONTENT", @"校验备份内容") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf verifyContentForBackup:backup]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_BROWSE", @"浏览备份内容") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [weakHost.navigationController pushViewController:[[WQMFilesViewController alloc] initWithBackup:backup] animated:YES];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [weakSelf openWorkbenchForBackups:versions.count ? versions : @[backup]];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_COMPARE", @"备份对比") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [weakSelf chooseComparisonForBackup:backup among:versions];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_EDIT_NOTE", @"编辑备注") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { [weakSelf editNoteForBackup:backup]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:backup.protectedBackup ? WQML(@"BACKUP_UNPROTECT", @"取消重要备份保护")
-                                                                           : WQML(@"BACKUP_PROTECT", @"保护重要备份")
-                                              style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        [weakSelf updateMetadataForBackup:backup note:backup.note protected:!backup.protectedBackup];
-    }]];
-    if (!backup.protectedBackup) {
-        [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"DELETE_BACKUP", @"删除备份") style:UIAlertActionStyleDestructive
-                                                handler:^(__unused UIAlertAction *action) { [weakSelf confirmDeleteBackup:backup]; }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = sourceView;
-    sheet.popoverPresentationController.sourceRect = sourceRect;
-    [host presentViewController:sheet animated:YES completion:nil];
+    if (!host.navigationController) return;
+    [WQMTheme impactHaptic:UIImpactFeedbackStyleLight];
+    [host.navigationController pushViewController:[[WQMBackupDetailViewController alloc] initWithBackup:backup versions:versions]
+                                         animated:YES];
 }
 
 #pragma mark Restore from the Backups tab
@@ -301,68 +266,20 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)confirmBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
 {
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"BACKUP_CONFIRM_MESSAGE",
-                              @"%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。"
-                               "这不是文件系统快照，运行中的数据可能导致备份失败。"),
-                         scope.title, scope.detail, [scope.relativePaths componentsJoinedByString:@", "]];
-    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+    // Closing the app, choosing encryption, progress and the result, in one sheet.
+    WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app scope:scope];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [weakSelf startBackupForApp:app scope:scope];
-    }]];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
-{
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
-    __weak typeof(self) weakSelf = self;
-    [[WQMBackupService new] backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(WQMBackupRecord *backup, NSError *error) {
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        [banner hideWithCompletion:^{
-            __strong typeof(weakSelf) self = weakSelf;
-            [self notifyChange];
-            if (error || !backup) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
-                                                 message:error.localizedDescription
-                                                         ?: WQML(@"BACKUP_FAILED_UNKNOWN", @"备份没有完成，请重试。")];
-                return;
-            }
-            [self presentBackupNextStepsForBackup:backup];
-        }];
-    }];
-}
-
-/// The natural next step after a backup is to look at it; exporting comes second.
-- (void)presentBackupNextStepsForBackup:(WQMBackupRecord *)backup
-{
-    __weak typeof(self) weakSelf = self;
-    UIAlertController *alert = [WQMNextSteps
-        alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
-               message:[NSString stringWithFormat:@"%@ · %@", backup.displayName, backup.scopeName]
-          primaryTitle:WQML(@"BACKUP_VIEW_THIS", @"查看这份备份")
-        primaryHandler:^{
-            // recordAtPath reads the manifest: off the main thread; fall back to what the service returned.
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                WQMBackupRecord *record = [WQMBackupRecord recordAtPath:backup.path error:NULL];
-                dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf showDetailsForBackup:record ?: backup]; });
-            });
-        }
-      secondaryTitle:WQML(@"EXPORT_BACKUP", @"导出备份包")
-    secondaryHandler:^{ [weakSelf exportBackup:backup]; }];
-    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+    flow.finishHandler = ^(WQMBackupRecord *backup) {
+        if (backup) [weakSelf notifyChange];
+    };
+    flow.viewBackupHandler = ^(WQMBackupRecord *backup) {
+        __strong typeof(weakSelf) self = weakSelf;
+        UIViewController *host = self ? self->_host : nil;
+        // Only while the page that started the backup is on top: never over another screen.
+        if (!host || host.navigationController.topViewController != host) return;
+        [self openDetailForBackup:backup versions:@[backup]];
+    };
+    [WQMAlertPresenter presentViewController:flow animated:YES completion:nil];
 }
 
 - (void)presentImportNextStepsForBackup:(WQMBackupRecord *)backup
@@ -385,13 +302,45 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 - (void)shareMigrationForBackup:(WQMBackupRecord *)backup
 {
     if (_packingMigration) return;
+    if (!backup.encrypted) {
+        [self packMigrationForBackup:backup deviceKey:nil];
+        return;
+    }
+    // An encrypted backup leaves with its key wrapped for the transfer key: opened here first,
+    // verified once when verification is on.
+    // An operation already under way keeps its verification: only one begun here is ended here.
+    BOOL alreadyActive = WQMKeyAuthenticator.operationActive;
+    [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_SEND", @"发送加密的备份")
+                                       completion:^(BOOL allowed, NSError *error) {
+        if (!allowed) {
+            // Cancelled by the person: nothing to tell them.
+            BOOL cancelled = [error.domain isEqualToString:LAErrorDomain] &&
+                (error.code == LAErrorUserCancel || error.code == LAErrorSystemCancel || error.code == LAErrorAppCancel);
+            if (!cancelled) [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+            return;
+        }
+        NSError *keyError = nil;
+        NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
+        if (!alreadyActive) [WQMKeyAuthenticator endOperation];
+        if (!key) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:[WQMEncryptedBackupReader messageForError:keyError]];
+            return;
+        }
+        [self packMigrationForBackup:backup deviceKey:key];
+        [key resetBytesInRange:NSMakeRange(0, key.length)];
+    }];
+}
+
+- (void)packMigrationForBackup:(WQMBackupRecord *)backup deviceKey:(NSData *)deviceKey
+{
     __weak typeof(self) weakSelf = self;
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"MIGRATION_PACKING", @"正在准备迁移包…")
         status:WQML(@"IMPORT_VERIFYING", @"校验备份包…") cancelHandler:^{
             __strong typeof(weakSelf) self = weakSelf;
             if (self) [self->_packingMigration cancel];
         }]) return;
-    _packingMigration = [_archiveService prepareMigrationForBackup:backup completion:^(NSURL *file, NSString *digest, NSError *error) {
+    _packingMigration = [_archiveService prepareSealedMigrationForBackup:backup deviceKey:deviceKey
+                                                              completion:^(NSURL *file, NSString *digest, NSData *transferKey, NSError *error) {
         [WQMLongOperationBanner.shared hideWithCompletion:^{
             __strong typeof(weakSelf) self = weakSelf;
             BOOL cancelled = !self || self->_packingMigration.cancelled;
@@ -402,11 +351,12 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                 if (file) [NSFileManager.defaultManager removeItemAtURL:file.URLByDeletingLastPathComponent error:nil];
                 return;
             }
-            if (!file || !digest) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:error.localizedDescription];
+            if (!file || !digest || !transferKey) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:[WQMSealedPackage messageForError:error]];
                 return;
             }
-            [WQMBackupActionsPresenter presentMigrationScreen:[[WQMWiFiShareViewController alloc] initWithStagedFile:file migrationDigest:digest]
+            [WQMBackupActionsPresenter presentMigrationScreen:[[WQMWiFiShareViewController alloc] initWithStagedFile:file migrationDigest:digest
+                                                                                                         transferKey:transferKey]
                                                          from:host];
         }];
     }];
@@ -435,20 +385,47 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)updateMetadataForBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup
 {
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_METADATA_SAVING", @"保存备份信息") status:nil cancelHandler:nil]) return;
+    // An encrypted backup keeps its note and mark in its encrypted summary: written with the key,
+    // so the owner verifies first when verification is on.
+    if (backup.encrypted && WQMKeyStore.verificationEnabled && !WQMKeyAuthenticator.operationActive) {
+        [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_EDIT", @"修改加密的备份")
+                                           completion:^(BOOL allowed, NSError *error) {
+            if (!allowed) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+                [self notifyChange];
+                return;
+            }
+            [self saveMetadataForBackup:backup note:note protected:protectedBackup endingVerification:YES];
+        }];
+        return;
+    }
+    [self saveMetadataForBackup:backup note:note protected:protectedBackup endingVerification:NO];
+}
+
+- (void)saveMetadataForBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup
+           endingVerification:(BOOL)endingVerification
+{
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_METADATA_SAVING", @"保存备份信息") status:nil cancelHandler:nil]) {
+        if (endingVerification) [WQMKeyAuthenticator endOperation];
+        return;
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSError *error = nil;
-        BOOL saved = [WQMBackupStore updateBackup:backup note:note protected:protectedBackup error:&error];
+        BOOL saved = backup.encrypted
+            ? [WQMEncryptedBackupReader updateBackup:backup note:note protected:protectedBackup error:&error]
+            : [WQMBackupStore updateBackup:backup note:note protected:protectedBackup error:&error];
+        NSString *message = backup.encrypted ? [WQMEncryptedBackupReader messageForError:error] : error.localizedDescription;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (endingVerification) [WQMKeyAuthenticator endOperation];
             [WQMLongOperationBanner.shared hideWithCompletion:^{
-                if (!saved) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_METADATA_FAILED", @"保存失败") message:error.localizedDescription];
+                if (!saved) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_METADATA_FAILED", @"保存失败") message:message];
                 [self notifyChange];
             }];
         });
     });
 }
 
-#pragma mark Compare and details
+#pragma mark Compare
 
 - (void)chooseComparisonForBackup:(WQMBackupRecord *)backup among:(NSArray<WQMBackupRecord *> *)versions
 {
@@ -482,93 +459,21 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
     [host presentViewController:sheet animated:YES completion:nil];
 }
 
-- (void)showDetailsForBackup:(WQMBackupRecord *)backup
-{
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray *state = WQMBackupVerificationStates(@[backup])[backup.path];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSDate *verified = [state.firstObject isKindOfClass:NSDate.class] ? state.firstObject : nil;
-            NSDate *failed = [state.lastObject isKindOfClass:NSDate.class] ? state.lastObject : nil;
-            NSString *line = failed
-                ? [NSString stringWithFormat:WQML(@"BACKUP_DETAILS_CONTENT_FAILED", @"内容校验：未通过 · %@"),
-                   WQMBackupVerificationTimestampText(failed)]
-                : verified
-                    ? [NSString stringWithFormat:WQML(@"BACKUP_DETAILS_CONTENT_VERIFIED", @"内容校验：通过 · %@"),
-                       WQMBackupVerificationTimestampText(verified)]
-                    : WQML(@"BACKUP_DETAILS_CONTENT_UNVERIFIED", @"内容校验：未校验");
-            [weakSelf showDetailsForBackup:backup contentLine:line];
-        });
-    });
-}
-
-- (void)showDetailsForBackup:(WQMBackupRecord *)backup contentLine:(NSString *)contentLine
-{
-    NSString *reason = WQMBackupIsSafety(backup) ? WQML(@"RESTORE_SAFETY_REASON", @"恢复前自动安全备份") : backup.reason;
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"BACKUP_DETAILS_MESSAGE",
-                              @"Bundle ID: %@\n范围: %@\n原因: %@\n目录: %@\n系统: %@\n\n%@"),
-                         backup.bundleIdentifier,
-                         backup.scopeName,
-                         reason.length ? reason : WQML(@"BACKUP_REASON_USER", @"用户备份"),
-                         [backup.parts componentsJoinedByString:@", "],
-                         backup.systemVersion,
-                         backup.path];
-    message = [message stringByAppendingFormat:@"\n\n%@\n%@", backup.note,
-               backup.protectedBackup ? WQML(@"BACKUP_PROTECTED", @"重要备份已保护") : @""];
-    if (contentLine.length) message = [message stringByAppendingFormat:@"\n%@", contentLine];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_DETAILS_TITLE", @"备份详情")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"COPY_PATH", @"复制路径") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        UIPasteboard.generalPasteboard.string = backup.path;
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CLOSE", @"关闭") style:UIAlertActionStyleCancel handler:nil]];
-    [_host presentViewController:alert animated:YES completion:nil];
-}
-
 #pragma mark Export
 
 - (void)exportBackup:(WQMBackupRecord *)backup
 {
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"EXPORT_PROGRESS_TITLE", @"正在准备导出")
-                                                  status:WQML(@"EXPORT_PROGRESS_MESSAGE", @"校验并复制备份包…")
-                                           cancelHandler:nil]) return;
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    __weak UIViewController *weakHost = _host;
-    [_archiveService prepareExportForBackup:backup completion:^(NSURL *exportURL, NSError *error) {
-        [banner hideWithCompletion:^{
-            if (!exportURL) {
-                UIAlertController *alert = [UIAlertController
-                    alertControllerWithTitle:WQML(@"EXPORT_FAILED_TITLE", @"导出失败")
-                                     message:error.localizedDescription
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleDefault handler:nil]];
-                [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
-                return;
-            }
-            UIActivityViewController *share = [[UIActivityViewController alloc]
-                initWithActivityItems:@[exportURL] applicationActivities:nil];
-            UIView *anchor = weakHost.view;
-            share.popoverPresentationController.sourceView = anchor;
-            share.popoverPresentationController.sourceRect = anchor.bounds;
-            share.completionWithItemsHandler = ^(UIActivityType __unused type, BOOL __unused completed,
-                                                 NSArray *__unused items, NSError *__unused activityError) {
-                [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
-            };
-            [WQMAlertPresenter presentViewController:share animated:YES completion:nil];
-        }];
-    }];
+    [WQMExportSheet exportBackup:backup from:_host sourceView:nil];
 }
 
 #pragma mark Delete
 
 - (void)confirmDeleteBackup:(WQMBackupRecord *)backup
 {
-    if (backup.protectedBackup) {
-        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_PROTECTED", @"重要备份已保护")
-                                         message:WQML(@"BACKUP_PROTECTED_DELETE", @"请先取消重要备份保护，再删除这份备份。")];
+    // The same rule as the greyed row: protection blocks it unless the backup can no longer be opened.
+    NSString *reason = WQMBackupCannotDoReason(backup, WQMBackupActionDelete);
+    if (reason) {
+        [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_PROTECTED", @"重要备份已保护") message:reason];
         return;
     }
     NSString *operation = [@"delete-backup:" stringByAppendingString:backup.path];
@@ -579,6 +484,11 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                                  WQML(@"DELETE_BACKUP_MESSAGE",
                                       @"将永久删除 %@ 的 %@ 备份。\n\n删除后无法恢复。"),
                                  backup.displayName, backup.scopeName];
+    if (backup.protectedBackup) {
+        // Only an encrypted backup whose key is lost gets here while protected: say so.
+        confirmation.scopeMessage = [confirmation.scopeMessage stringByAppendingFormat:@"\n\n%@",
+            WQML(@"DELETE_BACKUP_PROTECTED_UNOPENABLE", @"这份备份设为了重要备份，但加密密钥已丢失，已经打不开了。")];
+    }
     confirmation.continueTitle = WQML(@"CONTINUE", @"继续");
     confirmation.continueStyle = UIAlertActionStyleDestructive;
     confirmation.finalTitle = WQML(@"DELETE_BACKUP_FINAL_TITLE", @"最终确认：删除备份");

@@ -258,8 +258,6 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     [self installCleanBar];
     self.refreshControl = [UIRefreshControl new];
     [self.refreshControl addTarget:self action:@selector(scan) forControlEvents:UIControlEventValueChanged];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appIconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contentSizeDidChange)
                                                name:UIContentSizeCategoryDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(operationStoreDidChange:)
@@ -366,9 +364,8 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
 - (void)installOverview
 {
     _overview = [[WQMCleanerOverviewView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 400)];
-    [_overview.allButton addTarget:self action:@selector(selectAll) forControlEvents:UIControlEventTouchUpInside];
+    [_overview.allButton addTarget:self action:@selector(toggleAll) forControlEvents:UIControlEventTouchUpInside];
     [_overview.largeButton addTarget:self action:@selector(selectLarge) forControlEvents:UIControlEventTouchUpInside];
-    [_overview.noneButton addTarget:self action:@selector(selectNone) forControlEvents:UIControlEventTouchUpInside];
     _overview.animatesChanges = _hasResults;
     self.tableView.tableHeaderView = _overview;
     _dockProgress = -1;
@@ -507,7 +504,7 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         self->_limited = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == NO"]];
         [self->_expandedKeys removeAllObjects];
         if (self->_focusedBundleIdentifier.length) {
-            // Opened for one app: only it is selected and open. Otherwise "清理 · 微信"
+            // Opened for one app: only it is selected and open. Otherwise "清理 · 社交"
             // would clean every app's cache.
             for (WQMCleanItem *item in items) {
                 BOOL mine = [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];
@@ -671,21 +668,21 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     if (changed) [_cleanBar.button nudge];
 }
 
-- (void)selectAll
+/// Select All is a switch: with every app picked it drops them all, otherwise
+/// (none or some picked) it picks them all.
+- (void)toggleAll
 {
-    for (WQMCleanItem *item in _eligible) item.selected = YES;
+    BOOL all = _eligible.count > 0;
+    for (WQMCleanItem *item in _eligible) {
+        if (WQMCleanItemCheckState(item) != WQMCleanCheckOn) { all = NO; break; }
+    }
+    for (WQMCleanItem *item in _eligible) item.selected = !all;
     [self selectionDidChange];
 }
 
 - (void)selectLarge
 {
     for (WQMCleanItem *item in _eligible) item.selected = item.bytes >= kWQMCleanLargeBytes;
-    [self selectionDidChange];
-}
-
-- (void)selectNone
-{
-    for (WQMCleanItem *item in _eligible) item.selected = NO;
     [self selectionDidChange];
 }
 
@@ -757,24 +754,6 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         }];
     } else {
         [self.tableView performBatchUpdates:update completion:announce];
-    }
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
-{
-    if (indexPath.row >= (NSInteger)_eligible.count) return;
-    WQMCleanItem *item = _eligible[(NSUInteger)indexPath.row];
-    [WQMAppIconService requestIconForBundleIdentifier:item.bundleIdentifier displayName:item.name];
-}
-
-- (void)appIconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length) return;
-    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
-        if (indexPath.row >= (NSInteger)_eligible.count) continue;
-        if (![_eligible[(NSUInteger)indexPath.row].bundleIdentifier isEqualToString:bundleIdentifier]) continue;
-        [(WQMCleanerRowCell *)[self.tableView cellForRowAtIndexPath:indexPath] refreshIcon];
     }
 }
 

@@ -5,17 +5,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The actions on one backup: export, Wi‑Fi transfer, details, browse, the
-/// restore center, compare, note, protection and delete. Shared by the backup
-/// list and one app's backup page.
+/// The actions on one backup: restore, check, browse, compare, export, Wi‑Fi transfer,
+/// note, protection and delete. The backup detail page lists them; the backup list
+/// and one app's backup page open that page.
 @interface WQMBackupActionsPresenter : NSObject
 - (instancetype)initWithHost:(UIViewController *)host NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
-/// `versions` are the other backups of the same app, for the restore center and compare.
-- (void)presentActionsForBackup:(WQMBackupRecord *)backup
-                       versions:(NSArray<WQMBackupRecord *> *)versions
-                     sourceView:(UIView *)sourceView
-                     sourceRect:(CGRect)sourceRect;
+/// Pushes the backup detail page. `versions` are the backups of the same app, for compare.
+- (void)openDetailForBackup:(WQMBackupRecord *)backup versions:(NSArray<WQMBackupRecord *> *)versions;
 /// Called after a backup's note, protection or existence changed.
 @property (nonatomic, copy, nullable) dispatch_block_t changeHandler;
 /// A migration screen in its own navigation sheet.
@@ -28,6 +25,18 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)openWorkbenchForBackups:(NSArray<WQMBackupRecord *> *)versions;
 /// Recomputes every file's hash against the manifest and records the result.
 - (void)verifyContentForBackup:(WQMBackupRecord *)backup;
+/// The same two confirmations as a restore started from the Apps tab, into an app found on the device.
+- (void)beginRestoreForBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app;
+/// Picks another backup of the same app and scope among `versions` and opens the comparison.
+- (void)chooseComparisonForBackup:(WQMBackupRecord *)backup among:(NSArray<WQMBackupRecord *> *)versions;
+/// Packs the backup and shares it through the system share sheet.
+- (void)exportBackup:(WQMBackupRecord *)backup;
+/// Packs the backup and shows the Wi‑Fi transfer code.
+- (void)shareMigrationForBackup:(WQMBackupRecord *)backup;
+- (void)editNoteForBackup:(WQMBackupRecord *)backup;
+- (void)updateMetadataForBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup;
+/// Two confirmations, then deletes; a protected backup says to lift the protection first.
+- (void)confirmDeleteBackup:(WQMBackupRecord *)backup;
 /// A new backup from the Backups tab: pick an app, then scope → confirm → back up.
 - (void)presentNewBackupPicker;
 /// Backs up the current data of an app that has backups; the app is looked up first.

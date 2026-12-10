@@ -502,12 +502,12 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
 
     WQMContainerOverviewBuilder *builder = [WQMContainerOverviewBuilder new];
     builder.ownBundleIdentifier = @"com.example.one";
-    // com.tencent.xin is installed as far as the overview knows, but the group
+    // com.example.social is installed as far as the overview knows, but the group
     // named after it is still only a naming convention: no membership record.
     NSString *unknownApp = [@"/private/var/mobile/Containers/Data/Application/"
         stringByAppendingString:NSUUID.UUID.UUIDString];
     builder.applicationContainers = @{@"com.example.one": paths[@"app"],
-                                      @"com.tencent.xin": unknownApp};
+                                      @"com.example.social": unknownApp};
     builder.extensionContainers = @{@"com.example.one.share": paths[@"extension"],
                                     @"com.example.orphan.widget": orphan};
     builder.ownGroupIdentifiers = @[@"group.mumu.wqmanager"];
@@ -515,7 +515,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
     builder.sharedGroupContainers = @[
         observe(paths[@"own"], @"group.mumu.wqmanager", 24 * 1024, YES, YES),
         observe(paths[@"family"], @"group.com.example.family", 148 * 1024, YES, YES),
-        observe(missing, @"group.com.tencent.xin", 0, NO, NO),
+        observe(missing, @"group.com.example.social", 0, NO, NO),
         observe([missing stringByAppendingString:@"/other"], @"group.com.example.unlisted", 0, NO, NO),
     ];
 

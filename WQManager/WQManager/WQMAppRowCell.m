@@ -1,6 +1,7 @@
 #import "WQMAppRowCell.h"
 #import "WQMAppModel.h"
 #import "WQMAppIconService.h"
+#import "WQMAppIconView.h"
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
 
@@ -13,7 +14,7 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
 @implementation WQMAppRowCell {
     UIView *_card;
     UIView *_disc;
-    UIImageView *_icon;
+    WQMAppIconView *_icon;
     UILabel *_nameLabel;
     UILabel *_detailLabel;
     UILabel *_markLabel;
@@ -25,19 +26,6 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
     UIStackView *_texts;
     UIButton *_clearFiltersButton;
     WQMMotionCounter *_sizeCounter;
-    /// Covers the icon while it loads, with a soft shimmer; the icon pops in when it comes.
-    UIView *_iconSkeleton;
-    CAGradientLayer *_iconShimmer;
-}
-
-/// The skeleton's two tones, a step apart in light and in dark.
-static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-        CGFloat white = dark ? (highlight ? 0.22 : 0.16) : (highlight ? 0.965 : 0.91);
-        return [UIColor colorWithWhite:white alpha:1];
-    }];
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
@@ -59,30 +47,11 @@ static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
         _disc.backgroundColor = UIColor.systemBackgroundColor;
         _disc.layer.cornerRadius = 24;
         _disc.translatesAutoresizingMaskIntoConstraints = NO;
-        _icon = [UIImageView new];
-        _icon.contentMode = UIViewContentModeScaleAspectFit;
-        _icon.layer.cornerRadius = 8;
-        _icon.layer.cornerCurve = kCACornerCurveContinuous;
-        _icon.clipsToBounds = YES;
-        _icon.translatesAutoresizingMaskIntoConstraints = NO;
+        // The icon looks after itself: a shimmer while it loads, then it pops in.
+        _icon = [[WQMAppIconView alloc] initWithSide:30];
+        _icon.cornerRatio = 8.0 / 30;
+        _icon.showsLoadingPlaceholder = YES;
         [_disc addSubview:_icon];
-
-        _iconSkeleton = [UIView new];
-        _iconSkeleton.layer.cornerRadius = 8;
-        _iconSkeleton.layer.cornerCurve = kCACornerCurveContinuous;
-        _iconSkeleton.clipsToBounds = YES;
-        _iconSkeleton.hidden = YES;
-        _iconSkeleton.userInteractionEnabled = NO;
-        _iconSkeleton.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconShimmer = [CAGradientLayer layer];
-        _iconShimmer.startPoint = CGPointMake(0, 0.5);
-        _iconShimmer.endPoint = CGPointMake(1, 0.5);
-        _iconShimmer.locations = @[@0.3, @0.5, @0.7];
-        [_iconSkeleton.layer addSublayer:_iconShimmer];
-        [_disc addSubview:_iconSkeleton];
-        // CGColors in the shimmer do not follow light / dark on their own.
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withAction:@selector(iconAppearanceDidChange)];
 
         _nameLabel = [UILabel new];
         _nameLabel.textColor = UIColor.labelColor;
@@ -177,14 +146,8 @@ static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
             [_row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-9],
             [_disc.widthAnchor constraintEqualToConstant:48],
             [_disc.heightAnchor constraintEqualToConstant:48],
-            [_icon.widthAnchor constraintEqualToConstant:30],
-            [_icon.heightAnchor constraintEqualToConstant:30],
             [_icon.centerXAnchor constraintEqualToAnchor:_disc.centerXAnchor],
             [_icon.centerYAnchor constraintEqualToAnchor:_disc.centerYAnchor],
-            [_iconSkeleton.leadingAnchor constraintEqualToAnchor:_icon.leadingAnchor],
-            [_iconSkeleton.trailingAnchor constraintEqualToAnchor:_icon.trailingAnchor],
-            [_iconSkeleton.topAnchor constraintEqualToAnchor:_icon.topAnchor],
-            [_iconSkeleton.bottomAnchor constraintEqualToAnchor:_icon.bottomAnchor],
             [_capsule.heightAnchor constraintGreaterThanOrEqualToConstant:48],
             [_capsule.widthAnchor constraintGreaterThanOrEqualToConstant:48],
             [values.topAnchor constraintGreaterThanOrEqualToAnchor:_capsule.topAnchor constant:6],
@@ -217,8 +180,7 @@ static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
     self.accessibilityCustomActions = nil;
     _disc.hidden = NO;
     _trail.hidden = NO;
-    _icon.contentMode = UIViewContentModeScaleAspectFit;
-    [self applyIconForApp:app animated:NO];
+    [_icon showBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
     _nameLabel.text = app.displayName ?: app.bundleIdentifier ?: WQML(@"UNKNOWN_APP", @"未知 App");
     _detailLabel.text = app.bundleIdentifier.length ? app.bundleIdentifier : WQML(@"NO_BUNDLE_ID", @"无 Bundle ID");
     _detailLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
@@ -251,116 +213,6 @@ static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
         : label;
 }
 
-- (void)refreshIconWithApp:(WQMAppModel *)app
-{
-    [self applyIconForApp:app animated:YES];
-}
-
-#pragma mark Icon arrival
-
-/// Loading: the skeleton, never a letter tile that a real icon replaces a moment
-/// later. Ready or unavailable: the icon (or the final letter tile). It pops in
-/// only when it replaces the skeleton on screen; an icon already in the cache,
-/// as when scrolling back, just shows.
-- (void)applyIconForApp:(WQMAppModel *)app animated:(BOOL)animated
-{
-    WQMAppIconState state = [WQMAppIconService iconStateForBundleIdentifier:app.bundleIdentifier];
-    if (state == WQMAppIconStateLoading) {
-        _icon.image = nil;
-        [self showIconSkeleton];
-        return;
-    }
-    BOOL replacingSkeleton = !_iconSkeleton.hidden;
-    _icon.image = [WQMAppIconService iconForBundleIdentifier:app.bundleIdentifier displayName:app.displayName];
-    [self hideIconSkeletonAnimated:animated && replacingSkeleton && self.window != nil];
-    if (animated && replacingSkeleton && self.window) [self playIconArrival];
-}
-
-- (void)showIconSkeleton
-{
-    _iconSkeleton.hidden = NO;
-    _iconSkeleton.alpha = 1;
-    [self updateIconShimmerColors];
-    [_iconShimmer removeAnimationForKey:@"wqm.shimmer"];
-    if (WQMTheme.shouldReduceMotion) return;   // A still skeleton: no sweep.
-    CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"locations"];
-    sweep.fromValue = @[@-0.6, @-0.4, @-0.2];
-    sweep.toValue = @[@1.2, @1.4, @1.6];
-    sweep.duration = 1.3;
-    sweep.repeatCount = HUGE_VALF;
-    [_iconShimmer addAnimation:sweep forKey:@"wqm.shimmer"];
-}
-
-- (void)hideIconSkeletonAnimated:(BOOL)animated
-{
-    if (_iconSkeleton.hidden) return;
-    if (!animated) {
-        [_iconShimmer removeAnimationForKey:@"wqm.shimmer"];
-        _iconSkeleton.hidden = YES;
-        return;
-    }
-    [UIView animateWithDuration:0.2 animations:^{
-        self->_iconSkeleton.alpha = 0;
-    } completion:^(BOOL finished) {
-        if (!finished || self->_iconSkeleton.alpha > 0) return;
-        [self->_iconShimmer removeAnimationForKey:@"wqm.shimmer"];
-        self->_iconSkeleton.hidden = YES;
-        self->_iconSkeleton.alpha = 1;
-    }];
-}
-
-/// 92% → 102% → 100% with a fade, about a third of a second. Reduce Motion: the fade alone.
-- (void)playIconArrival
-{
-    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
-    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    fade.fromValue = @0;
-    fade.toValue = @1;
-    if (WQMTheme.shouldReduceMotion) {
-        fade.duration = 0.2;
-        [_icon.layer addAnimation:fade forKey:@"wqm.arrive"];
-        return;
-    }
-    CAKeyframeAnimation *scale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-    scale.values = @[@0.92, @1.02, @1.0];
-    scale.keyTimes = @[@0, @0.7, @1];
-    CAAnimationGroup *arrive = [CAAnimationGroup animation];
-    arrive.animations = @[fade, scale];
-    arrive.duration = 0.35;
-    arrive.timingFunction = ease;
-    [_icon.layer addAnimation:arrive forKey:@"wqm.arrive"];
-}
-
-- (void)updateIconShimmerColors
-{
-    UITraitCollection *traits = self.traitCollection;
-    UIColor *base = [WQMAppRowSkeletonColor(NO) resolvedColorWithTraitCollection:traits];
-    UIColor *light = [WQMAppRowSkeletonColor(YES) resolvedColorWithTraitCollection:traits];
-    _iconShimmer.colors = @[(id)base.CGColor, (id)light.CGColor, (id)base.CGColor];
-    _iconSkeleton.backgroundColor = base;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    _iconShimmer.frame = _iconSkeleton.bounds;
-}
-
-- (void)iconAppearanceDidChange
-{
-    if (!_iconSkeleton.hidden) [self updateIconShimmerColors];
-}
-
-- (void)prepareForReuse
-{
-    [super prepareForReuse];
-    [_icon.layer removeAnimationForKey:@"wqm.arrive"];
-    [_iconSkeleton.layer removeAllAnimations];
-    [_iconShimmer removeAnimationForKey:@"wqm.shimmer"];
-    _iconSkeleton.hidden = YES;
-    _iconSkeleton.alpha = 1;
-}
-
 /// The empty states: a symbol on the disc, a title and a hint, nothing on the trailing side.
 - (void)configureMessage:(NSString *)title detail:(NSString *)detail symbol:(UIImage *)symbol
 {
@@ -371,9 +223,8 @@ static UIColor *WQMAppRowSkeletonColor(BOOL highlight)
     [self applyLayoutForTextSize];
     _trail.hidden = YES;
     _disc.hidden = NO;
-    [self hideIconSkeletonAnimated:NO];
-    _icon.image = [symbol imageWithTintColor:UIColor.secondaryLabelColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-    _icon.contentMode = UIViewContentModeCenter;
+    [_icon showImage:[symbol imageWithTintColor:UIColor.secondaryLabelColor renderingMode:UIImageRenderingModeAlwaysOriginal]
+         contentMode:UIViewContentModeCenter];
     _nameLabel.text = title;
     _detailLabel.text = detail;
     _detailLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];

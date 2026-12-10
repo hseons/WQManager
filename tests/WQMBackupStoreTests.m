@@ -113,11 +113,17 @@ int main(void)
         NSString *broken = [groupRoot stringByAppendingPathComponent:@"com.broken.app/20261110-130000-000"];
         [fm createDirectoryAtPath:[broken stringByAppendingPathComponent:@"Documents"]
       withIntermediateDirectories:YES attributes:nil error:nil];
+        // Encrypted backups and recovery-password keys live beside the bundle folders
+        // and are neither listed nor anomalous here.
+        for (NSString *reserved in @[@"_encrypted/0B5E7C2A-0000-4000-8000-000000000001", @"_keys/ABCDEF"]) {
+            [fm createDirectoryAtPath:[groupRoot stringByAppendingPathComponent:reserved]
+          withIntermediateDirectories:YES attributes:nil error:nil];
+        }
         NSString *strayFile = [groupRoot stringByAppendingPathComponent:@"com.example.app/README"];
         [@"not a backup" writeToFile:strayFile atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
         NSArray<NSDictionary<NSString *, id> *> *anomalies = [WQMBackupStore anomalousBackups];
-        WQMAssert(anomalies.count == 1, @"only the directory without a manifest is anomalous");
+        WQMAssert(anomalies.count == 1, @"only the directory without a manifest is anomalous; _encrypted and _keys are not");
         if (anomalies.count == 1) {
             WQMAssert([anomalies[0][@"path"] isEqualToString:broken], @"anomaly keeps its full path");
             WQMAssert([anomalies[0][@"name"] isEqualToString:@"20261110-130000-000"], @"anomaly keeps its directory name");

@@ -48,7 +48,7 @@ Everything is local. No account, no analytics, no cloud.
 
 ## Screenshots
 
-The 0.7.0 interface on the iPhone simulator with sample data. The images follow
+The 0.7.1 interface on the iPhone simulator with sample data. The images follow
 your GitHub theme: light or dark.
 
 <table>
@@ -100,13 +100,34 @@ your GitHub theme: light or dark.
 - Every part is content-hashed; the manifest records the app name, bundle ID,
   scope, iOS version, timestamps and per-part hashes.
 - Backups can be exported as a `.wqbackup` package and imported again through
-  the share sheet or Files.
+  the share sheet or Files. An encrypted backup is exported with an export
+  password; an unencrypted one is asked first whether to use one.
 - The list is grouped per app with per-group totals and a search field;
   optional retention (keep all / 1 / 3 / 5 / 10) trims old backups and never
   touches automatic safety backups.
 - Load profiles: Standard, Automatic (backs off when the device gets hot) or
   Low-load, chosen in Settings. SHA-256, safety backups and rollback are kept
   in every profile.
+
+### Backup encryption (0.7.1)
+
+- Each backup is encrypted by default (AES-256-GCM). Only this iPhone can open
+  it: the key is put together from a keychain half and a file half in the app's
+  own folder, and wrapped by the Secure Enclave where there is one. Choosing
+  not to encrypt takes a checkbox, a 3-second hold and a final confirmation.
+- Optional verification: Face ID, Touch ID or the passcode once per operation
+  before an encrypted backup is opened.
+- Encrypted backups can be checked, browsed, previewed, compared and have single
+  files taken back; only what is needed is decrypted, and it is deleted after use.
+  An existing unencrypted backup can be encrypted in place.
+- Recovery password: if this iPhone's key is lost (reinstalled with another
+  signature, keychain cleared, device backup restored to a new phone), it opens
+  the encrypted backups again. It is kept with the backups; deleting WQManager
+  deletes both.
+- Settings › Backup Storage: whether backups show in the Files app and go into
+  iCloud or computer backups (both off by default).
+- Settings › Backup Encryption: the key, verification, the recovery password and
+  a key reset.
 
 ### Restore
 
@@ -133,6 +154,10 @@ your GitHub theme: light or dark.
 - For a whole backup, choose Wi-Fi Transfer from the backup's action menu.
   On the receiving device, open Backups → Import Backup → Receive Backup and
   scan, read from a photo, or paste the transfer code in WQManager.
+- A Wi-Fi transfer is encrypted: the code carries a one-time key, so only the
+  phone that scans it can open what is sent. An encrypted backup stays encrypted
+  on the new phone. The QR code is hidden while the screen is recorded or
+  shared. The receiving phone needs WQManager 0.7.1 or later.
 - The receiver checks the transfer SHA-256, then verifies the backup manifest
   and contents before opening Restore Preview. Restoring still requires user
   confirmation. Transfers support regular files and folders.
@@ -210,6 +235,78 @@ your GitHub theme: light or dark.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
 
+## New in 0.7.1
+
+Faster. Safer. Smoother.
+
+0.7.1 adds backup encryption, makes scanning much faster, and regroups Settings.
+
+**Backup encryption**
+
+- Backups are encrypted by default and open only on this iPhone; choosing not to encrypt takes a few extra confirmations.
+- One more layer of protection: optional **Verify Before Opening Encrypted Backups** with Face ID, Touch ID or the passcode.
+- Encrypted backups can be browsed, previewed, compared and verified, and single files recovered.
+- Older unencrypted backups can be encrypted.
+- Batch Backup asks once whether to encrypt.
+
+**Recovery Password**
+
+- Recovers encrypted backups after the key is lost (reinstall with another signature, cleared keychain, new iPhone).
+- Offered after the first encrypted backup; change or remove it in Settings › Backup Encryption.
+
+**Export and Wi‑Fi Migration**
+
+- Exports can carry a password, entered on import; a wrong password imports nothing.
+- Wi‑Fi Migration is encrypted all the way; the key is in the QR code and only the phone that scans it can open the transfer.
+- The QR code is hidden during screen recording or mirroring, and a screenshot shows a reminder not to share it.
+
+**Backup storage**
+
+- Backups moved into the app's own folder; by default they are hidden from the Files app and left out of iCloud and computer backups. Both can be turned on in Settings › Backup Storage.
+- Upgrading from 0.7.0 migrates existing backups, the recycle bin and history automatically.
+
+**Backup and restore**
+
+- Backup and restore each use a single flow panel with step-by-step progress.
+- An app's backups are shown on a timeline, with a new backup detail page.
+- Backups are checked in full before a restore; a failed restore returns to the data from before.
+- Redesigned Batch Backup progress and results screens.
+- If data keeps changing during a backup, you are asked to check whether the app is still running.
+
+**Performance**
+
+- Apps screen scan: much faster.
+- Large Files, first open: much faster.
+- Reopening Large Files and Find Files: much faster.
+
+**Settings**
+
+- Settings is grouped into Backup, Security, Application, Storage & Cleanup and About.
+- New **Backup Encryption** page: key status, verification before opening, recovery password, key reset.
+- App Index and clearing it are one row; Check for Updates is a button next to the version.
+
+**Other**
+
+- Select All and Clear Selection in Cleaner are one switch.
+- App icons look the same on every screen.
+
+**Fixes**
+
+- Fixed half-deleted backups being left behind when deleting a backup was interrupted.
+- Fixed stuttering when scrolling the app picker.
+- Fixed a few special files making a whole backup fail.
+- Fixed backups missing files, and restores being refused, when file names contain Korean, Japanese or accented letters.
+- Fixed a false "the target Library changed after the safety backup" when restoring a quick backup.
+- Fixed apps being reported as restricted by mistake.
+- Fixed the red dot on the tools button staying on after the tools menu was opened.
+- Fixed a false "an operation is in progress" message when opening the app.
+
+**Upgrade notes**
+
+- Wi‑Fi Migration needs 0.7.1 or later on both phones.
+- Do not go back to 0.7.0 after upgrading: it cannot open encrypted backups or find the new backup location.
+- Deleting WQManager deletes its backups; to change phones, use Wi‑Fi Migration or export with a password.
+- Recovery and export passwords cannot be recovered.
 ## New in 0.7.0
 
 0.7.0 is a full redesign of the interface. It also connects the backup and history workflows, and makes restore, the recycle bin and backups safer and more reliable.
@@ -393,7 +490,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.7.0, build 9; release revisions remain
+marked. The displayed version is 0.7.1, build 10; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
@@ -523,8 +620,12 @@ package format, the restore state machine and the threat model.
   apps' bundles and SpringBoard caches are out of scope.
 - Restore writes back to the same app (same Bundle ID). Copying data from one
   app into another is not supported.
-- Backups are plain directories and are not encrypted. For sensitive data, rely
-  on iOS file protection or encrypt the archive yourself.
+- Backups are encrypted by default. An unencrypted backup (chosen explicitly) is a
+  plain directory that anyone with the files can read.
+- If this iPhone's key is lost and no recovery password was set, its encrypted
+  backups cannot be opened. Deleting WQManager deletes its backups.
+- Do not downgrade to 0.7.0: it cannot read encrypted backups and does not see
+  the new storage location.
 - Third-party icons depend on system policy; see
   [Icons on stock iOS](#icons-on-stock-ios).
 - The interface is designed for iOS 26; later releases may behave differently.

@@ -37,6 +37,15 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *_Nullable failureCode,
 /// Release the token for a path once it is no longer needed. Keeps the
 /// process well below the kernel extension limit during long scans.
 void wq_drop_grant(NSString *path);
+/// Borrow a grant for the length of one piece of work, and give it back with
+/// wq_grant_release. Borrows are counted: wq_drop_grant does not release a
+/// borrowed grant and the grant limit never evicts one, so two pieces of work
+/// on the same container cannot take access away from each other. The grant is
+/// released when the last borrow ends. Release only after a YES.
+BOOL wq_grant_acquire(NSString *path);
+void wq_grant_release(NSString *path);
+/// The number of open borrows of a path's grant (for tests and diagnostics).
+NSUInteger wq_grant_borrow_count(NSString *path);
 
 // Directory listing; asks for access when the plain call is refused.
 NSArray<NSString *> *_Nullable wq_list(NSString *dir, NSString *_Nullable *_Nullable errorText);
@@ -201,7 +210,7 @@ void wq_set_container_label_resolver(NSString *_Nullable (*_Nullable resolver)(N
 
 // Backups of overwritten or deleted files, mirrored by original path.
 NSString *wq_backup_root(void);
-// App backups live in Documents/AppBackups, a sibling of file backups.
+// The app backup library (WQMBackupStorage.libraryPath).
 NSString *wq_app_backup_root(void);
 // YES inside either backup store. Generic create/write/delete/rename must be
 // refused there so a backup cannot be recursively backed up or silently

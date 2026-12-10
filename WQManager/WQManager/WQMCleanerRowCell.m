@@ -1,4 +1,5 @@
 #import "WQMCleanerRowCell.h"
+#import "WQMAppIconView.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupListCells.h"
 #import "WQMLanguageManager.h"
@@ -211,7 +212,7 @@
     [_sizeCounter stop];
     _item = item;
     _expanded = expanded;
-    [self refreshIcon];
+    [_disc setBundleIdentifier:item.bundleIdentifier displayName:item.name];
     _nameLabel.text = item.name ?: item.bundleIdentifier;
     NSArray<WQMCleanTarget *> *targets = WQMCleanVisibleTargets(item);
     NSMutableArray<NSString *> *parts = [NSMutableArray new];
@@ -255,11 +256,6 @@
                                       _nameLabel.text, _sizeLabel.text, _detailLabel.text, stateText];
     _rowControl.accessibilityTraits = UIAccessibilityTraitButton | (state != WQMCleanCheckOff ? UIAccessibilityTraitSelected : 0);
     [self applyPhase];
-}
-
-- (void)refreshIcon
-{
-    [_disc setBundleIdentifier:_item.bundleIdentifier displayName:_item.name];
 }
 
 - (WQMCleanCheckState)checkState
@@ -492,14 +488,10 @@
 {
     for (UIView *view in _icons.arrangedSubviews) [view removeFromSuperview];
     for (WQMCleanItem *item in [items subarrayWithRange:NSMakeRange(0, MIN(items.count, 3))]) {
-        UIImageView *icon = [[UIImageView alloc] initWithImage:
-            [WQMAppIconService iconForBundleIdentifier:item.bundleIdentifier displayName:item.name]];
-        icon.layer.cornerRadius = 5;
-        icon.layer.cornerCurve = kCACornerCurveContinuous;
-        icon.clipsToBounds = YES;
+        WQMAppIconView *icon = [[WQMAppIconView alloc] initWithSide:22];
+        icon.cornerRatio = 5.0 / 22;
+        [icon showBundleIdentifier:item.bundleIdentifier displayName:item.name];
         icon.alpha = 0.7;
-        [icon.widthAnchor constraintEqualToConstant:22].active = YES;
-        [icon.heightAnchor constraintEqualToConstant:22].active = YES;
         [_icons addArrangedSubview:icon];
     }
     NSString *title = [NSString stringWithFormat:WQML(@"CLEAN_LIMITED_COUNT", @"%lu 个 App 不可清理"), (unsigned long)items.count];

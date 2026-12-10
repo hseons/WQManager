@@ -25,6 +25,7 @@
 #import "WQMAppActionsViewController.h"
 #import "WQMSpaceLensViewController.h"
 #import "WQMBackupService.h"
+#import "WQMBackupFlowViewController.h"
 #import "WQMBackupStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
@@ -70,6 +71,8 @@ static const unsigned long long kWQMAppSizeThresholdMedium = 100ULL * 1024 * 102
 static NSString * const kWQMAppSizeFilterKey = @"WQMAppSizeFilter";
 static NSString * const kWQMAppSourceFilterKey = @"WQMAppSourceFilter";
 static NSString * const kWQMAppSortOrderKey = @"WQMAppSortOrder";
+/// The "recently grew" notice the tools menu was last opened on: "bundle|bytes".
+static NSString * const kWQMSeenGrowthKey = @"WQMAppsSeenGrowth";
 
 static WQMAppSizeFilter WQMAppStoredSizeFilter(void)
 {
@@ -164,6 +167,7 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     WQMBackupQueueViewController *_batchController;
     NSUInteger _scanGeneration;
     BOOL _scanning;
+    BOOL _scanWaitsForFree;
     WQMRestoreConfirmationPresenter *_restorePresenter;
     WQMAppsSummaryView *_summaryView;
     /// Search lives behind the magnifier in the navigation bar.
@@ -180,6 +184,9 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     UIBarButtonItem *_toolsItem;
     WQMAppModel *_growthApp;
     long long _growthAmount;
+    /// The growth the tools menu was last opened on (-growthBadgeKey); its dot
+    /// stays off, across launches too.
+    NSString *_seenGrowthKey;
     /// Bundle identifier → bytes gained since the last comparable scan (> 0 only).
     NSDictionary<NSString *, NSNumber *> *_growthByApp;
     NSUInteger _growthGeneration;
@@ -255,10 +262,6 @@ static BOOL WQMUIHidesFixtureSpinner(void);
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard:)];
     dismissTap.cancelsTouchesInView = NO;
     [self.tableView addGestureRecognizer:dismissTap];
-    [NSNotificationCenter.defaultCenter addObserver:self
-                                           selector:@selector(appIconDidResolve:)
-                                               name:WQMAppIconDidResolveNotification
-                                             object:nil];
     // 从备份页恢复或回滚后，索引里的体积已经过期：标记一下，回到本页时重扫，
     // 免得用户看到恢复前的旧数字。
     [NSNotificationCenter.defaultCenter addObserver:self
@@ -297,7 +300,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [super viewWillAppear:animated];
     if (!_scanning && _cacheLoadedAt &&
         -[_cacheLoadedAt timeIntervalSinceNow] > 30 * 60) {
-        [self scan];
+        [self scanWhenFree];
     }
     // Coming back to a scan that ran while the tab was hidden: pick up the
     // status, the banner and the rows it produced instead of starting a
@@ -510,6 +513,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     WQMAppCacheSnapshot *cache = [WQMAppCache load];
     if (cache.apps.count) {
         _apps = cache.apps;
+        [WQMAppIconService prewarmIconsForBundleIdentifiers:[_apps valueForKey:@"bundleIdentifier"]];
         _cacheLoadedAt = cache.updatedAt;
         _scanning = NO;
         _status = [self cacheStatusForDate:cache.updatedAt];
@@ -526,10 +530,10 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
         NSTimeInterval age = -[cache.updatedAt timeIntervalSinceNow];
         if (age < 30 * 60) return;
-        [self scan];
+        [self scanWhenFree];
         return;
     }
-    [self scan];
+    [self scanWhenFree];
 }
 
 - (NSString *)cacheStatusForDate:(NSDate *)date
@@ -544,6 +548,35 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     else relative = [NSString stringWithFormat:
                      WQML(@"TIME_DAYS_AGO", @"%ld 天前"), (long)(age / 86400)];
     return [NSString stringWithFormat:WQML(@"APP_INDEX_UPDATED", @"App 索引 · %@更新"), relative];
+}
+
+/// A scan the app starts by itself (stale index at launch, coming back to the tab, apps changed):
+/// while another operation runs it waits quietly and starts once that ends, instead of the busy
+/// alert a pull or the rescan button shows.
+- (void)scanWhenFree
+{
+    if (_scanning) return;
+    if (!WQMLongOperationBanner.shared.isBusy) {
+        _scanWaitsForFree = NO;
+        [self scan];
+        return;
+    }
+    if (_scanWaitsForFree) return;
+    _scanWaitsForFree = YES;
+    [self pollForFreeScan];
+}
+
+- (void)pollForFreeScan
+{
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !self->_scanWaitsForFree) return;
+        if (self->_scanning) { self->_scanWaitsForFree = NO; return; }
+        if (WQMLongOperationBanner.shared.isBusy) { [self pollForFreeScan]; return; }
+        self->_scanWaitsForFree = NO;
+        [self scan];
+    });
 }
 
 - (void)scan
@@ -594,6 +627,8 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         self->_scanCancellation = nil;
         if (result.apps.count && !result.cancelled) {
             self->_apps = result.apps;
+            // Every icon ready on disk before another page needs it.
+            [WQMAppIconService prewarmIconsForBundleIdentifiers:[result.apps valueForKey:@"bundleIdentifier"]];
             self->_status = result.status;
             self->_statusStale = NO;
             self->_cacheLoadedAt = NSDate.date;
@@ -676,7 +711,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [_pendingRefreshBundles removeAllObjects];
     _pendingRefreshAll = NO;
 
-    if (all) { [self scan]; return; }
+    if (all) { [self scanWhenFree]; return; }
 
     NSMutableArray<WQMAppModel *> *targets = [NSMutableArray new];
     for (WQMAppModel *app in _apps) {
@@ -786,20 +821,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             break;
         }
     }
-}
-
-- (void)appIconDidResolve:(NSNotification *)notification
-{
-    NSString *bundleIdentifier = notification.userInfo[WQMAppIconBundleIdentifierKey];
-    if (!bundleIdentifier.length) return;
-    NSUInteger index = [_visibleApps indexOfObjectPassingTest:
-        ^BOOL(WQMAppModel *app, NSUInteger __unused idx, BOOL *__unused stop) {
-            return [app.bundleIdentifier isEqualToString:bundleIdentifier];
-        }];
-    if (index == NSNotFound || index >= (NSUInteger)[self.tableView numberOfRowsInSection:0]) return;
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)index inSection:0];
-    WQMAppRowCell *cell = (WQMAppRowCell *)[self.tableView cellForRowAtIndexPath:indexPath];
-    if (cell) [cell refreshIconWithApp:_visibleApps[index]];
 }
 
 - (void)reloadAppListForDataChange
@@ -1140,6 +1161,20 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                           options:UIMenuOptionsDisplayInline children:@[growth]]];
     }
     [children addObject:tools];
+    // Opening the menu shows the growth, so the dot has done its job: an empty
+    // element that loads as the menu opens takes it off and remembers which
+    // growth that was.
+    NSString *growthKey = [self growthBadgeKey];
+    [children addObject:[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && growthKey) {
+            self->_seenGrowthKey = growthKey;
+            [NSUserDefaults.standardUserDefaults setObject:growthKey forKey:kWQMSeenGrowthKey];
+            self->_toolsItem.badge = nil;
+            self->_toolsItem.accessibilityValue = nil;
+        }
+        completion(@[]);
+    }]];
     UIMenu *menu = [UIMenu menuWithTitle:WQML(@"APP_TOOLS_MENU", @"工具") children:children];
     if (!_toolsItem) {
         _toolsItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"] menu:menu];
@@ -1148,7 +1183,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     } else {
         _toolsItem.menu = menu;
     }
-    BOOL grew = _growthApp && _growthAmount > 0;
+    // The dot comes back only for a growth not seen yet.
+    if (!_seenGrowthKey) _seenGrowthKey = [NSUserDefaults.standardUserDefaults stringForKey:kWQMSeenGrowthKey] ?: @"";
+    BOOL grew = growthKey && ![growthKey isEqualToString:_seenGrowthKey];
     if (grew) {
         UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
         dot.backgroundColor = UIColor.systemRedColor;
@@ -1157,6 +1194,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         _toolsItem.badge = nil;
     }
     _toolsItem.accessibilityValue = grew ? WQML(@"APP_RECENT_GROWTH", @"最近变大") : nil;
+}
+
+/// Which app grew and by how much; nil when nothing grew.
+- (nullable NSString *)growthBadgeKey
+{
+    if (!_growthApp || _growthAmount <= 0) return nil;
+    return [NSString stringWithFormat:@"%@|%lld", _growthApp.bundleIdentifier ?: @"", _growthAmount];
 }
 
 - (BOOL)hasActiveFilter
@@ -1473,8 +1517,6 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     if (![cell isKindOfClass:WQMAppRowCell.class] || indexPath.row >= (NSInteger)_visibleApps.count ||
         !_animatedApps) return;
     WQMAppModel *app = _visibleApps[(NSUInteger)indexPath.row];
-    [WQMAppIconService requestIconForBundleIdentifier:app.bundleIdentifier
-                                          displayName:app.displayName];
     NSString *key = app.bundleIdentifier.length ? app.bundleIdentifier : app.containerPath;
     if ([_animatedApps containsObject:key]) return;
     [_animatedApps addObject:key];
@@ -1774,86 +1816,21 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
 - (void)confirmBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
 {
-    NSString *message = [NSString stringWithFormat:
-                         WQML(@"BACKUP_CONFIRM_MESSAGE",
-                              @"%@\n\n%@\n目录：%@\n\n备份期间请保持目标 App 关闭。"
-                               "这不是文件系统快照，运行中的数据可能导致备份失败。"),
-                         scope.title, scope.detail,
-                         [scope.relativePaths componentsJoinedByString:@", "]];
-    message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"BACKUP_CONFIRM_TITLE", @"开始备份？")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_START", @"开始备份")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [self startBackupForApp:app scope:scope];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startBackupForApp:(WQMAppModel *)app scope:(WQMBackupScopeDescriptor *)scope
-{
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
-                                                  status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
-
-    WQMBackupService *service = [WQMBackupService new];
+    // Closing the app, choosing encryption, progress and the result, in one sheet.
+    WQMBackupFlowViewController *flow = [[WQMBackupFlowViewController alloc] initWithApp:app scope:scope];
     __weak typeof(self) weakSelf = self;
-    [service backupApp:app selection:scope reason:@"" progress:^(NSString *status) {
-        [banner updateStatus:status];
-    } completion:^(WQMBackupRecord *backup, NSError *error) {
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        if (!error) [self refreshBackupSummary];
-        [banner hideWithCompletion:^{
-            if (error != nil) {
-                UIAlertController *failure = [UIAlertController
-                    alertControllerWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
-                                     message:error.localizedDescription
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                            style:UIAlertActionStyleDefault handler:nil]];
-                [failure addAction:[UIAlertAction actionWithTitle:WQML(@"ACCESS_TITLE", @"访问能力")
-                                                          style:UIAlertActionStyleDefault
-                                                        handler:^(__unused UIAlertAction *action) {
-                    // The alert shows wherever the user is now; bring this tab forward
-                    // so the page does not open on a tab that is out of sight.
-                    UINavigationController *navigation = self.navigationController;
-                    if (navigation.tabBarController) navigation.tabBarController.selectedViewController = navigation;
-                    [navigation pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:YES];
-                }]];
-                [WQMAlertPresenter presentViewController:failure animated:YES completion:nil];
-                return;
-            }
-            // 备份成功后最自然的下一步就是看这份备份；导出放在次要位置，
-            // 不让用户在一堆按钮里重新找入口。
-            __weak typeof(weakSelf) self = weakSelf;
-            UIAlertController *result = [WQMNextSteps
-                alertWithTitle:WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成")
-                      message:[NSString stringWithFormat:WQML(@"BACKUP_COMPLETE_MESSAGE",
-                                                             @"%@ · %@\n%@"),
-                               backup.displayName, backup.scopeName, WQMFormatBytes(backup.totalBytes)]
-                 primaryTitle:WQML(@"VIEW_THIS_BACKUP", @"查看这份备份")
-               primaryHandler:^{
-                __strong typeof(weakSelf) self = weakSelf;
-                if (!self) return;
-                [self.navigationController pushViewController:
-                    [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup
-                                                                     targetApp:app
-                                                                       restore:^(WQMBackupRecord *selected) {
-                        [self beginRestoreConfirmationForBackup:selected app:app];
-                    }] animated:YES];
-            }
-               secondaryTitle:WQML(@"EXPORT_CENTER_TITLE", @"导出")
-             secondaryHandler:^{
-                [WQMNextSteps exportBackup:backup from:self sourceView:nil];
-            }];
-            [WQMAlertPresenter presentViewController:result animated:YES completion:nil];
-        }];
-    }];
+    flow.finishHandler = ^(WQMBackupRecord *backup) {
+        if (backup) [weakSelf refreshBackupSummary];
+    };
+    flow.viewBackupHandler = ^(WQMBackupRecord *backup) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self.navigationController pushViewController:
+            [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup targetApp:app restore:^(WQMBackupRecord *selected) {
+                [self beginRestoreConfirmationForBackup:selected app:app];
+            }] animated:YES];
+    };
+    [WQMAlertPresenter presentViewController:flow animated:YES completion:nil];
 }
 
 @end

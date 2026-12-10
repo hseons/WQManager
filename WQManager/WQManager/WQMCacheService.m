@@ -1,4 +1,5 @@
 #import "WQMCacheService.h"
+#import "WQMFixtureNames.h"
 #import "WQMPerf.h"
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
@@ -160,10 +161,10 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
 #if DEBUG
         if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
             NSArray<NSArray *> *fixtures = @[
-                @[@"微信", @"com.tencent.xin", @(1845493760ULL)],
+                @[@"社交", @"com.example.social", @(1845493760ULL)],
                 @[@"照片", @"com.apple.mobileslideshow", @(838860800ULL)],
-                @[@"剪映", @"com.lemon.lv", @(367001600ULL)],
-                @[@"抖音", @"com.ss.iphone.ugc.Aweme", @(125829120ULL)],
+                @[@"剪辑", @"com.example.editor", @(367001600ULL)],
+                @[@"短视频", @"com.example.video", @(125829120ULL)],
                 @[@"文件", @"com.apple.DocumentsApp", @(31457280ULL)],
             ];
             NSMutableArray<WQMCleanItem *> *items = [NSMutableArray new];
@@ -173,10 +174,10 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                 target.bytesKnown = YES;
                 target.selected = YES;
                 unsigned long long total = [fixture[2] unsignedLongLongValue];
-                BOOL split = [fixture[1] isEqualToString:@"com.tencent.xin"];
+                BOOL split = [fixture[1] isEqualToString:@"com.example.social"];
                 target.bytes = split ? total * 4 / 5 : total;
                 WQMCleanItem *item = [WQMCleanItem new];
-                item.name = fixture[0];
+                item.name = WQMFixtureName(fixture[0]);
                 item.bundleIdentifier = fixture[1];
                 item.targets = @[target];
                 if (split) {
@@ -229,18 +230,25 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             BOOL limited = NO;
             if (!app.accessAvailable || !app.identityKnown) continue;
             WQM_PERF_BEGIN(perfItem);
-            if (!wq_grant(app.containerPath)) continue;
-            if (![wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier]) continue;
-
-            WQMCleanTarget *cache = WQMScanTarget(app.containerPath, @"Library/Caches", cancellation, &limited);
-            WQMCleanTarget *temp = WQMScanTarget(app.containerPath, @"tmp", cancellation, &limited);
+            // Borrowed only while this app is measured: the clean borrows it again,
+            // and a scan of every app holding every grant is what makes the kernel
+            // swap tokens out and slows the whole device's access down.
+            if (!wq_grant_acquire(app.containerPath)) continue;
+            WQMCleanTarget *cache = nil, *temp = nil;
+            struct stat container = {0};
+            BOOL labelled = [wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier];
+            if (labelled) {
+                cache = WQMScanTarget(app.containerPath, @"Library/Caches", cancellation, &limited);
+                temp = WQMScanTarget(app.containerPath, @"tmp", cancellation, &limited);
+                if (!wq_stat(app.containerPath, &container)) container.st_mode = 0;
+            }
+            wq_grant_release(app.containerPath);
+            if (!labelled) continue;
             WQM_PERF_ITEM(perfItem, @"clean.scan", app.bundleIdentifier, @"Caches %llu + tmp %llu bytes",
                           cache.bytes, temp.bytes);
             if (cancellation.isCancelled) break;
             if (cache.bytes + temp.bytes == 0 && !limited) continue;
-
-            struct stat container = {0};
-            if (!wq_stat(app.containerPath, &container) || !S_ISDIR(container.st_mode)) continue;
+            if (!S_ISDIR(container.st_mode)) continue;
             WQMCleanItem *item = [WQMCleanItem new];
             item.name = app.displayName;
             item.bundleIdentifier = app.bundleIdentifier;
@@ -337,6 +345,8 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             operation.scope = [scopeParts componentsJoinedByString:@"、"];
             [WQMOperationStore updateRecord:operation];
             NSString *reason = nil;
+            // The scan gave its grant back; borrow it again for the length of this clean.
+            BOOL borrowed = item.containerPath.length && wq_grant_acquire(item.containerPath);
             BOOL ok = WQMValidateCleanItem(item, &reason);
             // A running app is using these directories; emptying them under it can break it.
             if (ok && wq_app_run_state(item.bundleIdentifier) == WQAppRunStateRunning) {
@@ -350,6 +360,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                 operation.finishedAt = NSDate.date;
                 [WQMOperationStore updateRecord:operation];
                 report(i, item, YES, NO, 0);
+                if (borrowed) wq_grant_release(item.containerPath);
                 continue;
             }
             unsigned long long itemFreed = 0;
@@ -362,6 +373,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                     if (cancellation.isCancelled) cancelled = YES;
                 }
             }
+            if (borrowed) wq_grant_release(item.containerPath);
             freed += itemFreed;
             operation.bytes = itemFreed;
             operation.status = cancelled ? WQMOperationStatusCancelled

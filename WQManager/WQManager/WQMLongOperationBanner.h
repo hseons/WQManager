@@ -26,6 +26,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly, getter=isBusy) BOOL busy;
 
+/// Marks an operation as running without showing the capsule, for a screen that shows
+/// its own progress (the backup sheet). NO when another operation runs. Release with
+/// -releaseQuietOperation.
++ (BOOL)tryClaimQuietOperation;
+- (void)releaseQuietOperation;
+
 - (void)showWithTitle:(NSString *)title status:(nullable NSString *)status;
 - (void)showWithTitle:(NSString *)title
                status:(nullable NSString *)status

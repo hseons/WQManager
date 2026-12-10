@@ -4,6 +4,88 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+## [0.7.1] — 2026-12-10
+
+Version 0.7.1, build 10.
+
+更快！更安全！更丝滑！
+
+0.7.1 加入备份加密，扫描大幅提速，设置页重新分组。
+
+### 备份加密
+
+- 备份默认加密，只有这台手机能打开；选择不加密需要多确认几步。
+- 多一道保护：可开启「打开加密备份前验证」：面容 ID、触控 ID 或锁屏密码。
+- 加密备份支持浏览、预览、找回单个文件、对比和校验。
+- 未加密的旧备份可以改为加密。
+- 批量备份开始前选择一次是否加密。
+
+### 恢复密码
+
+- 密钥丢失后（换签名重装、钥匙串被清空、换手机），用恢复密码找回加密备份。
+- 第一份加密备份完成后提示设置，可在设置 › 备份加密里修改或移除。
+
+### 导出与 Wi‑Fi 迁移
+
+- 导出时可设密码，导入时输入；密码错误不会导入任何内容。
+- Wi‑Fi 迁移全程加密，密钥在二维码里，只有扫码的手机能解开。
+- 录屏、投屏时隐藏二维码，截屏后提醒不要外传。
+
+### 备份存储
+
+- 备份移到 App 自己的文件夹，默认不在「文件」App 里显示，也不进 iCloud 和电脑备份；可在设置 › 备份存储里打开。
+- 从 0.7.0 升级时自动迁移原有的备份、回收站和记录。
+
+### 备份与恢复
+
+- 备份和恢复各改为一张流程面板，分步显示进度。
+- 每个 App 的备份按时间线排列，新增备份详情页。
+- 恢复前完整核对备份，失败时可退回恢复前的数据。
+- 批量备份的进度与结果页改版。
+- 备份时数据持续变化，会提示检查 App 是否仍在运行。
+
+### 性能
+
+- 首页扫描：大幅提升。
+- 大文件首次打开：大幅提升。
+- 再次打开和搜文件：大幅提升。
+
+### 设置
+
+- 设置分为备份、安全、应用、存储与清理、关于五组。
+- 新增「备份加密」页：密钥状态、打开前验证、恢复密码、重置密钥。
+- 「App 索引」与清除合并为一行；「检测更新」改为版本号旁的按钮。
+
+### 其他
+
+- 清理页的「全选」与「清空选择」合并为一个开关。
+- 应用图标在各页面显示一致。
+
+### 修复
+
+- 修复了删除备份被打断时留下半截备份的问题。
+- 修复了选 App 时滑动卡顿的问题。
+- 修复了个别特殊文件导致整份备份失败的问题。
+- 修复了文件名含韩文、日文或带重音字母时备份少文件、恢复被拒的问题。
+- 修复了恢复快速备份时误报「目标 Library 在安全备份后发生变化」的问题。
+- 修复了误报「1 个受限」的问题。
+- 修复了首页工具按钮红点点开后不消失的问题。
+- 修复了打开 App 时误弹「有操作正在进行」的问题。
+
+### 升级须知
+
+- Wi‑Fi 迁移要求两台手机都是 0.7.1 或更高版本。
+- 升级后不要装回 0.7.0：旧版打不开加密备份，也找不到新的备份位置。
+- 删除 WQManager 会同时删除备份；换手机请用 Wi‑Fi 迁移或带密码导出。
+- 恢复密码和导出密码无法找回。
+
+### 开发者
+
+- 加密使用系统算法库（AES‑256‑GCM、HKDF、PBKDF2）；密钥、备份格式与恢复流程见 `docs/BACKUP_ENCRYPTION_PLAN.md`。
+- 扫描改为批量读取，大文件与搜文件共用文件清单，见 `docs/SCAN_INDEX_PLAN.md`。
+- 备份、恢复日志、回收站移到 `Library/Application Support/WQManager`。
+- 样例数据改用泛指名称与 `com.example.*` 包名。
+- 单元测试 46 个程序，界面测试 58 个用例；验证情况见 `docs/RELEASE_0.7.1.md`。
 ## [0.7.0] — 2026-12-08
 
 Version 0.7.0, build 9. 0.7.0 全面重做了界面，接通了备份与记录的流程，并让恢复、回收站和
@@ -383,8 +465,7 @@ revision remains 0.4.2 for tags and update detection.
   third-party), sort by scan order, name, or size. Filters and sort survive a
   relaunch, every menu checks the active option, and a search or filter with no
   match gets its own empty state.
-- Apps and Backups: search also matches pinyin initials, so `wx` finds 微信 and
-  `zp` finds 照片.
+- Apps and Backups: search also matches pinyin initials, so `zp` finds 照片.
 - Backups: grouped per app (newest group first) with per-group totals and a
   search field. An optional retention policy (keep all / 1 / 3 / 5 / 10 per app
   and scope) runs at launch and on demand, never touches automatic safety

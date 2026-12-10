@@ -8,11 +8,26 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)runAtLaunch;
 
+/// Diagnostics 0.7.0 wrote to Documents, where the Files app shows them. They
+/// are written to Library/Caches since 0.7.1 (docs/BACKUP_ENCRYPTION_PLAN.md §10.3).
++ (void)removeLegacyDiagnosticsIn:(nullable NSString *)documents;
+/// Items in `directory` named `prefix`… last changed before `cutoff` (launch): left by a run
+/// that ended.
++ (void)removeIn:(nullable NSString *)directory prefix:(NSString *)prefix changedBefore:(nullable NSDate *)cutoff;
+
+/// Everything in the staging area last changed before this launch: what interrupted
+/// backups left (plaintext copies, half-written containers). Cleared at once rather than
+/// after an hour (docs/BACKUP_ENCRYPTION_PLAN.md §6.7 step 5); work started in this
+/// launch is newer and stays. A Safety-<RestoreID> folder a journal in `recoveryRoot`
+/// names is kept: an interrupted restore rolls back from it (§9.1, §9.3).
++ (void)removeStagingIn:(nullable NSString *)stagingRoot keepingFor:(nullable NSString *)recoveryRoot
+          changedBefore:(NSDate *)cutoff;
+
 /// Testable core. Only entries older than `maxAge` are removed.
-+ (void)runWithBackupRoot:(nullable NSString *)backupRoot
-             recoveryRoot:(nullable NSString *)recoveryRoot
-            temporaryRoot:(nullable NSString *)temporaryRoot
-                   maxAge:(NSTimeInterval)maxAge;
++ (void)runWithStagingRoot:(nullable NSString *)stagingRoot
+              recoveryRoot:(nullable NSString *)recoveryRoot
+             temporaryRoot:(nullable NSString *)temporaryRoot
+                    maxAge:(NSTimeInterval)maxAge;
 
 @end
 

@@ -29,6 +29,9 @@ typedef NS_ENUM(NSInteger, WQMAppIconState) {
 + (void)requestIconForBundleIdentifier:(NSString *_Nullable)bundleIdentifier
                            displayName:(NSString *_Nullable)displayName;
 + (WQMAppIconState)iconStateForBundleIdentifier:(NSString *_Nullable)bundleIdentifier;
+/// Icons of these apps made ready on disk in the background, at the lowest priority (behind
+/// any icon a screen asks for), so any page later finds them without resolving them again.
++ (void)prewarmIconsForBundleIdentifiers:(NSArray<NSString *> *)bundleIdentifiers;
 + (void)cancelPendingRequests;
 + (void)clearCache;
 

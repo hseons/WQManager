@@ -70,11 +70,15 @@ Yes, two ways:
   Backups → 接收备份, scan the code, read it from a photo, or paste it, and the
   app downloads, verifies the SHA-256 digest, checks the manifest and contents,
   and then shows the restore preview. Both devices must be on the same Wi-Fi
-  network and the transfer is not encrypted, so use a network you trust. A
-  transfer stops as soon as either device leaves the screen, backgrounds the
+  network. Since 0.7.1 the transfer is encrypted with a one-time key carried in
+  the code, so only the phone that scans it can open it; the receiving phone needs
+  0.7.1 or later (a 0.7.0 code is recognised and you are asked to update the
+  sender). An encrypted backup stays encrypted on the new phone. A transfer stops as soon as either device leaves the screen, backgrounds the
   app, or 15 minutes pass.
 - **Export a `.wqbackup` file** — save it through Files, move it by any means,
-  and import it on the other device.
+  and import it on the other device. An encrypted backup is exported with an
+  export password, which the other device asks for; a wrong password imports
+  nothing.
 
 Either way the target app and bundle ID must match.
 
@@ -114,8 +118,26 @@ it on a network you do not trust.
 
 ### Is the backup encrypted?
 
-Not by WQManager. The package is a plain folder/package protected by iOS file
-protection. If it contains sensitive data, store exports in encrypted storage.
+Yes, by default since 0.7.1 (AES-256-GCM). Only the iPhone that made it can open
+it: the key is put together from a keychain half and a file half in WQManager's
+own folder, and wrapped by the Secure Enclave where there is one. You can turn on
+verification (Face ID, Touch ID or the passcode) before an encrypted backup is
+opened. A backup you choose not to encrypt is a plain folder anyone with the files
+can read.
+
+### What if the encryption key is lost?
+
+The key is lost when the keychain is cleared, WQManager is reinstalled with another
+signature, or a device backup is restored to a new iPhone. With a recovery password
+(Settings › Backup Encryption) you can open the old encrypted backups again; without
+one they cannot be opened, by anyone, including WQManager. Deleting WQManager
+deletes its backups as well, so a recovery password does not help then: to move to
+another iPhone, use Wi-Fi Transfer or an export with a password.
+
+### Can I go back to 0.7.0?
+
+Do not. 0.7.0 cannot read encrypted backups and does not see where 0.7.1 keeps
+backups.
 
 ### Why does restore ask me to close the app?
 

@@ -5,7 +5,7 @@
 #import <sys/stat.h>
 static NSArray<NSString *> *paths;
 static dispatch_semaphore_t deferredGate;
-static NSUInteger failures, drops, measured;
+static NSUInteger failures, drops, measured, borrows;
 static BOOL labelsValid = YES;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -15,6 +15,8 @@ static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithT
 @end
 BOOL wq_grant(NSString *path) { return YES; }
 void wq_drop_grant(NSString *path) { drops++; }
+BOOL wq_grant_acquire(NSString *path) { borrows++; return YES; }
+void wq_grant_release(NSString *path) { drops++; }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return labelsValid ? [@"com.fixture." stringByAppendingString:path.lastPathComponent] : @"com.fixture.changed"; }
 BOOL wq_display_names_loaded(void) { return YES; }
@@ -46,7 +48,7 @@ int main(void) { @autoreleasepool {
     dispatch_semaphore_signal(deferredGate); dispatch_semaphore_signal(deferredGate);
     Check(Wait(^BOOL{ return finished; }) && result.apps.count == 2, @"final scan completes");
     Check(![initial[0] sizeKnown] && [initial[0] dataSize] == 10 && result.apps[0].sizeKnown, @"partial models stay detached when worker measurements change");
-    Check(drops == 4, @"all quick and deferred grants are released");
+    Check(drops == 4 && borrows == 4, @"every quick and deferred grant borrowed is given back");
     deferredGate = nil; finished = NO;
     WQMAppModel *app = result.apps[0];
     [scanner refreshApp:app cancellation:[WQScanCancellation new] completion:^(WQMAppModel *value) { Check(value.sizeKnown && value.dataSize == 100, @"single-app refresh returns a known measurement"); finished = YES; }];

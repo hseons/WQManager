@@ -1,4 +1,7 @@
 #import "WQMGlobalFileSearchViewController.h"
+#import "WQMFileIndex.h"
+#import "WQMScanConcurrency.h"
+#import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQMAppModel.h"
 #import "WQMAlertPresenter.h"
@@ -863,10 +866,15 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
     [self.tableView reloadData];
     NSArray<WQMAppModel *> *apps = [_apps copy];
     __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    // The person is on this page waiting for the list. Utility QoS throttles
+    // the disk reads this walk is made of (docs/SCAN_INDEX_PLAN.md §9.7).
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         WQM_PERF_BEGIN(perfScan);
-        for (NSUInteger index = 0; index < apps.count; index++) {
-            if (cancellation.cancelled) break;
+        // Several apps at a time (WQMScanWidth); each app's files are shown as it finishes.
+        NSObject *gate = [NSObject new];
+        __block NSUInteger finished = 0;
+        WQMRunConcurrently(apps.count, WQMScanWidth(), QOS_CLASS_USER_INITIATED,
+                           ^BOOL { return cancellation.cancelled; }, ^(NSUInteger index) {
             WQMAppModel *app = apps[index];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [WQMLongOperationBanner.shared updateStatus:[NSString stringWithFormat:
@@ -875,18 +883,19 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
             });
             if (app.bundleIdentifier.length && app.accessAvailable && app.identityKnown) {
                 WQM_PERF_BEGIN(perfItem);
-                int access = WQMOpenAppContainer(app);
-                WQMFileCatalog *catalog = access >= 0 ? [WQMFileCatalog scanRoot:app.containerPath cancellation:cancellation] : nil;
-                if (access >= 0) close(access);
-                WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@",
-                              (unsigned long)catalog.files.count, catalog && !catalog.complete ? @", incomplete" : @"");
+                // Shared with Large Files: an app unchanged since the last walk is not walked again.
+                BOOL reused = NO;
+                WQMFileCatalog *catalog = [WQMFileIndex.shared catalogForApp:app cancellation:cancellation reused:&reused];
+                WQM_PERF_ITEM(perfItem, @"files.search", app.bundleIdentifier, @"%lu files%@%@",
+                              (unsigned long)catalog.files.count, reused ? @", reused" : @"",
+                              catalog && !catalog.complete ? [@", incomplete: " stringByAppendingString:catalog.incompleteReason ?: @"?"] : @"");
+                (void)reused;
                 NSArray<WQMAuditFile *> *files = nil;
                 if (catalog) {
                     files = [WQMFileAudit filesFromCatalog:catalog appName:app.displayName
                                          bundleIdentifier:app.bundleIdentifier
                                             containerPath:app.containerPath includeCaches:NO];
                 }
-                wq_drop_grant(app.containerPath);
                 if (files.count) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         __strong typeof(weakSelf) self = weakSelf;
@@ -897,15 +906,17 @@ static void WQMSearchPress(UIView *view, BOOL pressed, CGFloat scale)
                 }
             }
             // The line under the field moves on once this app is done, readable or not.
+            NSUInteger done;
+            @synchronized (gate) { done = ++finished; }
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
                 if (!self || generation != self->_generation) return;
-                self->_scannedApps = index + 1;
+                self->_scannedApps = MAX(self->_scannedApps, done);
                 [self updateScanProgressAnimated:YES];
             });
-        }
-        WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@", (unsigned long)apps.count,
-                       cancellation.cancelled ? @", cancelled" : @"");
+        });
+        WQM_PERF_FLUSH(perfScan, @"files.search", @"%lu apps%@, bulk fallback %lu/%lu", (unsigned long)apps.count,
+                       cancellation.cancelled ? @", cancelled" : @"", WQBulkListFallbackCounts().used, WQBulkListFallbackCounts().succeeded);
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || generation != self->_generation) return;

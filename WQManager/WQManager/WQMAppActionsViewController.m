@@ -1,4 +1,5 @@
 #import "WQMAppActionsViewController.h"
+#import "WQMAppIconView.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
 #import "WQMAppOverviewView.h"
@@ -288,19 +289,13 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     disc.backgroundColor = WQMSoftFillColor();
     disc.layer.cornerRadius = 32;
     disc.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageView *icon = [[UIImageView alloc] initWithImage:
-        [WQMAppIconService iconForBundleIdentifier:_app.bundleIdentifier displayName:_app.displayName]];
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.layer.cornerRadius = 11;
-    icon.layer.cornerCurve = kCACornerCurveContinuous;
-    icon.clipsToBounds = YES;
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    WQMAppIconView *icon = [[WQMAppIconView alloc] initWithSide:44];
+    icon.cornerRatio = 11.0 / 44;
+    [icon showBundleIdentifier:_app.bundleIdentifier displayName:_app.displayName];
     [disc addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
         [disc.widthAnchor constraintEqualToConstant:64],
         [disc.heightAnchor constraintEqualToConstant:64],
-        [icon.widthAnchor constraintEqualToConstant:44],
-        [icon.heightAnchor constraintEqualToConstant:44],
         [icon.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
         [icon.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
     ]];

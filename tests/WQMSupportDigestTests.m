@@ -1,6 +1,10 @@
 #import <Foundation/Foundation.h>
 #import "WQAppsSupport.h"
+#import "WQMFileCopy.h"
 #import <unistd.h>
+#import <sys/socket.h>
+#import <sys/stat.h>
+#import <sys/un.h>
 
 static NSUInteger gFailures = 0;
 
@@ -106,6 +110,92 @@ int main(void)
                   @"a missing file has no fingerprint");
 
         [fm removeItemAtPath:root error:nil];
+
+        // Sockets and named pipes are left out of listings, digests, signatures and
+        // copies alike (WQMFileCopy.h): a tree with them reads as the tree without.
+        // A short folder: a socket path must fit in 104 bytes.
+        NSString *special = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                             [NSString stringWithFormat:@"wqs-%d", getpid()]];
+        NSString *plain = [special stringByAppendingPathComponent:@"plain"];
+        NSString *mixed = [special stringByAppendingPathComponent:@"mixed"];
+        for (NSString *tree in @[plain, mixed]) {
+            [fm createDirectoryAtPath:[tree stringByAppendingPathComponent:@"d"] withIntermediateDirectories:YES attributes:nil error:nil];
+            [@"same" writeToFile:[tree stringByAppendingPathComponent:@"d/f.txt"] atomically:NO encoding:NSUTF8StringEncoding error:nil];
+            NSDate *when = [NSDate dateWithTimeIntervalSince1970:1700000000];
+            [fm setAttributes:@{NSFileModificationDate: when} ofItemAtPath:[tree stringByAppendingPathComponent:@"d/f.txt"] error:nil];
+        }
+        NSString *pipePath = [mixed stringByAppendingPathComponent:@"d/p"];
+        NSString *socketPath = [mixed stringByAppendingPathComponent:@"s"];
+        WQMAssert(mkfifo(pipePath.fileSystemRepresentation, 0600) == 0, @"a named pipe is made");
+        int unixSocket = socket(AF_UNIX, SOCK_STREAM, 0);
+        struct sockaddr_un address = {0};
+        address.sun_family = AF_UNIX;
+        strlcpy(address.sun_path, socketPath.fileSystemRepresentation, sizeof(address.sun_path));
+        WQMAssert(bind(unixSocket, (struct sockaddr *)&address, sizeof(address)) == 0, @"a socket file is made");
+        close(unixSocket);
+        WQMAssert(WQMIsSpecialFileAtPath(pipePath) && WQMIsSpecialFileAtPath(socketPath) &&
+                  !WQMIsSpecialFileAtPath([mixed stringByAppendingPathComponent:@"d/f.txt"]), @"special files are told apart");
+        NSArray *listed = WQAppsSupportCompleteTreePaths(mixed, nil, NULL);
+        WQMAssert([listed isEqualToArray:@[@"d", @"d/f.txt"]], [NSString stringWithFormat:@"listings leave special files out: %@", listed]);
+        BOOL plainExists = NO, mixedExists = NO;
+        NSString *plainSignature = WQAppsSupportTreeContentSignature(plain, &plainExists, NULL);
+        NSString *mixedSignature = WQAppsSupportTreeContentSignature(mixed, &mixedExists, NULL);
+        WQMAssert(plainSignature && [plainSignature isEqualToString:mixedSignature],
+                  @"content signatures leave special files out");
+        NSString *plainShape = nil, *mixedShape = nil;
+        WQAppsSupportTreeDigests(plain, NULL, NULL, &plainShape, NULL, NULL);
+        WQAppsSupportTreeDigests(mixed, NULL, NULL, &mixedShape, NULL, NULL);
+        WQMAssert(plainShape && [plainShape isEqualToString:mixedShape], @"shape digests leave special files out");
+        NSString *copied = [special stringByAppendingPathComponent:@"copied"];
+        NSError *copyError = nil;
+        WQMAssert([WQMCopyingFileManager() copyItemAtPath:mixed toPath:copied error:&copyError],
+                  [NSString stringWithFormat:@"a tree with special files copies: %@", copyError]);
+        WQMAssert([fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"d/f.txt"]] &&
+                  ![fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"d/p"]] &&
+                  ![fm fileExistsAtPath:[copied stringByAppendingPathComponent:@"s"]],
+                  @"the copy has the files and leaves the special ones out");
+        WQMAssert(![NSFileManager.defaultManager copyItemAtPath:mixed toPath:[special stringByAppendingPathComponent:@"plain-copy"] error:NULL],
+                  @"(a plain copy fails on them, which is why backups use this one)");
+        // WQMExactPath: an entry made through it keeps the bytes of a name with composed
+        // characters, which -fileSystemRepresentation stores decomposed; a tree copied
+        // entry by entry under exact names has the content signature of its source.
+        {
+            NSString *names = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"names-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+            NSString *from = [names stringByAppendingPathComponent:@"from"], *exact = [names stringByAppendingPathComponent:@"exact"];
+            NSString *rewritten = [names stringByAppendingPathComponent:@"rewritten"];
+            for (NSString *each in @[from, exact, rewritten]) [fm createDirectoryAtPath:each withIntermediateDirectories:YES attributes:nil error:nil];
+            const char *stored[] = {"caf\xc3\xa9.txt", "\xed\x95\x9c\xea\xb8\x80.txt", "\xe3\x81\x8c.txt", "\xe4\xb8\xad\xe6\x96\x87.txt", "plain.txt"};
+            for (NSUInteger index = 0; index < 5; index++) {
+                char path[PATH_MAX];
+                snprintf(path, sizeof(path), "%s/%s", from.fileSystemRepresentation, stored[index]);
+                FILE *file = fopen(path, "w");
+                if (file) { fputs("x", file); fclose(file); }
+            }
+            NSArray<NSString *> *listed = [fm contentsOfDirectoryAtPath:from error:nil];
+            WQMAssert(listed.count == 5, @"the named files are listed");
+            for (NSString *name in listed) {
+                // as wq_copy_contents_impl and wq_copy_entry install a copy: made aside, renamed into place
+                for (NSString *into in @[exact, rewritten]) {
+                    NSString *aside = [into stringByAppendingPathComponent:@".aside"];
+                    [fm copyItemAtPath:[from stringByAppendingPathComponent:name] toPath:aside error:nil];
+                    NSString *destination = [into stringByAppendingPathComponent:name];
+                    rename(aside.fileSystemRepresentation, into == exact ? WQMExactPath(destination) : destination.fileSystemRepresentation);
+                }
+            }
+            NSArray<NSString *> *source = WQAppsSupportCompleteTreePaths(from, nil, NULL);
+            WQMAssert([WQAppsSupportCompleteTreePaths(exact, nil, NULL) isEqualToArray:source], @"entries installed under exact names are listed as their source is");
+            BOOL there = NO;
+            NSString *signature = WQAppsSupportTreeContentSignature(from, &there, NULL);
+            WQMAssert(signature && [WQAppsSupportTreeContentSignature(exact, &there, NULL) isEqualToString:signature],
+                      @"and the copy has the content signature of its source");
+            // Why it matters: through -fileSystemRepresentation the same copy is another tree.
+            WQMAssert(![WQAppsSupportCompleteTreePaths(rewritten, nil, NULL) isEqualToArray:source] &&
+                      ![WQAppsSupportTreeContentSignature(rewritten, &there, NULL) isEqualToString:signature],
+                      @"through -fileSystemRepresentation the names are rewritten and the signature differs (this is what WQMExactPath avoids)");
+            [fm removeItemAtPath:names error:nil];
+        }
+
+        [fm removeItemAtPath:special error:nil];
     }
 
     if (gFailures) {

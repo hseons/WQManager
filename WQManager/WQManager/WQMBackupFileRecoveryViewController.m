@@ -2,6 +2,8 @@
 #import "WQMBackupFileRecovery.h"
 #import "WQMBackupStore.h"
 #import "WQMFilePreviewViewController.h"
+#import "WQMKeyAuthenticator.h"
+#import "WQMKeyStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMOperationStore.h"
@@ -34,6 +36,9 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
     NSURL *_exportFile;
     WQMBackupFileVersion *_exportVersion;
     NSString *_initialQuery;
+    WQMBackupRecord *_onlyBackup;
+    /// This page asked for the verification encrypted backups need: it ends it when leaving.
+    BOOL _ownsVerification;
 }
 
 - (instancetype)init
@@ -45,6 +50,13 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
 {
     self = [self init];
     if (self) _initialQuery = [query copy];
+    return self;
+}
+
+- (instancetype)initWithBackup:(WQMBackupRecord *)backup
+{
+    self = [self init];
+    if (self) _onlyBackup = backup;
     return self;
 }
 
@@ -90,6 +102,15 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
     [self loadIndex];
 }
 
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    if (self.isMovingFromParentViewController && _ownsVerification) {
+        _ownsVerification = NO;
+        [WQMKeyAuthenticator endOperation];
+    }
+}
+
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
@@ -110,10 +131,47 @@ typedef NS_ENUM(NSInteger, WQMRecoveryFileAction) {
 {
     WQMFileCatalogCancellation *cancellation = [WQMFileCatalogCancellation new];
     _indexCancellation = cancellation;
+    WQMBackupRecord *onlyBackup = _onlyBackup;
     __weak typeof(self) weakSelf = self;
     dispatch_async(_worker, ^{
-        NSArray *backups = [WQMBackupStore allBackups];
+        NSArray<WQMBackupRecord *> *backups = onlyBackup ? @[onlyBackup] : [WQMBackupStore allBackups];
+        BOOL encrypted = NO;
+        for (WQMBackupRecord *backup in backups) encrypted = encrypted || backup.encrypted;
+        if (encrypted && WQMKeyStore.verificationEnabled) {
+            // Encrypted backups are read with the key: the owner verifies once for this page.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self || cancellation.cancelled) return;
+                if (WQMKeyAuthenticator.operationActive) { [self indexBackups:backups includeEncrypted:YES cancellation:cancellation]; return; }
+                [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_BROWSE", @"查看加密的备份")
+                                                   completion:^(BOOL allowed, __unused NSError *error) {
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) { if (allowed) [WQMKeyAuthenticator endOperation]; return; }
+                    self->_ownsVerification = allowed;
+                    [self indexBackups:backups includeEncrypted:allowed cancellation:cancellation];
+                }];
+            });
+            return;
+        }
         WQMBackupFileRecovery *index = [WQMBackupFileRecovery indexBackups:backups cancellation:cancellation];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || cancellation.cancelled) return;
+            self->_index = index;
+            [self applyQuery];
+        });
+    });
+}
+
+/// Without the verification, encrypted backups are left out of the index.
+- (void)indexBackups:(NSArray<WQMBackupRecord *> *)backups includeEncrypted:(BOOL)includeEncrypted
+        cancellation:(WQMFileCatalogCancellation *)cancellation
+{
+    NSArray<WQMBackupRecord *> *chosen = includeEncrypted ? backups
+        : [backups filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"encrypted == NO"]];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(_worker, ^{
+        WQMBackupFileRecovery *index = [WQMBackupFileRecovery indexBackups:chosen cancellation:cancellation];
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || cancellation.cancelled) return;

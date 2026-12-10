@@ -298,7 +298,7 @@ static NSString *WQMToolsSignedBytes(long long change)
     return card;
 }
 
-/// "微信 变大最多  +820 MB ›" on a soft grey capsule inside the card.
+/// "社交 变大最多  +820 MB ›" on a soft grey capsule inside the card.
 - (UIView *)growthLine
 {
     WQMToolControl *line = [WQMToolControl new];

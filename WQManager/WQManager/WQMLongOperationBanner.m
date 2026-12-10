@@ -48,6 +48,7 @@ static BOOL WQMBannerHidesSpinner(void) { return NO; }
 @property (nonatomic) NSUInteger presentationGeneration;
 @property (nonatomic) BOOL expanded;
 @property (nonatomic) BOOL stopping;
+@property (nonatomic) BOOL quiet;
 
 @end
 
@@ -60,6 +61,27 @@ static BOOL WQMBannerHidesSpinner(void) { return NO; }
     if (WQMLongOperationBanner.shared.isBusy) return NO;
     [WQMLongOperationBanner.shared showWithTitle:title status:status cancelHandler:cancelHandler];
     return YES;
+}
+
++ (BOOL)tryClaimQuietOperation
+{
+    NSAssert(NSThread.isMainThread, @"claimed on the main thread");
+    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    if (banner.isBusy) return NO;
+    banner.busy = YES;
+    banner.quiet = YES;
+    return YES;
+}
+
+- (void)releaseQuietOperation
+{
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self releaseQuietOperation]; });
+        return;
+    }
+    if (!self.quiet) return;
+    self.quiet = NO;
+    self.busy = NO;
 }
 
 + (BOOL)startOperationWithTitle:(NSString *)title

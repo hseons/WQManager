@@ -7,6 +7,7 @@
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
 #import "WQMSettingsViewController.h"
+#import "WQMBackupStorageViewController.h"
 #import "WQMTheme.h"
 
 @interface WQMMainTabBarController () {
@@ -42,7 +43,7 @@
 
     WQMCleanerViewController *cleanerRoot = [WQMCleanerViewController new];
 #if DEBUG
-    // UI 冒烟用：直接落到某个 App 的清理页，验证「清理 · 微信」的聚焦形态。
+    // UI 冒烟用：直接落到某个 App 的清理页，验证「清理 · 社交」的聚焦形态。
     NSString *fixtureCleanerApp = NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_APP"];
     if (fixtureCleanerApp.length) {
         WQMAppModel *fixture = [[WQMAppModel alloc] initWithBundleIdentifier:fixtureCleanerApp
@@ -207,6 +208,16 @@ shouldSelectViewController:(UIViewController *)viewController
         WQMBackupsViewController *backups = navigation.viewControllers.firstObject;
         [backups presentImportPicker];
     });
+}
+
+- (void)openBackupStorageSettings
+{
+    UINavigationController *navigation = self.viewControllers.lastObject;
+    self.selectedViewController = navigation;
+    [navigation popToRootViewControllerAnimated:NO];
+    UIViewController *page = [WQMBackupStorageViewController new];
+    page.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+    [navigation pushViewController:page animated:YES];
 }
 
 - (UINavigationController *)settingsNavigationController

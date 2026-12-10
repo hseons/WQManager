@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic, strong) NSDate *modifiedAt;
 @property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *identity;
+/// The content's SHA-256 when already known (an encrypted backup's file table): exact
+/// comparisons use it instead of reading the file.
+@property (nonatomic, copy, nullable) NSData *contentDigest;
 @end
 @interface WQMFileCatalog : NSObject
 @property (nonatomic, copy) NSString *root;
@@ -16,6 +19,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSArray<WQMFileEntry *> *files;
 @property (nonatomic) BOOL complete;
 @property (nonatomic) NSUInteger skippedEntries;
+/// Why `complete` is NO: the first place the scan gave up (in English, for
+/// logs). Nil for a complete catalog.
+@property (nonatomic, copy, nullable) NSString *incompleteReason;
 /// Metadata only, bounded to 50,000 files / 100,000 entries / 64 levels.
 + (instancetype)scanRoot:(NSString *)root cancellation:(WQMFileCatalogCancellation *)cancellation;
 - (NSArray<WQMFileEntry *> *)filesMatching:(NSString *)query extension:(NSString *)extension

@@ -1,4 +1,6 @@
 #import "WQMAppScanner.h"
+#import "WQMFixtureNames.h"
+#import "WQMScanConcurrency.h"
 #import "WQMPerf.h"
 #import "WQMScanHistory.h"
 #import "WQMAppModel.h"
@@ -18,8 +20,9 @@ static NSString *WQMScanDiagPath(void)
     static NSString *path;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-        path = [docs stringByAppendingPathComponent:@"scan-diag-latest.log"];
+        // It names the installed apps: kept in Caches, out of the Files app.
+        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        path = [caches stringByAppendingPathComponent:@"scan-diag-latest.log"];
     });
     return path;
 }
@@ -172,13 +175,13 @@ static NSString *WQMSeedContainerFixture(void)
     NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"];
     if ([NSFileManager.defaultManager fileExistsAtPath:root]) return root;
     unsigned long long GB = 1024ULL * 1024ULL * 1024ULL;
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/WeChat Files/chat.db"], 2.4 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/WeChat Files/video/2026-11.mp4"], 2.1 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Work Files/chat.db"], 2.4 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Work Files/video/2026-11.mp4"], 2.1 * GB);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Download/books.epub"], 620 * 1024 * 1024);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WeChatMM/video/moments.mp4"], 4.3 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WeChatMM/image/stickers.zip"], 1.5 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WorkMedia/video/moments.mp4"], 4.3 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WorkMedia/image/stickers.zip"], 1.5 * GB);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Caches/player.buffer"], 1.1 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Preferences/com.tencent.xin.plist"], 12 * 1024);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Preferences/com.example.social.plist"], 12 * 1024);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"tmp/upload.part"], 780 * 1024 * 1024);
     NSString *json = @"{\n  \"account\": \"wx_1024\",\n  \"nickname\": \"木木\",\n  \"theme\": \"dark\",\n"
                       "  \"sync\": { \"enabled\": true, \"interval\": 30, \"lastAt\": \"2026-11-13T09:29:00Z\" },\n"
@@ -204,12 +207,12 @@ static dispatch_queue_t WQMScanQueue(void)
 {
     WQMAppModel *snapshot = [app snapshotCopy];
     dispatch_async(WQMScanQueue(), ^{
-        int fd = WQMOpenAppContainer(snapshot);
+        int fd = WQMBorrowAppContainer(snapshot);
         BOOL valid = fd >= 0;
         if (valid) close(fd);
         unsigned long long bytes = 0;
         WQMeasureResult measured = valid ? wq_measure_tree(snapshot.containerPath, cancellation, &bytes) : WQMeasureResultLimited;
-        wq_drop_grant(snapshot.containerPath);
+        if (valid) wq_grant_release(snapshot.containerPath);
         snapshot.dataSize = bytes;
         snapshot.sizeKnown = valid && measured == WQMeasureResultKnown;
         snapshot.accessAvailable = valid;
@@ -264,10 +267,10 @@ static dispatch_queue_t WQMScanQueue(void)
                 [NSThread sleepForTimeInterval:0.1];
             }
             NSArray<NSArray *> *fixtures = @[
-                @[@"微信", @"com.tencent.xin", @(12884901888ULL)],
+                @[@"社交", @"com.example.social", @(12884901888ULL)],
                 @[@"照片", @"com.apple.mobileslideshow", @(8697308774ULL)],
-                @[@"剪映", @"com.lemon.lv", @(4939212390ULL)],
-                @[@"抖音", @"com.ss.iphone.ugc.Aweme", @(3758096384ULL)],
+                @[@"剪辑", @"com.example.editor", @(4939212390ULL)],
+                @[@"短视频", @"com.example.video", @(3758096384ULL)],
                 @[@"文件", @"com.apple.DocumentsApp", @(2473901162ULL)],
             ];
             NSMutableArray<WQMAppModel *> *apps = [NSMutableArray new];
@@ -276,7 +279,7 @@ static dispatch_queue_t WQMScanQueue(void)
             for (NSArray *fixture in fixtures) {
                 WQMAppModel *app = [[WQMAppModel alloc]
                     initWithBundleIdentifier:fixture[1]
-                                displayName:fixture[0]
+                                displayName:WQMFixtureName(fixture[0])
                               containerPath:(apps.count == 0
                                              ? WQMSeedContainerFixture()
                                              : [@"/private/var/mobile/Containers/Data/Application/"
@@ -384,18 +387,26 @@ static dispatch_queue_t WQMScanQueue(void)
         NSMutableArray<WQMAppModel *> *apps = [NSMutableArray arrayWithCapacity:containers.count];
         NSMutableArray<WQMAppModel *> *deferred = [NSMutableArray new];
         NSUInteger limited = 0;
-        NSUInteger index = 0;
+        // Several apps are read at once (WQMScanWidth): the grant, label and size of
+        // one app do not depend on another's. Everything shared below is changed
+        // under `gate`; the list is still sorted at the end.
+        NSObject *gate = [NSObject new];
+        __block NSUInteger reached = 0;
+        __block BOOL stopped = NO;
+        NSUInteger width = WQMScanWidth();
+        BOOL (^shouldStop)(void) = ^BOOL {
+            if (cancellation.isCancelled) return YES;
+            @synchronized (gate) { return stopped; }
+        };
 
-        for (NSString *container in containers) {
-            if (cancellation.isCancelled) {
-                result.cancelled = YES;
-                break;
-            }
-            index++;
-            if ([[container stringByResolvingSymlinksInPath] isEqualToString:home]) continue;
-
+        WQMRunConcurrently(containers.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+            NSString *container = containers[offset];
+            NSUInteger index = offset + 1;
+            if ([[container stringByResolvingSymlinksInPath] isEqualToString:home]) return;
+            NSUInteger position;
+            @synchronized (gate) { position = ++reached; }
             report([NSString stringWithFormat:WQML(@"SCAN_READING_PROGRESS", @"正在读取 %lu/%lu…"),
-                    (unsigned long)index, (unsigned long)containers.count]);
+                    (unsigned long)position, (unsigned long)containers.count]);
 
             WQM_PERF_BEGIN(perfItem);
             CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
@@ -403,7 +414,7 @@ static dispatch_queue_t WQMScanQueue(void)
                                (unsigned long)index, (unsigned long)containers.count,
                                container.lastPathComponent]);
             WQMScanDiagSetStage(index, @"grant");
-            BOOL granted = wq_grant(container);
+            BOOL granted = wq_grant_acquire(container);
             CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagSetStage(index, @"label");
             NSString *bundleID = wq_container_label(container);
@@ -426,22 +437,26 @@ static dispatch_queue_t WQMScanQueue(void)
             app.containerInode = hasIdentity ? identity.st_ino : 0;
 
             unsigned long long bytes = 0;
+            BOOL overBudget = NO;
             WQMScanDiagSetStage(index, @"measure");
             if (granted && hasIdentity) {
-                WQMeasureBudget budget = { .maxEntries = 12000, .maxSeconds = 0.25 };
+                // Time only: with bulk listing the largest containers measured on a
+                // device take under 0.7 s, while 12,000 entries was hit by every large
+                // app, which then measured from scratch again in the deferred pass
+                // (docs/SCAN_INDEX_PLAN.md §9.7). A container still going after 1.5 s
+                // is left to the deferred pass, so it cannot hold up the list.
+                WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
                 WQMeasureResult measured = wq_measure_tree_budgeted(container, cancellation, &bytes, budget);
                 if (measured == WQMeasureResultCancelled) {
-                    wq_drop_grant(container);
-                    result.cancelled = YES;
-                    break;
+                    wq_grant_release(container);
+                    @synchronized (gate) { stopped = YES; }
+                    return;
                 }
                 app.dataSize = bytes;
                 app.sizeKnown = measured == WQMeasureResultKnown;
-                if (measured == WQMeasureResultBudgetExceeded) {
-                    // Huge or badly fragmented trees are measured after the quick
-                    // pass so one container cannot stall the whole scan.
-                    [deferred addObject:app];
-                }
+                // Huge or badly fragmented trees are measured after the quick
+                // pass so one container cannot stall the whole scan.
+                overBudget = measured == WQMeasureResultBudgetExceeded;
             } else {
                 app.sizeKnown = NO;
             }
@@ -450,7 +465,7 @@ static dispatch_queue_t WQMScanQueue(void)
             // large scans. The measurement is done, so give the token back.
             CFAbsoluteTime t3 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagSetStage(index, @"drop");
-            wq_drop_grant(container);
+            if (granted) wq_grant_release(container);
             WQMScanDiagAppend([NSString stringWithFormat:
                 @"%lu/%lu grant=%.0fms label=%.0fms measure=%.0fms ok=%d %@\n",
                 (unsigned long)index, (unsigned long)containers.count,
@@ -459,45 +474,47 @@ static dispatch_queue_t WQMScanQueue(void)
             WQM_PERF_ITEM(perfItem, @"apps.quick", bundleID ?: container.lastPathComponent,
                           @"grant %.0f label %.0f measure %.0f ms, %llu bytes%@",
                           (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, bytes,
-                          [deferred containsObject:app] ? @", over budget" : @"");
-            [apps addObject:app];
-            if (apps.count % 12 == 0) publish(apps);
-        }
-        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget",
-                       (unsigned long)apps.count, (unsigned long)deferred.count);
-        publish(apps);
+                          overBudget ? @", over budget" : @"");
+            @synchronized (gate) {
+                [apps addObject:app];
+                if (overBudget) [deferred addObject:app];
+                if (apps.count % 12 == 0) publish([apps copy]);
+            }
+        });
+        if (cancellation.isCancelled || stopped) result.cancelled = YES;
+        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget, %lu at a time",
+                       (unsigned long)apps.count, (unsigned long)deferred.count, (unsigned long)width);
+        publish([apps copy]);
 
         WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
-            NSUInteger done = 0;
-            for (WQMAppModel *app in deferred) {
-                if (cancellation.isCancelled) {
-                    result.cancelled = YES;
-                    break;
-                }
-                done++;
+            __block NSUInteger done = 0;
+            NSArray<WQMAppModel *> *large = [deferred copy];
+            WQMRunConcurrently(large.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+                WQMAppModel *app = large[offset];
+                NSUInteger position;
+                @synchronized (gate) { position = ++done; }
                 report([NSString stringWithFormat:
                         WQML(@"SCAN_DEFERRED_PROGRESS", @"正在统计大型 App %lu/%lu…"),
-                        (unsigned long)done, (unsigned long)deferred.count]);
-                @autoreleasepool {
-                    WQM_PERF_BEGIN(perfItem);
-                    NSString *path = app.containerPath;
-                    if (path.length && wq_grant(path)) {
-                        unsigned long long bytes = 0;
-                        WQMeasureResult measured = wq_measure_tree(path, cancellation, &bytes);
-                        if (measured == WQMeasureResultCancelled) {
-                            wq_drop_grant(path);
-                            result.cancelled = YES;
-                            break;
-                        }
-                        app.dataSize = bytes;
-                        app.sizeKnown = measured != WQMeasureResultLimited;
+                        (unsigned long)position, (unsigned long)large.count]);
+                WQM_PERF_BEGIN(perfItem);
+                NSString *path = app.containerPath;
+                BOOL borrowed = path.length && wq_grant_acquire(path);
+                if (borrowed) {
+                    unsigned long long bytes = 0;
+                    WQMeasureResult measured = wq_measure_tree(path, cancellation, &bytes);
+                    wq_grant_release(path);
+                    if (measured == WQMeasureResultCancelled) {
+                        @synchronized (gate) { stopped = YES; }
+                        return;
                     }
-                    if (path.length) wq_drop_grant(path);
-                    WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
+                    app.dataSize = bytes;
+                    app.sizeKnown = measured != WQMeasureResultLimited;
                 }
-                publish(apps);
-            }
+                WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
+                @synchronized (gate) { publish([apps copy]); }
+            });
+            if (cancellation.isCancelled || stopped) result.cancelled = YES;
             WQM_PERF_FLUSH(perfStage, @"apps.deferred", @"%lu apps", (unsigned long)done);
         }
 

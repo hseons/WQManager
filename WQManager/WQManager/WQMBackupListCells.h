@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "WQMAppIconView.h"
 
 @class WQMBackupRecord;
 @class WQMBackupGroup;
@@ -44,7 +45,6 @@ typedef NS_OPTIONS(NSUInteger, WQMBackupCardEdges) {
 /// The head of an app's card: icon, name, count and latest time, total size.
 @interface WQMBackupGroupHeaderCell : WQMBackupCardRowCell
 - (void)configureWithGroup:(WQMBackupGroup *)group;
-- (void)refreshIcon;
 /// The total has just changed: it swells and flashes purple for a moment.
 - (void)pulseSize;
 @end
@@ -75,7 +75,6 @@ typedef NS_OPTIONS(NSUInteger, WQMBackupCardEdges) {
 /// kind as a badge on the icon, the app's name and the size.
 @interface WQMBackupTimelineCell : WQMBackupCardRowCell
 - (void)configureWithBackup:(WQMBackupRecord *)backup timeOnly:(BOOL)timeOnly;
-- (void)refreshIcon;
 @end
 
 /// A small grey heading over the rows: a day in the timeline.
@@ -91,11 +90,11 @@ typedef NS_OPTIONS(NSUInteger, WQMBackupCardEdges) {
 /// An app icon on a round disc.
 @interface WQMBackupIconDisc : UIView
 - (instancetype)initWithDiameter:(CGFloat)diameter iconSide:(CGFloat)side;
-@property (nonatomic, strong, readonly) UIImageView *iconView;
+@property (nonatomic, strong, readonly) WQMAppIconView *iconView;
+/// Shows the app's icon (the letter tile until it is found) and keeps it up to date.
 - (void)setBundleIdentifier:(nullable NSString *)bundleIdentifier displayName:(nullable NSString *)displayName;
 /// Like setBundleIdentifier:displayName:, but a loading icon shows a shimmering
-/// skeleton instead of a letter tile, and with `animated` the icon pops in when
-/// it replaces the skeleton on screen. A cached icon just shows.
+/// skeleton instead of a letter tile, and it pops in when it arrives on screen.
 - (void)showIconForBundleIdentifier:(nullable NSString *)bundleIdentifier
                         displayName:(nullable NSString *)displayName
                            animated:(BOOL)animated;

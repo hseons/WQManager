@@ -23,7 +23,7 @@ FOUNDATION_EXPORT NSString *WQMAppSortSummary(WQMAppSortOrder order);
 @interface WQMAppsTile : UIControl
 /// The figure or headline, e.g. "+104.86 MB" or "185 份备份".
 @property (nonatomic, strong, readonly) UILabel *titleLabel;
-/// What it is, e.g. "空间变化 · 微信最多".
+/// What it is, e.g. "空间变化 · 社交最多".
 @property (nonatomic, strong, readonly) UILabel *detailLabel;
 - (instancetype)initWithSymbol:(NSString *)symbol tinted:(BOOL)tinted;
 - (void)updateFonts;

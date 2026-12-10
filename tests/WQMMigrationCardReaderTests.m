@@ -18,6 +18,8 @@ static void Check(BOOL ok, NSString *message)
 // The privileged access bridge is not exercised here; the linked services only need
 // these to resolve at link time.
 BOOL wq_grant(NSString *path) { return YES; }
+BOOL wq_grant_acquire(NSString *path) { return YES; }
+void wq_grant_release(NSString *path) { }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return @"com.fixture.card"; }
 int wq_process_id_for_bundle(NSString *bundleID) { return 0; }
@@ -94,9 +96,21 @@ static NSData *GIFWithCode(NSString *code, NSUInteger frames, NSUInteger codeFra
 }
 
 int main(void) { @autoreleasepool {
-    NSString *code = [WQMMigrationCode codeWithDownloadURL:LocalLink() digest:kDigest];
+    NSMutableData *transferKey = [NSMutableData dataWithLength:32];
+    for (NSUInteger i = 0; i < 32; i++) ((uint8_t *)transferKey.mutableBytes)[i] = (uint8_t)(i * 37 + 11);
+    NSString *code = [WQMMigrationCode codeWithDownloadURL:LocalLink() digest:kDigest transferKey:transferKey];
     Check(code.length > 0, @"the fixture link makes a transfer code");
     if (!code.length) { fprintf(stderr, "cannot continue without a code\n"); return 1; }
+
+    // A 0.7.0 code (no transfer key) is still found in a photo, so the receive screen can say
+    // the sending phone needs an update instead of finding nothing.
+    NSURLComponents *legacy = [NSURLComponents new];
+    legacy.scheme = @"wqmanager";
+    legacy.host = @"receive";
+    legacy.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:LocalLink().absoluteString],
+                          [NSURLQueryItem queryItemWithName:@"sha256" value:kDigest]];
+    Check([[WQMMigrationCardReader codeInImageData:PNGForText(legacy.string, 10)] isEqual:legacy.string] &&
+          [WQMMigrationCode isLegacyCode:legacy.string], @"a 0.7.0 code in a photo is read back, recognised as old");
 
     // A full-size screenshot of the sender screen.
     NSData *screenshot = PNGForText(code, 10);

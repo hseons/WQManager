@@ -253,7 +253,7 @@
         BOOL fixture = NO;
 #if DEBUG
         fixture = [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
-            [app.bundleIdentifier isEqual:@"com.tencent.xin"] &&
+            [app.bundleIdentifier isEqual:@"com.example.social"] &&
             [app.containerPath isEqual:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"]];
         if (fixture) root = app.containerPath.stringByDeletingLastPathComponent;
 #endif

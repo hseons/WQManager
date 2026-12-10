@@ -9,6 +9,7 @@
     NSDictionary<NSString *, WQMAppModel *> *_currentApps;
 }
 @synthesize scope = _scope;
+@synthesize encrypt = _encrypt;
 - (instancetype)initWithExecutor:(WQMBackupQueueExecutor)executor
 {
     return [self initWithExecutor:executor storagePath:nil];
@@ -22,6 +23,8 @@
             [stored[@"Jobs"] isKindOfClass:NSArray.class] && [stored[@"Jobs"] count] <= 2000 &&
             ([stored[@"Scope"] integerValue] == WQMBackupScopeQuick || [stored[@"Scope"] integerValue] == WQMBackupScopeFull)) {
             _scope = [stored[@"Scope"] integerValue];
+            // Absent in queues saved before encryption existed: those batches were plain.
+            _encrypt = [stored[@"Encrypt"] isKindOfClass:NSNumber.class] && [stored[@"Encrypt"] boolValue];
             NSMutableArray *jobs = [NSMutableArray new]; NSMutableSet *seen = [NSMutableSet new];
             for (id value in stored[@"Jobs"]) {
                 if (![value isKindOfClass:NSDictionary.class]) continue;
@@ -35,7 +38,10 @@
                 job.app = [[WQMAppModel alloc] initWithBundleIdentifier:bundle displayName:name containerPath:@"" dataSize:0];
                 job.app.accessAvailable = NO; job.app.identityKnown = NO;
                 job.status = state.integerValue == WQMBackupJobRunning ? WQMBackupJobInterrupted : state.integerValue;
-                job.message = @""; [jobs addObject:job];
+                job.message = [value[@"Message"] isKindOfClass:NSString.class] ? value[@"Message"] : @"";
+                if ([value[@"Bytes"] isKindOfClass:NSNumber.class]) job.bytes = [value[@"Bytes"] unsignedLongLongValue];
+                if ([value[@"Seconds"] isKindOfClass:NSNumber.class]) job.seconds = MAX(0, [value[@"Seconds"] doubleValue]);
+                [jobs addObject:job];
             }
             _jobs = jobs;
         }
@@ -46,9 +52,12 @@
 {
     if (!_storagePath) return YES;
     NSMutableArray *jobs = [NSMutableArray new];
-    for (WQMBackupJob *job in _jobs) [jobs addObject:@{@"BundleID":job.app.bundleIdentifier, @"Name":job.app.displayName, @"Status":@(job.status)}];
+    for (WQMBackupJob *job in _jobs) {
+        [jobs addObject:@{@"BundleID":job.app.bundleIdentifier, @"Name":job.app.displayName, @"Status":@(job.status),
+                          @"Message":job.message ?: @"", @"Bytes":@(job.bytes), @"Seconds":@(job.seconds)}];
+    }
     NSError *error;
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Format":@1, @"Scope":@(_scope), @"Jobs":jobs} format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Format":@1, @"Scope":@(_scope), @"Encrypt":@(_encrypt), @"Jobs":jobs} format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
     BOOL ok = data && [NSFileManager.defaultManager createDirectoryAtPath:_storagePath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] && [data writeToFile:_storagePath options:NSDataWritingAtomic error:&error];
     _persistenceError = ok ? nil : error.localizedDescription ?: WQML(@"BATCH_SAVE_FAILED", @"任务记录保存失败");
     return ok;
@@ -91,6 +100,10 @@
 }
 - (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope
 {
+    return [self startApps:apps scope:scope encrypt:NO];
+}
+- (BOOL)startApps:(NSArray<WQMAppModel *> *)apps scope:(NSInteger)scope encrypt:(BOOL)encrypt
+{
     NSAssert(NSThread.isMainThread, @"Queue is main-thread owned");
     if (_running || !apps.count || apps.count > 2000 || (scope != WQMBackupScopeQuick && scope != WQMBackupScopeFull)) return NO;
     NSMutableSet *seen = [NSMutableSet new];
@@ -102,23 +115,38 @@
         [jobs addObject:job];
     }
     if (!jobs.count) return NO;
-    _jobs = jobs; _scope = scope;
+    _jobs = jobs; _scope = scope; _encrypt = encrypt;
     if (![self persist]) return NO;
     _running = YES;
     [self next]; return YES;
 }
 - (BOOL)retryFailures
 {
+    return [self retryFailuresOf:nil];
+}
+- (BOOL)retryFailuresOf:(NSSet<NSString *> *)bundleIdentifiers
+{
     NSAssert(NSThread.isMainThread, @"Queue is main-thread owned");
     if (_running) return NO;
     BOOL found = NO;
     for (WQMBackupJob *job in _jobs) {
         if (job.status != WQMBackupJobFailed) continue;
-        job.status = WQMBackupJobPending; job.message = @""; found = YES;
+        if (bundleIdentifiers && ![bundleIdentifiers containsObject:job.app.bundleIdentifier]) continue;
+        job.status = WQMBackupJobPending; job.message = @""; job.bytes = 0; job.seconds = 0; found = YES;
     }
     if (!found || ![self persist]) return NO;
     _running = YES; [self next]; return YES;
 }
+#if DEBUG
+- (void)setJobsForUIChecks:(NSArray<WQMBackupJob *> *)jobs running:(BOOL)running suspended:(BOOL)suspended encrypt:(BOOL)encrypt
+{
+    _jobs = [jobs copy];
+    _running = running;
+    _suspended = suspended;
+    _encrypt = encrypt;
+    _scope = WQMBackupScopeQuick;
+}
+#endif
 - (void)stopRemaining
 {
     NSAssert(NSThread.isMainThread, @"Queue is main-thread owned");
@@ -157,17 +185,20 @@
         if (self.didChange) self.didChange(); if (self.didFinish) self.didFinish(); return;
     }
     if (self.didChange) self.didChange();
+    NSDate *started = NSDate.date;
     _executor(next.app, _scope, ^(NSString *message) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (next.status != WQMBackupJobRunning) return;
             next.message = message;
             if (self.didChange) self.didChange();
         });
-    }, ^(BOOL success, NSString *message) {
+    }, ^(BOOL success, NSString *message, unsigned long long bytes) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (next.status != WQMBackupJobRunning) return;
             next.status = success ? WQMBackupJobSucceeded : WQMBackupJobFailed;
             next.message = message ?: @"";
+            next.bytes = success ? bytes : 0;
+            next.seconds = -started.timeIntervalSinceNow;
             if (![self persist]) { self->_running = NO; if (self.didFinish) self.didFinish(); return; }
             if (self.didChange) self.didChange();
             [self next];

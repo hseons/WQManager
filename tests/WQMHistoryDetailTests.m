@@ -26,8 +26,8 @@ static WQMOperationRecord *WQMMakeRecord(WQMOperationKind kind, WQMOperationStat
     record.identifier = [[NSUUID UUID] UUIDString];
     record.kind = kind;
     record.status = status;
-    record.appName = @"微信";
-    record.bundleIdentifier = @"com.tencent.xin";
+    record.appName = @"社交";
+    record.bundleIdentifier = @"com.example.social";
     record.startedAt = [NSDate dateWithTimeIntervalSince1970:1765000000];
     record.finishedAt = [record.startedAt dateByAddingTimeInterval:42];
     return record;
@@ -80,7 +80,7 @@ int main(void)
     @autoreleasepool {
         // 1. 备份成功、备份还在：主操作是查看，其次导出。
         WQMOperationRecord *backup = WQMMakeRecord(WQMOperationKindBackup, WQMOperationStatusSuccess);
-        backup.backupPath = @"/var/mobile/Backups/wechat-1";
+        backup.backupPath = @"/var/mobile/Backups/chat-1";
         backup.bytes = 1024 * 1024;
         WQMAssertActions(backup, YES, NO,
                          @[@(WQMHistoryDetailActionViewBackup), @(WQMHistoryDetailActionExportBackup)],
@@ -97,7 +97,7 @@ int main(void)
 
         // 3. 恢复成功：先看恢复前的安全备份，再打开 App。
         WQMOperationRecord *restore = WQMMakeRecord(WQMOperationKindRestore, WQMOperationStatusSuccess);
-        restore.safetyBackupPath = @"/var/mobile/Backups/wechat-safety";
+        restore.safetyBackupPath = @"/var/mobile/Backups/chat-safety";
         WQMAssertActions(restore, NO, YES,
                          @[@(WQMHistoryDetailActionViewSafetyBackup), @(WQMHistoryDetailActionOpenApp)],
                          @"恢复成功且安全备份在");
@@ -119,7 +119,7 @@ int main(void)
 
         // 5. 失败记录：有备份就先看失败时留下的备份，并且永远能复制错误原文。
         WQMOperationRecord *failure = WQMMakeRecord(WQMOperationKindRestore, WQMOperationStatusFailure);
-        failure.backupPath = @"/var/mobile/Backups/wechat-2";
+        failure.backupPath = @"/var/mobile/Backups/chat-2";
         failure.errorMessage = @"无法读取备份清单：文件不存在";
         WQMAssertActions(failure, YES, NO,
                          @[@(WQMHistoryDetailActionReviewFailure), @(WQMHistoryDetailActionCopyError)],
@@ -166,7 +166,7 @@ int main(void)
 
         // 进行中 / 已取消：结果还没落定或没有结果对象，等状态变了再给按钮。
         WQMOperationRecord *running = WQMMakeRecord(WQMOperationKindBackup, WQMOperationStatusRunning);
-        running.backupPath = @"/var/mobile/Backups/wechat-3";
+        running.backupPath = @"/var/mobile/Backups/chat-3";
         WQMAssertActions(running, YES, NO, @[], @"进行中不给动作");
         WQMOperationRecord *cancelled = WQMMakeRecord(WQMOperationKindDeleteFiles, WQMOperationStatusCancelled);
         WQMAssertActions(cancelled, NO, NO, @[], @"已取消不给动作");
@@ -179,7 +179,7 @@ int main(void)
         WQMAssertActions(cleaned, NO, NO, @[@(WQMHistoryDetailActionOpenCleaner)], @"清理缓存成功");
         // 导入成功和备份成功一样，只是「查看这份备份」。
         WQMOperationRecord *imported = WQMMakeRecord(WQMOperationKindImport, WQMOperationStatusSuccess);
-        imported.backupPath = @"/var/mobile/Backups/wechat-4";
+        imported.backupPath = @"/var/mobile/Backups/chat-4";
         WQMAssertActions(imported, YES, NO,
                          @[@(WQMHistoryDetailActionViewBackup), @(WQMHistoryDetailActionExportBackup)],
                          @"导入成功");

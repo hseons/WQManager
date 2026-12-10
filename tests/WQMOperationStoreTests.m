@@ -18,8 +18,8 @@ int main(void)
         [WQMOperationStore clear];
 
         WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindBackup
-                                                               appName:@"微信"
-                                                      bundleIdentifier:@"com.tencent.xin"];
+                                                               appName:@"社交"
+                                                      bundleIdentifier:@"com.example.social"];
         WQMAssert(record != nil, @"begin should return a record");
         WQMAssert([WQMOperationStore allOperations].count == 1, @"running record should persist");
         // The store keeps snapshots: a worker's record reaches it only through
@@ -28,7 +28,7 @@ int main(void)
         WQMAssert([WQMOperationStore allOperations].firstObject.scope.length == 0,
                   @"a record being filled in is not visible before updateRecord");
         [WQMOperationStore allOperations].firstObject.appName = @"changed outside";
-        WQMAssert([[WQMOperationStore allOperations].firstObject.appName isEqualToString:@"微信"],
+        WQMAssert([[WQMOperationStore allOperations].firstObject.appName isEqualToString:@"社交"],
                   @"records handed out are copies");
         record.status = WQMOperationStatusSuccess;
         record.finishedAt = NSDate.date;
@@ -41,14 +41,14 @@ int main(void)
         WQMAssert(loaded.count == 1, @"record should reload from disk");
         WQMAssert(loaded.firstObject.status == WQMOperationStatusSuccess, @"status should round-trip");
         WQMAssert(loaded.firstObject.bytes == 1024, @"byte count should round-trip");
-        WQMAssert([loaded.firstObject.bundleIdentifier isEqualToString:@"com.tencent.xin"],
+        WQMAssert([loaded.firstObject.bundleIdentifier isEqualToString:@"com.example.social"],
                   @"bundle id should round-trip");
 
         // A record left Running by a crashed previous process must not stay
         // "Running" forever after the next launch.
         WQMOperationRecord *stale = [WQMOperationStore beginOperation:WQMOperationKindExport
-                                                              appName:@"微信"
-                                                     bundleIdentifier:@"com.tencent.xin"];
+                                                              appName:@"社交"
+                                                     bundleIdentifier:@"com.example.social"];
         WQMAssert(stale.status == WQMOperationStatusRunning, @"new record starts as running");
         [WQMOperationStore setStorageRootForTesting:root];
         WQMOperationRecord *recovered = [WQMOperationStore allOperations].firstObject;
@@ -73,8 +73,8 @@ int main(void)
 
         // 回收站还原新增的操作类型必须能落盘、并显示成「还原文件」。
         WQMOperationRecord *restored = [WQMOperationStore beginOperation:WQMOperationKindRestoreFiles
-                                                                appName:@"微信"
-                                                       bundleIdentifier:@"com.tencent.xin"];
+                                                                appName:@"社交"
+                                                       bundleIdentifier:@"com.example.social"];
         restored.scope = @"/Documents/report.pdf";
         restored.safetyBackupPath = @"/tmp/trash/session/report.pdf";
         restored.bytes = 2048;

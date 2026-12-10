@@ -13,6 +13,11 @@
 //
 
 #import "WQAccess.h"
+#import <UIKit/UIKit.h>
+#import "WQMBackupStorage.h"
+#import "WQMFileCopy.h"
+#import "WQGrantTable.h"
+#import "WQBulkListing.h"
 #import "WQMPerf.h"
 #import "WQCore.h"
 #import "WQAccessSafety.h"
@@ -253,10 +258,25 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
     if (![files createDirectoryAtPath:libraryPath withIntermediateDirectories:YES attributes:nil error:nil]) return -4;
     int library = WQOpenDirectoryNoLinks(libraryPath);
     if (library < 0) return -4;
+    // A process suspended while it holds a file lock in a shared container is killed
+    // by the system (0xdead10cc): ask for a moment more until the lock is released.
+    // This only covers the lock, not the work around it.
+    __block UIBackgroundTaskIdentifier hold = UIBackgroundTaskInvalid;
+    hold = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"WQManager caches lock" expirationHandler:^{
+        UIBackgroundTaskIdentifier expired = hold;
+        hold = UIBackgroundTaskInvalid;
+        if (expired != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:expired];
+    }];
+    void (^release)(void) = ^{
+        UIBackgroundTaskIdentifier ending = hold;
+        hold = UIBackgroundTaskInvalid;
+        if (ending != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:ending];
+    };
     int lock = WQOpenRegularAt(library, ".wq-caches-lock", O_RDWR | O_CREAT, 0600);
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) {
         if (lock >= 0) close(lock);
         close(library);
+        release();
         return -4;
     }
     int64_t handle = -4;
@@ -276,12 +296,14 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
         }
         close(lock);
         close(library);
+        release();
     }
     return handle;
 }
 
-static NSMutableDictionary<NSString *, NSNumber *> *gGrants;
-static NSMutableArray<NSString *> *gGrantOrder;   // oldest first
+// Which paths hold a grant, in what order, and how many borrows each has; a
+// borrowed grant is neither dropped nor evicted (WQGrantTable).
+static WQGrantTable *gGrantTable;
 // The kernel limits how many sandbox extensions a process may hold. Keep a
 // bounded working set and release the oldest; released paths are simply
 // granted again when they are next used.
@@ -324,25 +346,17 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     if (systemError) *systemError = 0;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        gGrants = [NSMutableDictionary new];
-        gGrantOrder = [NSMutableArray new];
+        gGrantTable = [[WQGrantTable alloc] initWithLimit:kMaxGrants
+                                           releaseHandler:^(int64_t handle) { wq_release_handle(handle); }];
         gGrantLock = [NSRecursiveLock new];
     });
     NSString *key = wq_norm(path);
     [gGrantLock lock];
-    NSNumber *known = gGrants[key];
-    if (known != nil) {
-        [gGrantOrder removeObject:key];   // most recently used goes last
-        [gGrantOrder addObject:key];
+    if ([gGrantTable touch:key]) {   // most recently used goes last
         [gGrantLock unlock];
         return YES;
     }
-    while (gGrantOrder.count >= kMaxGrants) {
-        NSString *oldest = gGrantOrder.firstObject;
-        wq_release_handle(gGrants[oldest].longLongValue);
-        [gGrants removeObjectForKey:oldest];
-        [gGrantOrder removeObjectAtIndex:0];
-    }
+    [gGrantTable makeRoom];
     struct stat st;
     if (lstat(key.fileSystemRepresentation, &st) != 0) {
         if (failureCode) *failureCode = -11;
@@ -353,7 +367,7 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
-    // 27.0.1 with an AltStore app group): check, and then try the other flags.
+    // 27.0.1 with a sideloading tool's app group): check, and then try the other flags.
     // The set that works is remembered for the rest of the run.
     static int preferAlt = -1;
     BOOL altFirst = preferAlt >= 0 ? (BOOL)preferAlt : !wq_system_areas_reachable();
@@ -391,27 +405,50 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
         if (usedAlt != !wq_system_areas_reachable())
             wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
     }
-    if (handle >= 0) {  // failures are retried next time
-        gGrants[key] = @(handle);
-        [gGrantOrder addObject:key];
-    }
+    if (handle >= 0) [gGrantTable store:handle forKey:key];  // failures are retried next time
     if (handle < 0 && failureCode) *failureCode = (NSInteger)handle;
     if (handle == -10 && systemError) *systemError = EPERM;
     [gGrantLock unlock];
     return handle >= 0;
 }
 
+BOOL wq_grant_acquire(NSString *path)
+{
+    if (!wq_grant(path)) return NO;   // also creates the lock on first use
+    [gGrantLock lock];
+    // Granted again under the lock (a no-op when held), so the grant cannot be
+    // dropped between the check and the borrow. It may be one made elsewhere;
+    // borrowing it keeps it until the matching wq_grant_release. A path that
+    // needed no grant is not in the table, and its release is a no-op.
+    BOOL granted = wq_grant(path);
+    if (granted) [gGrantTable borrow:wq_norm(path)];
+    [gGrantLock unlock];
+    return granted;
+}
+
+void wq_grant_release(NSString *path)
+{
+    if (!gGrantLock) return;
+    [gGrantLock lock];
+    [gGrantTable giveBack:wq_norm(path)];
+    [gGrantLock unlock];
+}
+
+NSUInteger wq_grant_borrow_count(NSString *path)
+{
+    if (!gGrantLock) return 0;
+    [gGrantLock lock];
+    NSUInteger borrows = [gGrantTable borrowsForKey:wq_norm(path)];
+    [gGrantLock unlock];
+    return borrows;
+}
+
 void wq_drop_grant(NSString *path)
 {
     if (!gGrantLock) return;
-    NSString *key = wq_norm(path);
     [gGrantLock lock];
-    NSNumber *handle = gGrants[key];
-    if (handle != nil) {
-        wq_release_handle(handle.longLongValue);
-        [gGrants removeObjectForKey:key];
-        [gGrantOrder removeObject:key];
-    }
+    // Someone is still using it: the last wq_grant_release releases it.
+    [gGrantTable drop:wq_norm(path)];
     [gGrantLock unlock];
 }
 
@@ -449,8 +486,7 @@ NSString *wq_app_backup_root(void)
 #ifdef WQ_ACCESS_TESTING
     if (wq_test_app_backup_root) return wq_test_app_backup_root;
 #endif
-    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    return [docs stringByAppendingPathComponent:@"AppBackups"];
+    return WQMBackupStorage.libraryPath;
 }
 
 BOOL wq_is_backup_storage_path(NSString *path)
@@ -461,6 +497,14 @@ BOOL wq_is_backup_storage_path(NSString *path)
     NSString *appRoot = WQCanonicalVarPath(wq_app_backup_root());
     if (fileRoot.length) [roots addObject:fileRoot];
     if (appRoot.length) [roots addObject:appRoot];
+#ifndef WQ_ACCESS_TESTING
+    // The library's other place, journals, staging, the recycle bin, keys, and
+    // where 0.7.0 kept them.
+    for (NSString *root in WQMBackupStorage.protectedRoots) {
+        NSString *canonical = WQCanonicalVarPath(root);
+        if (canonical.length) [roots addObject:canonical];
+    }
+#endif
     for (NSString *root in roots) {
         if ([original isEqualToString:root] || [original hasPrefix:[root stringByAppendingString:@"/"]]) return YES;
     }
@@ -1557,51 +1601,26 @@ WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *canc
     if (!S_ISDIR(st.st_mode)) return WQMeasureResultLimited;
     if (![NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) wq_grant(dir);
 
-    NSURL *root = [NSURL fileURLWithPath:dir isDirectory:YES];
-    NSArray<NSURLResourceKey> *keys = @[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey,
-                                       NSURLFileSizeKey, NSURLIsDirectoryKey];
-    __block BOOL limited = NO;
-    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
-        enumeratorAtURL:root includingPropertiesForKeys:keys options:0
-           errorHandler:^BOOL(NSURL *errorURL, NSError *error) {
-        limited = YES;
-        wq_log(@"measure: cannot enumerate %@ (%@)", errorURL.path, error.localizedDescription ?: @"unknown error");
-        return YES;
-    }];
-    if (!enumerator) return WQMeasureResultLimited;
-
-    unsigned long long total = 0;
-    unsigned long entries = 0;
-    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
-    for (NSURL *item in enumerator) {
-        if (cancellation.isCancelled) return WQMeasureResultCancelled;
-        entries++;
-        if (budget.maxEntries > 0 && entries >= budget.maxEntries) {
-            if (bytes) *bytes = total;
-            return WQMeasureResultBudgetExceeded;
-        }
-        if (budget.maxSeconds > 0 && (entries & 0x3F) == 0 &&
-            CFAbsoluteTimeGetCurrent() - started >= budget.maxSeconds) {
-            if (bytes) *bytes = total;
-            return WQMeasureResultBudgetExceeded;
-        }
-        NSNumber *isLink = nil, *isRegular = nil, *size = nil;
-        NSError *error = nil;
-        if (![item getResourceValue:&isLink forKey:NSURLIsSymbolicLinkKey error:&error] ||
-            ![item getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:&error]) {
-            limited = YES;
-            continue;
-        }
-        if (isLink.boolValue || !isRegular.boolValue) continue;
-        if (![item getResourceValue:&size forKey:NSURLFileSizeKey error:&error]) {
-            limited = YES;
-            continue;
-        }
-        total += size.unsignedLongLongValue;
+    // Listed with getattrlistbulk: many entries per system call. The system
+    // enumerator used before was slower on a device and left some files out of
+    // the total (docs/SCAN_INDEX_PLAN.md §9.1).
+    int fd = open(dir.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        wq_log(@"measure: cannot open %@ (%@)", dir, wq_errno(errno));
+        return WQMeasureResultLimited;
     }
-    if (cancellation.isCancelled) return WQMeasureResultCancelled;
+    unsigned long long total = 0;
+    WQBulkMeasureOutcome outcome = WQBulkMeasure(fd, budget.maxEntries, budget.maxSeconds,
+                                                 ^BOOL { return cancellation.isCancelled; }, &total, NULL);
+    close(fd);
+    if (cancellation.isCancelled || outcome == WQBulkMeasureStopped) return WQMeasureResultCancelled;
     if (bytes) *bytes = total;
-    return limited ? WQMeasureResultLimited : WQMeasureResultKnown;
+    if (outcome == WQBulkMeasureOverBudget) return WQMeasureResultBudgetExceeded;
+    if (outcome == WQBulkMeasureLimited) {
+        wq_log(@"measure: part of %@ could not be read", dir);
+        return WQMeasureResultLimited;
+    }
+    return WQMeasureResultKnown;
 }
 
 WQMeasureResult wq_measure_tree(NSString *dir, WQScanCancellation *cancellation, unsigned long long *bytes)
@@ -1869,8 +1888,11 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
     }
     BOOL allOk = YES;
     NSString *firstFailure = nil;
+    // Copies leave out sockets, pipes and device nodes (WQMFileCopy.h), at any depth.
+    NSFileManager *copier = WQMCopyingFileManager();
     for (NSString *name in children) {
         if ([excludedNames containsObject:name]) continue;
+        if (WQMIsSpecialFileAtPath([srcDir stringByAppendingPathComponent:name])) continue;
         if (!wq_directory_current(srcDir, source) || !wq_directory_current(dstDir, destination)) {
             allOk = NO; firstFailure = firstFailure ?: @"A copy root changed during copying"; break;
         }
@@ -1886,11 +1908,11 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
         NSString *newPath = [stagePath stringByAppendingPathComponent:@"New"];
         WQ_TREE_HOOK(@"copyReady", src);
         NSError *copyError = nil;
-        BOOL ok = wq_directory_current(stagePath, stage) && [fm copyItemAtPath:src toPath:newPath error:&copyError];
+        BOOL ok = wq_directory_current(stagePath, stage) && [copier copyItemAtPath:src toPath:newPath error:&copyError];
         if (!ok && wq_grant(src) && wq_directory_current(srcDir, source) && wq_directory_current(stagePath, stage)) {
             if (wq_remove_entry(stage, @"New", newPath, NULL, nil)) {
                 NSError *retryError = nil;
-                ok = [fm copyItemAtPath:src toPath:newPath error:&retryError];
+                ok = [copier copyItemAtPath:src toPath:newPath error:&retryError];
                 if (!ok) copyError = retryError ?: copyError;
             }
         }
@@ -1899,13 +1921,19 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
         if (ok) ok = wq_directory_current(srcDir, source) && wq_directory_current(dstDir, destination) && wq_directory_current(stagePath, stage);
         BOOL installed = NO;
         if (ok) {
+            // Under exactly the name the source has (WQMExactPath): through
+            // -fileSystemRepresentation a composed character (é, 한, が) would be
+            // stored decomposed, the copy would be listed under another name than
+            // its source, and the content signature, which covers names, would
+            // describe a tree the app never had.
+            const char *installName = WQMExactPath(name);
             struct stat previous;
-            BOOL exists = fstatat(destination, name.fileSystemRepresentation, &previous, AT_SYMLINK_NOFOLLOW) == 0;
+            BOOL exists = fstatat(destination, installName, &previous, AT_SYMLINK_NOFOLLOW) == 0;
             if (!exists && errno != ENOENT) ok = NO;
             if (ok) {
                 // Swap retains the previous destination at stage/New until the
                 // copy has completed and the new namespace has been flushed.
-                installed = renameatx_np(stage, "New", destination, name.fileSystemRepresentation, exists ? RENAME_SWAP : RENAME_EXCL) == 0;
+                installed = renameatx_np(stage, "New", destination, installName, exists ? RENAME_SWAP : RENAME_EXCL) == 0;
                 ok = installed && fsync(destination) == 0 && fsync(stage) == 0;
             }
         }
@@ -1943,26 +1971,28 @@ BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir, NSSet<
 BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
 {
     NSFileManager *fm = NSFileManager.defaultManager;
+    NSFileManager *copier = WQMCopyingFileManager();
     NSString *parent = dst.stringByDeletingLastPathComponent;
     NSString *staged = [parent stringByAppendingPathComponent:
                         [@".wq-recopy-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     NSError *error = nil;
-    BOOL copied = [fm copyItemAtPath:src toPath:staged error:&error];
+    BOOL copied = [copier copyItemAtPath:src toPath:staged error:&error];
     if (!copied && wq_grant(src)) {
         [fm removeItemAtPath:staged error:nil];
         error = nil;
-        copied = [fm copyItemAtPath:src toPath:staged error:&error];
+        copied = [copier copyItemAtPath:src toPath:staged error:&error];
     }
     if (!copied) {
         [fm removeItemAtPath:staged error:nil];
         if (errorText) *errorText = error.localizedDescription ?: wq_errno(errno);
         return NO;
     }
+    // The copy gets exactly the name asked for (WQMExactPath), as in wq_copy_contents_impl.
     struct stat existing;
-    BOOL exists = lstat(dst.fileSystemRepresentation, &existing) == 0;
+    BOOL exists = lstat(WQMExactPath(dst), &existing) == 0;
     // Swap when something is already there, so the old copy is never lost
     // before the new one is in place; then drop the old one.
-    if (renamex_np(staged.fileSystemRepresentation, dst.fileSystemRepresentation,
+    if (renamex_np(staged.fileSystemRepresentation, WQMExactPath(dst),
                    exists ? RENAME_SWAP : RENAME_EXCL) != 0) {
         if (errorText) *errorText = wq_errno(errno);
         [fm removeItemAtPath:staged error:nil];

@@ -45,23 +45,23 @@ WQManager 围绕三条工作流设计：
 
 ## 截图
 
-0.7.0 界面的 iPhone 模拟器截图，使用示例数据。图片跟随 GitHub 的浅色或深色主题显示。
+0.7.1 界面的 iPhone 模拟器截图，使用示例数据。图片跟随 GitHub 的浅色或深色主题显示。
 
 <table>
 <tr>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/home-dark.png"><img src="docs/images/screenshots/home-light.png" width="240" alt="应用"></picture><br><sub>应用</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tools-dark.png"><img src="docs/images/screenshots/tools-light.png" width="240" alt="工具"></picture><br><sub>工具</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-dark.png"><img src="docs/images/screenshots/space-changes-light.png" width="240" alt="空间变化"></picture><br><sub>空间变化</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/home-dark.png"><img src="docs/images/screenshots/zh-Hans/home-light.png" width="240" alt="应用"></picture><br><sub>应用</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/tools-dark.png"><img src="docs/images/screenshots/zh-Hans/tools-light.png" width="240" alt="工具"></picture><br><sub>工具</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/space-changes-dark.png"><img src="docs/images/screenshots/zh-Hans/space-changes-light.png" width="240" alt="空间变化"></picture><br><sub>空间变化</sub></td>
 </tr>
 <tr>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/space-changes-detail-dark.png"><img src="docs/images/screenshots/space-changes-detail-light.png" width="240" alt="空间变化详情"></picture><br><sub>空间变化详情</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/large-files-dark.png"><img src="docs/images/screenshots/large-files-light.png" width="240" alt="大文件"></picture><br><sub>大文件</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-dark.png"><img src="docs/images/screenshots/file-search-light.png" width="240" alt="搜文件"></picture><br><sub>搜文件</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/space-changes-detail-dark.png"><img src="docs/images/screenshots/zh-Hans/space-changes-detail-light.png" width="240" alt="空间变化详情"></picture><br><sub>空间变化详情</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/large-files-dark.png"><img src="docs/images/screenshots/zh-Hans/large-files-light.png" width="240" alt="大文件"></picture><br><sub>大文件</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/file-search-dark.png"><img src="docs/images/screenshots/zh-Hans/file-search-light.png" width="240" alt="搜文件"></picture><br><sub>搜文件</sub></td>
 </tr>
 <tr>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/file-search-results-dark.png"><img src="docs/images/screenshots/file-search-results-light.png" width="240" alt="搜索结果"></picture><br><sub>搜索结果</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/batch-backup-dark.png"><img src="docs/images/screenshots/batch-backup-light.png" width="240" alt="批量备份"></picture><br><sub>批量备份</sub></td>
-<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/shared-data-dark.png"><img src="docs/images/screenshots/shared-data-light.png" width="240" alt="共享数据"></picture><br><sub>共享数据</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/file-search-results-dark.png"><img src="docs/images/screenshots/zh-Hans/file-search-results-light.png" width="240" alt="搜索结果"></picture><br><sub>搜索结果</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/batch-backup-dark.png"><img src="docs/images/screenshots/zh-Hans/batch-backup-light.png" width="240" alt="批量备份"></picture><br><sub>批量备份</sub></td>
+<td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/zh-Hans/shared-data-dark.png"><img src="docs/images/screenshots/zh-Hans/shared-data-light.png" width="240" alt="共享数据"></picture><br><sub>共享数据</sub></td>
 </tr>
 </table>
 
@@ -100,6 +100,16 @@ WQManager 围绕三条工作流设计：
 - 写入前自动执行安全备份。
 - 恢复日志、写后哈希校验、失败立即回滚，以及崩溃后的手动恢复入口。
 
+### 备份加密（0.7.1）
+
+- 备份默认加密（AES-256-GCM），只有这台手机能打开：密钥由钥匙串里的一半和 App 自己文件夹里的一半合成，支持安全隔区时再包一层。选择不加密要勾选、按住 3 秒，再确认一次。
+- 可开启「打开加密备份前验证」：查看、恢复、导出前用面容 ID、触控 ID 或锁屏密码验证，同一次操作只验证一次。
+- 加密备份可以校验、浏览、预览、找回单个文件、对比；只解密用到的部分，用完即删。已有的未加密备份可以改为加密。
+- 恢复密码：手机上的密钥丢失时（换签名证书覆盖安装、钥匙串被清空、用整机备份换到新手机），用它重新打开加密备份。它和备份放在一起；删除 WQManager 会把两者一起删除。
+- 导出加密备份时设导出密码，收到的人输入它才能导入；导出未加密备份前会先问是否用密码加密。
+- 设置 › 备份存储：是否在「文件」App 中显示、是否进入 iCloud 与电脑备份（默认都不）。
+- 设置 › 备份加密：密钥、验证、恢复密码和重置密钥。
+
 ### Wi‑Fi 分享
 
 - 「备份 → 找回文件」里选择一个文件版本，再点「Wi‑Fi 分享」。接收设备可以在同一 Wi‑Fi 下扫码或用浏览器下载。
@@ -108,6 +118,7 @@ WQManager 围绕三条工作流设计：
 ### Wi‑Fi 迁移
 
 - 整包换机时，旧设备在任一备份的操作菜单选择「Wi‑Fi 迁移」。新设备进入「备份 → 导入备份 → 接收备份」，在 App 内扫码、从照片识别，或粘贴迁移码。
+- 迁移内容加密后传输：迁移码里带一把一次性钥匙，只有扫到这个码的手机能解开。加密备份到了新手机仍是加密备份。录屏、投屏时二维码会隐藏。接收的手机需要 WQManager 0.7.1 或更高版本。
 - 接收端先对照迁移码核对 SHA-256，再验证备份清单和目录内容。导入成功后进入恢复预检，写回仍需用户确认。迁移归档支持普通文件和目录。
 - 相机不可用时可从相册选一张截图识别迁移码；只认二维码，链接或普通文字识别不了。
 
@@ -163,6 +174,78 @@ WQManager 围绕三条工作流设计：
 - 高对比度、支持动态字体（Dynamic Type）与辅助功能大字号。
 - 内置法律确认页、安全说明与第三方致谢页。
 
+## 0.7.1 新增内容
+
+更快！更安全！更丝滑！
+
+0.7.1 加入备份加密，扫描大幅提速，设置页重新分组。
+
+**备份加密**
+
+- 备份默认加密，只有这台手机能打开；选择不加密需要多确认几步。
+- 多一道保护：可开启「打开加密备份前验证」：面容 ID、触控 ID 或锁屏密码。
+- 加密备份支持浏览、预览、找回单个文件、对比和校验。
+- 未加密的旧备份可以改为加密。
+- 批量备份开始前选择一次是否加密。
+
+**恢复密码**
+
+- 密钥丢失后（换签名重装、钥匙串被清空、换手机），用恢复密码找回加密备份。
+- 第一份加密备份完成后提示设置，可在设置 › 备份加密里修改或移除。
+
+**导出与 Wi‑Fi 迁移**
+
+- 导出时可设密码，导入时输入；密码错误不会导入任何内容。
+- Wi‑Fi 迁移全程加密，密钥在二维码里，只有扫码的手机能解开。
+- 录屏、投屏时隐藏二维码，截屏后提醒不要外传。
+
+**备份存储**
+
+- 备份移到 App 自己的文件夹，默认不在「文件」App 里显示，也不进 iCloud 和电脑备份；可在设置 › 备份存储里打开。
+- 从 0.7.0 升级时自动迁移原有的备份、回收站和记录。
+
+**备份与恢复**
+
+- 备份和恢复各改为一张流程面板，分步显示进度。
+- 每个 App 的备份按时间线排列，新增备份详情页。
+- 恢复前完整核对备份，失败时可退回恢复前的数据。
+- 批量备份的进度与结果页改版。
+- 备份时数据持续变化，会提示检查 App 是否仍在运行。
+
+**性能**
+
+- 首页扫描：大幅提升。
+- 大文件首次打开：大幅提升；
+- 再次打开和搜文件：大幅提升。
+
+**设置**
+
+- 设置分为备份、安全、应用、存储与清理、关于五组。
+- 新增「备份加密」页：密钥状态、打开前验证、恢复密码、重置密钥。
+- 「App 索引」与清除合并为一行；「检测更新」改为版本号旁的按钮。
+
+**其他**
+
+- 清理页的「全选」与「清空选择」合并为一个开关。
+- 应用图标在各页面显示一致。
+
+**修复**
+
+- 修复了删除备份被打断时留下半截备份的问题。
+- 修复了选 App 时滑动卡顿的问题。
+- 修复了个别特殊文件导致整份备份失败的问题。
+- 修复了文件名含韩文、日文或带重音字母时备份少文件、恢复被拒的问题。
+- 修复了恢复快速备份时误报「目标 Library 在安全备份后发生变化」的问题。
+- 修复了误报「1 个受限」的问题。
+- 修复了首页工具按钮红点点开后不消失的问题。
+- 修复了打开 App 时误弹「有操作正在进行」的问题。
+
+**升级须知**
+
+- Wi‑Fi 迁移要求两台手机都是 0.7.1 或更高版本。
+- 升级后不要装回 0.7.0：旧版打不开加密备份，也找不到新的备份位置。
+- 删除 WQManager 会同时删除备份；换手机请用 Wi‑Fi 迁移或带密码导出。
+- 恢复密码和导出密码无法找回。
 ## 0.7.0 新增内容
 
 0.7.0 全面重做了界面，接通了备份与记录的流程，并让恢复、回收站和备份更安全、更可靠。
@@ -313,7 +396,7 @@ WQManager 围绕三条工作流设计：
 右上角可主动导出 JSON 报告，包含环境、失败阶段和错误码，去除 App 名、
 Bundle ID、完整路径、token、原始日志和文件内容。报告只在本机生成，
 由用户选择分享。模拟器和合成样本会明确标记，不能作为真机兼容性证据。
-当前界面版本为 0.7.0（构建 9），检查更新使用发布修订号比对 GitHub 标签。
+当前界面版本为 0.7.1（构建 10），检查更新使用发布修订号比对 GitHub 标签。
 
 ## 关于图标（未越狱真机）
 
@@ -432,7 +515,9 @@ device/inode、规范路径和符号链接祖先链。
 - 能否访问 App 数据、App Group 和扩展容器取决于系统、签名与容器的访问权限。
   系统目录、其他 App 的包体和 SpringBoard 缓存不在处理范围内。
 - 恢复只写回同一个 App（同 Bundle ID），不支持把 A 的数据放进 B。
-- 备份包是明文目录，不加密；敏感数据建议放在受 iOS 文件保护的位置，或自己加密后再保存。
+- 备份默认加密；明确选择不加密的备份是明文目录，拿到文件就能读。
+- 手机上的密钥丢失且没有设置恢复密码时，加密备份无法打开。删除 WQManager 会删除它的备份。
+- 不要降级到 0.7.0：它读不了加密备份，也找不到新的存储位置。
 - 第三方 App 图标受系统限制，详见[关于图标](#关于图标未越狱真机)。
 - 界面按 iOS 26 设计，后续系统版本上可能出现差异。
 

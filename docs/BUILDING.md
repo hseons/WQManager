@@ -161,6 +161,19 @@ The script compiles the portable parts of the safety, backup store, operation
 store and backup archive layers with `clang` and runs them directly. It needs no
 simulator, no signing and no network.
 
+The encryption code has one Swift file, `WQMCrypto.swift` (CryptoKit has no
+Objective-C interface). Xcode builds it with the target and generates
+`WQManager-Swift.h`; the test script first compiles it on its own with
+`swiftc -emit-object -emit-objc-header-path`, then links that object into every
+test that uses it, with the Security and LocalAuthentication frameworks. Tests
+that touch the key use an in-memory or file-backed key store, never the Mac's
+keychain. Each run writes to `$TMPDIR/wqmanager-tests`; two runs at the same time
+(two worktrees) should use different output folders.
+
+`WQM_UI_S6_SHEET=<sheet>-<page>` (Debug) opens the recovery password, export or
+import sheets on a made-up backup, and `WQM_UI_FORCE_CAPTURED=1` makes the Wi-Fi
+transfer screen behave as if the screen were recorded.
+
 ## Debug switches
 
 All of these are read from the process environment (set them with
@@ -182,9 +195,9 @@ only in `DEBUG` builds.
 | `WQM_UI_ACTION_PANEL=1` | open the action sheet for the first app |
 | `WQM_UI_FEATURE=files` | open a new feature with fixture data: `files`, `history`, `trend`, `batch`, `selection`, `backup`, `compare`, `sqlite`, `plist`, `text`, `image`, or `diagnostics` |
 | `WQM_UI_RESEED_BACKUPS=1` | add backup fixtures for comparison screenshots (Debug only) |
-| `WQM_UI_LENS=1` | push the Space Lens for the first app (fixture app 微信 gets a synthetic 13.71 GB container) |
-| `WQM_UI_LENS_APP=com.tencent.xin` | pick which app the Space Lens opens |
-| `WQM_UI_LENS_DRILL=Library/WeChatMM` | drill straight into that folder path |
+| `WQM_UI_LENS=1` | push the Space Lens for the first app (fixture app 社交 gets a synthetic 13.71 GB container) |
+| `WQM_UI_LENS_APP=com.example.social` | pick which app the Space Lens opens |
+| `WQM_UI_LENS_DRILL=Library/WorkMedia` | drill straight into that folder path |
 | `WQM_UI_LENS_PREVIEW=settings.json` | open the file preview for that name in the current level |
 | `WQM_UI_LENS_LIST=1` | open the Space Lens in list mode |
 | `WQM_UI_LENS_PICK=2` | with list mode, select the first two rows (shows the action bar) |

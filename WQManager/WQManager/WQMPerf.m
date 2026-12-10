@@ -31,14 +31,24 @@ static void WQMPerfWrite(NSString *line)
     dispatch_async(WQMPerfQueue(), ^{
         static NSFileHandle *handle;
         if (!handle) {
-            NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-            NSString *path = [documents stringByAppendingPathComponent:@"perf-latest.log"];
+            // Caches, not Documents: the Files app must not show it (docs/BACKUP_ENCRYPTION_PLAN.md §10.3).
+            NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+            NSString *path = [caches stringByAppendingPathComponent:@"perf-latest.log"];
             // A launch starts the file afresh: it holds this run only.
             [NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil];
             handle = [NSFileHandle fileHandleForWritingAtPath:path];
         }
         [handle writeData:[stamped dataUsingEncoding:NSUTF8StringEncoding] error:nil];
     });
+}
+
+void WQMPerfNote(NSString *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:arguments];
+    va_end(arguments);
+    WQMPerfWrite(line);
 }
 
 void WQMPerfRecord(NSString *name, uint64_t start, NSString *detail)

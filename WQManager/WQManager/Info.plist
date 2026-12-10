@@ -6,6 +6,8 @@
     <string>$(MARKETING_VERSION)</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Share selected files and receive backups from another device on the same Wi-Fi network.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Confirm it is you before an encrypted backup is opened.</string>
     <key>NSCameraUsageDescription</key>
     <string>Scan a WQManager backup transfer code from another device.</string>
     <key>NSAppTransportSecurity</key>

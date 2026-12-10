@@ -31,8 +31,41 @@
         @"WQM_UI_APPEARANCE":[language isEqual:@"en"] ? @"dark" : @"light", @"WQM_ICON_REMOTE":@"0"} mutableCopy];
     [launchEnvironment addEntriesFromDictionary:environment];
     app.launchEnvironment = launchEnvironment;
-    app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", language];
+    NSMutableArray *arguments = [@[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", language] mutableCopy];
+    // A growth seen in an earlier run is remembered on the simulator; each test starts unseen.
+    if (environment[@"WQM_UI_GROWTH_HISTORY"]) [arguments addObjectsFromArray:@[@"-WQMAppsSeenGrowth", @""]];
+    app.launchArguments = arguments;
     [app launch]; return app;
+}
+/// Any element with this identifier: the backup pages use controls and views that are not cells.
+- (XCUIElement *)element:(XCUIApplication *)app identifier:(NSString *)identifier
+{
+    return [[app descendantsMatchingType:XCUIElementTypeAny] matchingIdentifier:identifier].firstMatch;
+}
+/// Waits until `element` can be used (a page may enable it once a check has finished).
+- (BOOL)waitUntilEnabled:(XCUIElement *)element timeout:(NSTimeInterval)timeout
+{
+    XCTNSPredicateExpectation *enabled = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"exists == YES AND enabled == YES"] object:element];
+    return [XCTWaiter waitForExpectations:@[enabled] timeout:timeout] == XCTWaiterResultCompleted;
+}
+/// From the backup list: the newest backup's detail page, then the check before restoring it.
+- (XCUIElement *)openInspectionFromBackupsIn:(XCUIApplication *)app
+{
+    XCUIElement *backups = app.tables[@"backups.table"];
+    XCTAssertTrue([backups waitForExistenceWithTimeout:15]);
+    XCUIElement *backup = [backups.cells matchingIdentifier:@"backups.backup"].firstMatch;
+    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
+    [backup tap];
+    // The detail page looks the app up first; found, "restore to this point" can be used.
+    XCUIElement *restore = app.buttons[@"backup.detail.restore"];
+    XCTAssertTrue([restore waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCTAssertTrue([self waitUntilEnabled:restore timeout:25], @"%@", app.debugDescription);
+    [restore tap];
+    // Straight to the check before restoring: no restore center on the way.
+    XCTAssertTrue([[self element:app identifier:@"restore.inspection"] waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCTAssertFalse([self element:app identifier:@"restore.workbench"].exists);
+    return app.buttons[@"restore.inspection.continue"];
 }
 - (void)attachScreenshot:(XCUIApplication *)app name:(NSString *)name
 {
@@ -99,9 +132,9 @@
     XCUIElement *search = app.textFields[@"history.search"];
     XCTAssertTrue([search waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [search tap];
-    [search typeText:@"抖音"];
+    [search typeText:@"短视频"];
     XCUIElement *failure = [table.cells matchingPredicate:
-        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"备份 · 抖音"]].firstMatch;
+        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"备份 · 短视频"]].firstMatch;
     XCTAssertTrue([failure waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     XCTAssertTrue(failure.hittable, @"%@", app.debugDescription);
     [failure swipeLeft];
@@ -293,7 +326,7 @@
     XCTNSPredicateExpectation *gone = [[XCTNSPredicateExpectation alloc] initWithPredicate:
         [NSPredicate predicateWithFormat:@"exists == NO"] object:quick];
     XCTAssertEqual([XCTWaiter waitForExpectations:@[gone] timeout:10], XCTWaiterResultCompleted);
-    XCTAssertTrue(app.cells[@"app.com.tencent.xin"].hittable, @"the list is usable again after closing");
+    XCTAssertTrue(app.cells[@"app.com.example.social"].hittable, @"the list is usable again after closing");
     [app terminate];
 }
 - (void)testExportCenterFiltersAndSelection
@@ -531,10 +564,10 @@
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15]);
 
     NSPredicate *firstScan = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"第1次扫描"];
-    NSPredicate *wechat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"微信"];
+    NSPredicate *chat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"社交"];
     XCTAssertTrue([[app.staticTexts matchingPredicate:firstScan].firstMatch waitForExistenceWithTimeout:20],
                   @"the first scan must start");
-    XCTAssertFalse([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:2],
+    XCTAssertFalse([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:2],
                    @"the fixture scan must still be running at this point");
 
     // While the scan is on screen it owns the banner.
@@ -572,7 +605,7 @@
                   @"coming back re-takes the banner for the scan that is still running");
 
     // The scan started once keeps going and lands its results.
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:60],
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:60],
                   @"the scan started once must finish and fill the list");
     [app terminate];
 }
@@ -617,8 +650,8 @@
                             @"-WQMAppSizeFilter", @"0", @"-WQMAppSourceFilter", @"0", @"-WQMAppSortOrder", @"0"];
     [app launch];
 
-    NSPredicate *wechat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"微信"];
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:20]);
+    NSPredicate *chat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"社交"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:20]);
     XCUIElement *filter = app.buttons[@"apps.filter"];
     XCUIElement *sort = app.buttons[@"apps.sort"];
     XCTAssertTrue(filter.exists && sort.exists, @"sort and filter sit in the navigation bar");
@@ -639,7 +672,7 @@
     XCTAssertTrue([clearInEmpty waitForExistenceWithTimeout:5]);
     [self attachScreenshot:app name:@"apps-filter-empty-zh"];
     [clearInEmpty tap];
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:5]);
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:5]);
     XCTAssertEqualObjects(filter.value, @"未筛选");
     XCTAssertFalse(app.buttons[@"apps.filter.token.source"].exists);
     XCTAssertFalse(app.buttons[@"apps.filter.token.size"].exists);
@@ -660,7 +693,7 @@
     XCUIElement *firstRow = [app.tables[@"apps.table"].cells elementBoundByIndex:0];
     [self choose:@"占用大小" inMenu:sort app:app];
     XCTAssertEqualObjects(sort.value, @"占用大小 · 大 → 小");
-    XCTAssertEqualObjects(firstRow.identifier, @"app.com.tencent.xin");
+    XCTAssertEqualObjects(firstRow.identifier, @"app.com.example.social");
     [self choose:@"占用大小" inMenu:sort app:app];
     XCTAssertEqualObjects(sort.value, @"占用大小 · 小 → 大");
     XCTAssertEqualObjects(firstRow.identifier, @"app.com.apple.DocumentsApp", @"the smallest fixture comes first");
@@ -680,7 +713,7 @@
     XCTNSPredicateExpectation *dotted = [[XCTNSPredicateExpectation alloc] initWithPredicate:
         [NSPredicate predicateWithFormat:@"value == %@", @"最近变大"] object:tools];
     XCTAssertEqual([XCTWaiter waitForExpectations:@[dotted] timeout:15], XCTWaiterResultCompleted);
-    XCUIElement *grownRow = app.cells[@"app.com.tencent.xin"];
+    XCUIElement *grownRow = app.cells[@"app.com.example.social"];
     XCTAssertTrue([grownRow waitForExistenceWithTimeout:5]);
     XCTAssertTrue([grownRow.label containsString:@"较上次扫描"], @"the grown app reads out its growth");
     [self attachScreenshot:app name:@"recent-growth-home-zh"];
@@ -704,7 +737,7 @@
     XCUIApplication *app = [self launchFeature:@"" language:@"en"];
     XCUIElement *tools = app.buttons[@"apps.tools"];
     XCTAssertTrue([tools waitForExistenceWithTimeout:15]);
-    XCTAssertTrue([app.cells[@"app.com.tencent.xin"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.cells[@"app.com.example.social"] waitForExistenceWithTimeout:15]);
     XCTAssertFalse([tools.value length] > 0, @"no growth, no dot");
     [tools tap];
     XCUIElement *changes = [self menuItem:app title:@"Storage changes"];
@@ -727,7 +760,7 @@
                             @"-WQMAppSizeFilter", @"0", @"-WQMAppSourceFilter", @"0", @"-WQMAppSortOrder", @"0"];
     [app launch];
 
-    XCTAssertTrue([app.cells[@"app.com.tencent.xin"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([app.cells[@"app.com.example.social"] waitForExistenceWithTimeout:20]);
     XCTAssertTrue([app.staticTexts[@"apps.storage.usage"] exists], @"the storage card shows what is used");
     XCUIElement *appData = app.buttons[@"apps.tile.app-data"];
     XCTAssertTrue(appData.exists, @"the App data card is on the home screen");
@@ -780,13 +813,13 @@
     [magnifier tap];
     XCUIElement *search = app.searchFields[@"apps.search.field"];
     XCTAssertTrue([search waitForExistenceWithTimeout:10]);
-    [search typeText:@"tencent"];
+    [search typeText:@"example.social"];
 
     // The count card must fold away so the filtered result is not pushed under
     // the keyboard; only the search field stays in the header.
-    XCUIElement *wechat = app.cells[@"app.com.tencent.xin"];
-    XCTAssertTrue([wechat waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
-    XCTAssertTrue(wechat.hittable, @"the filtered app row must stay above the keyboard");
+    XCUIElement *chat = app.cells[@"app.com.example.social"];
+    XCTAssertTrue([chat waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCTAssertTrue(chat.hittable, @"the filtered app row must stay above the keyboard");
     XCTAssertTrue([growth waitForNonExistenceWithTimeout:5], @"the summary card must collapse while searching");
     [self attachScreenshot:app name:@"apps-search-collapsed-en"];
 
@@ -876,8 +909,9 @@
     XCUIElement *backup = [app.tables[@"backups.table"].cells matchingIdentifier:@"backups.backup"].firstMatch;
     XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
     [backup tap];
-    XCUIElement *transfer = app.buttons[@"Wi‑Fi 迁移"];
-    XCTAssertTrue([transfer waitForExistenceWithTimeout:10]);
+    // The backup detail page: Wi‑Fi transfer is a row of its Share group.
+    XCUIElement *transfer = [self element:app identifier:@"backup.detail.migrate"];
+    XCTAssertTrue([transfer waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [transfer tap];
     XCUIElement *copy = app.cells[@"wifi.share.copy"];
     XCTAssertTrue([copy waitForExistenceWithTimeout:15]);
@@ -889,7 +923,7 @@
     [app.cells[@"wifi.share.stop"] tap];
     XCTAssertTrue([app.staticTexts[@"分享已停止。"] waitForExistenceWithTimeout:10]);
     [app.navigationBars[@"Wi‑Fi 迁移"].buttons[@"完成"] tap];
-    XCTAssertTrue([app.tables[@"backups.table"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([[self element:app identifier:@"backup.detail"] waitForExistenceWithTimeout:10], @"back on the backup detail page");
     [app terminate];
 }
 
@@ -956,10 +990,14 @@
     XCTAssertTrue(clean.isEnabled);
     [self attachScreenshot:app name:@"cleaner-ring"];
 
-    [app.buttons[@"cleaner.select.none"] tap];
+    // Select All is one switch: on while every app is picked, a tap drops them all.
+    XCUIElement *selectAll = app.buttons[@"cleaner.select.all"];
+    XCTAssertFalse(app.buttons[@"cleaner.select.none"].exists, @"there is no separate button to clear the selection");
+    XCTAssertEqualObjects(selectAll.value, @"已选择", @"everything is picked");
+    [selectAll tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 0 个"], @"%@", selection.label);
     XCTAssertFalse(clean.isEnabled, @"nothing picked, nothing to clean");
-    [app.buttons[@"cleaner.select.all"] tap];
+    [selectAll tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 5 个"], @"%@", selection.label);
     [[app.buttons matchingIdentifier:@"cleaner.item"].firstMatch tap];
     XCTAssertTrue([selection.label hasPrefix:@"已选 4 个"], @"a tap on the row drops the app: %@", selection.label);
@@ -1000,8 +1038,9 @@
 
 - (void)testBackupsByAppByTimeAndAppPage
 {
+    // Enough backups that the list by time scrolls past the switch, so it can dock.
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
-        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1", @"WQM_UI_EXTRA_BACKUPS": @"6"}];
     XCUIElement *table = app.tables[@"backups.table"];
     XCTAssertTrue([table waitForExistenceWithTimeout:15]);
     XCTAssertTrue([app.staticTexts[@"backups.usage"] waitForExistenceWithTimeout:10], @"the overview shows the backup storage");
@@ -1030,7 +1069,9 @@
     [self attachScreenshot:app name:@"backups-docked"];
     [docked.buttons[@"按 App"] tap];
     XCTAssertTrue([[table.cells matchingIdentifier:@"backups.group"].firstMatch waitForExistenceWithTimeout:10]);
-    XCTAssertTrue(docked.exists, @"switching from the bar keeps it docked");
+    // By app is shorter than by time: with few apps the list may scroll back up and the switch
+    // return under the overview. Either way exactly one switch is there.
+    XCTAssertTrue(docked.exists != app.segmentedControls[@"backups.mode"].exists, @"one switch after switching from the bar");
     [table swipeDown];
     [table swipeDown];
     XCTAssertTrue([mode waitForExistenceWithTimeout:10], @"back at the top the switch returns under the overview");
@@ -1042,7 +1083,7 @@
     [searchButton tap];
     XCUIElement *field = app.searchFields.firstMatch;
     XCTAssertTrue([field waitForExistenceWithTimeout:10]);
-    [field typeText:@"剪映"];
+    [field typeText:@"剪辑"];
     NSPredicate *oneCard = [NSPredicate predicateWithFormat:@"count == 1"];
     [self expectationForPredicate:oneCard evaluatedWithObject:[table.cells matchingIdentifier:@"backups.group"] handler:nil];
     [self waitForExpectationsWithTimeout:10 handler:nil];
@@ -1050,20 +1091,18 @@
     XCUIElement *cancel = [app.buttons matchingPredicate:closeSearch].firstMatch;
     if (cancel.exists) [cancel tap];
 
-    // One app's page: its versions, the restore center and file recovery for it.
+    // One app's page: its numbers, its backups on a timeline, and file recovery for it.
     group = [table.cells matchingIdentifier:@"backups.group"].firstMatch;
     XCTAssertTrue([group waitForExistenceWithTimeout:10]);
     NSString *name = [group.label componentsSeparatedByString:@"，"].firstObject;
     [group tap];
-    XCTAssertTrue([app.tables[@"app.backups.table"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.scrollViews[@"app.backups.scroll"] waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     XCTAssertTrue([app.staticTexts[name] exists], @"the page is about %@", name);
-    XCTAssertTrue([app.cells matchingIdentifier:@"backups.backup"].firstMatch.exists);
+    XCTAssertTrue(app.otherElements[@"app.backups.stats"].exists, @"count, size and latest in one card");
+    XCUIElement *newest = [app descendantsMatchingType:XCUIElementTypeAny][@"app.backups.version.0"];
+    XCTAssertTrue([newest waitForExistenceWithTimeout:10], @"the newest backup on the timeline");
+    XCTAssertFalse(app.buttons[@"app.backups.workbench"].exists, @"the page is the timeline itself: no restore center button");
     [self attachScreenshot:app name:@"backups-app-page"];
-    XCUIElement *workbench = app.buttons[@"app.backups.workbench"];
-    XCTAssertTrue(workbench.exists);
-    [workbench tap];
-    XCTAssertTrue([app.cells[@"restore.version.0"] waitForExistenceWithTimeout:10]);
-    [app.navigationBars.buttons.firstMatch tap];
     XCUIElement *find = app.buttons[@"app.backups.find-files"];
     XCTAssertTrue([find waitForExistenceWithTimeout:10]);
     [find tap];
@@ -1074,26 +1113,16 @@
     [app terminate];
 }
 
-- (void)testRestoreWorkbenchOpensTimelineAndVerifiesSource
+- (void)testRestoreFromBackupDetailVerifiesSource
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"en"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
-    XCUIElement *backups = app.tables[@"backups.table"];
-    XCTAssertTrue([backups waitForExistenceWithTimeout:15]);
-    XCUIElement *backup = [backups.cells matchingIdentifier:@"backups.backup"].firstMatch;
-    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
-    [backup tap];
-    XCUIElement *entry = app.buttons[@"Restore Center"];
-    XCTAssertTrue([entry waitForExistenceWithTimeout:10]);
-    [entry tap];
-    XCUIElement *version = app.cells[@"restore.version.0"];
-    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
-    [self attachScreenshot:app name:@"restore-center"];
-    [version tap];
-    XCTAssertTrue([app.staticTexts[@"Backup contents verified"] waitForExistenceWithTimeout:15]);
-    // 备份页进入后必须能恢复：目标 App 会现查一次，所以这里应出现「继续恢复」。
-    XCTAssertTrue([app.cells[@"restore.inspection.continue"] waitForExistenceWithTimeout:25],
+    XCUIElement *advance = [self openInspectionFromBackupsIn:app];
+    NSPredicate *intact = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"Intact, ready to restore"];
+    XCTAssertTrue([[[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:intact].firstMatch waitForExistenceWithTimeout:25],
                   @"%@", app.debugDescription);
+    // 从备份详情页进入必须能恢复：目标 App 会现查一次，所以这里「恢复到这个时间点」可用。
+    XCTAssertTrue([self waitUntilEnabled:advance timeout:25], @"%@", app.debugDescription);
     [self attachScreenshot:app name:@"restore-integrity"];
     [app terminate];
 }
@@ -1102,67 +1131,48 @@
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
-    XCUIElement *backups = app.tables[@"backups.table"];
-    XCTAssertTrue([backups waitForExistenceWithTimeout:15]);
-    XCUIElement *backup = backups.cells.firstMatch;
-    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
-    [backup tap];
-    XCUIElement *entry = app.buttons[@"恢复工作台"];
-    XCTAssertTrue([entry waitForExistenceWithTimeout:10]);
-    [entry tap];
-    XCUIElement *version = app.cells[@"restore.version.0"];
-    XCTAssertTrue([version waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
-    [version tap];
-    XCUIElement *advance = app.cells[@"restore.inspection.continue"];
-    XCTAssertTrue([advance waitForExistenceWithTimeout:20], @"%@", app.tables[@"restore.inspection"].debugDescription);
+    XCUIElement *advance = [self openInspectionFromBackupsIn:app];
+    XCTAssertTrue([self waitUntilEnabled:advance timeout:25], @"%@", app.debugDescription);
     [self attachScreenshot:app name:@"backups-restore-impact-zh"];
     [advance tap];
-    XCUIElement *firstConfirm = app.alerts.buttons[@"我已了解，继续"];
-    XCTAssertTrue([firstConfirm waitForExistenceWithTimeout:10]);
-    NSPredicate *scope = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"执行前会先备份当前数据"];
-    XCTAssertTrue([app.alerts.staticTexts matchingPredicate:scope].firstMatch.exists);
-    [self attachScreenshot:app name:@"backups-restore-scope-zh"];
-    [firstConfirm tap];
-    XCUIElement *field = app.alerts.textFields.firstMatch;
-    XCTAssertTrue([field waitForExistenceWithTimeout:10]);
-    [self attachScreenshot:app name:@"backups-restore-final-zh"];
-    // 名称不对时必须挡住：这是「替换数据」之前的最后一道闸。
-    [field typeText:@"wrong"];
-    XCUIElement *replace = app.alerts.buttons[@"替换数据"];
-    XCTAssertTrue(replace.isEnabled);
-    [replace tap];
-    XCUIElement *mismatch = app.alerts.staticTexts[@"名称不匹配"];
-    XCTAssertTrue([mismatch waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
-    [self attachScreenshot:app name:@"backups-restore-name-mismatch-zh"];
-    [app.alerts.buttons[@"重新输入"] tap];
-    XCTAssertTrue([app.alerts.textFields.firstMatch waitForExistenceWithTimeout:10]);
-    [app.alerts.buttons[@"取消"] tap];
-    XCTAssertTrue([advance waitForExistenceWithTimeout:10]);
+    // The restore panel: what will change, then "hold to start". The test stops before holding.
+    XCUIElement *confirm = [self element:app identifier:@"restoreFlow.confirm"];
+    XCTAssertTrue([confirm waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([self element:app identifier:@"restoreFlow.hold"].exists, @"%@", app.debugDescription);
+    [self attachScreenshot:app name:@"backups-restore-hold-zh"];
     [app terminate];
 }
 
-- (void)testRestoreWorkbenchShowsImpactBeforeBothConfirmations
+- (void)testRestoreWorkbenchShowsImpactBeforeConfirmation
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
         environment:@{@"WQM_UI_ACTION_PANEL": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
     XCUIElement *entry = app.buttons[@"app.action.restore"];
     XCTAssertTrue([entry waitForExistenceWithTimeout:15]);
     [entry tap];
-    XCUIElement *version = app.cells[@"restore.version.0"];
-    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    // The newest backup on the timeline opens the check before restoring it.
+    XCUIElement *version = [self element:app identifier:@"restore.version.0"];
+    XCTAssertTrue([version waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
     [version tap];
-    XCUIElement *advance = app.cells[@"restore.inspection.continue"];
-    XCTAssertTrue([advance waitForExistenceWithTimeout:10], @"%@", app.tables[@"restore.inspection"].debugDescription);
-    XCTAssertTrue([app.staticTexts[@"清空当前内容 · 备份中无此目录"] exists]);
+    XCUIElement *advance = app.buttons[@"restore.inspection.continue"];
+    XCTAssertTrue([advance waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    // Once checked, the page says what will change: Library is not in the backup, so it is cleared.
+    NSPredicate *cleared = [NSPredicate predicateWithFormat:@"label == %@", @"Library，备份里没有，会清空"];
+    XCTAssertTrue([[[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:cleared].firstMatch waitForExistenceWithTimeout:25],
+                  @"%@", app.debugDescription);
+    XCTAssertTrue([self waitUntilEnabled:advance timeout:25], @"%@", app.debugDescription);
     [self attachScreenshot:app name:@"restore-impact"];
     [advance tap];
-    XCUIElement *firstConfirm = app.alerts.buttons[@"我已了解，继续"];
-    XCTAssertTrue([firstConfirm waitForExistenceWithTimeout:10]);
-    NSPredicate *clearedScope = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"现有内容会被清空：Library"];
-    XCTAssertTrue([app.alerts.staticTexts matchingPredicate:clearedScope].firstMatch.exists);
-    [firstConfirm tap];
-    XCTAssertTrue([app.alerts.textFields.firstMatch waitForExistenceWithTimeout:10]);
-    [app.alerts.buttons[@"取消"] tap];
+    // The restore panel repeats what will be cleared, and starts only when held.
+    XCUIElement *confirm = [self element:app identifier:@"restoreFlow.confirm"];
+    XCTAssertTrue([confirm waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([confirm.staticTexts[@"Library"] exists], @"%@", confirm.debugDescription);
+    XCTAssertTrue([confirm.staticTexts[@"备份里没有，会清空"] exists], @"%@", confirm.debugDescription);
+    XCTAssertTrue([self element:app identifier:@"restoreFlow.hold"].exists, @"%@", app.debugDescription);
+    [self attachScreenshot:app name:@"restore-confirm"];
+    // Cancelling leaves nothing changed and returns to the check.
+    [confirm.buttons[@"取消"] tap];
+    XCTAssertTrue([confirm waitForNonExistenceWithTimeout:10], @"%@", app.debugDescription);
     XCTAssertTrue(advance.exists);
     [app terminate];
 }
@@ -1195,7 +1205,7 @@
         }
         if ([identifier isEqualToString:@"app.overview.backups"]) {
             // The tile opens this app's own backups page on the Backups tab.
-            XCTAssertTrue([app.tables[@"app.backups.table"] waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+            XCTAssertTrue([app.scrollViews[@"app.backups.scroll"] waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
             [app.tabBars.buttons[@"应用"] tap];
         } else if (app.otherElements[@"space.lens.screen"].exists) {
             [app.buttons[@"上一级"] tap];
@@ -1204,7 +1214,7 @@
         }
         XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15]);
         XCTAssertFalse(blur.exists, @"returning to Apps must leave the background clear");
-        [app.cells[@"app.com.tencent.xin"] tap];
+        [app.cells[@"app.com.example.social"] tap];
         XCTAssertTrue([app.buttons[@"app.action.quickBackup"] waitForExistenceWithTimeout:10]);
         [app terminate];
     }
@@ -1249,11 +1259,11 @@
     [start pressForDuration:0.05 thenDragToCoordinate:end];
     XCTAssertTrue([button waitForNonExistenceWithTimeout:10]);
     XCTAssertTrue([blur waitForNonExistenceWithTimeout:10]);
-    [app.cells[@"app.com.tencent.xin"] tap];
+    [app.cells[@"app.com.example.social"] tap];
     XCUIElement *restore = app.buttons[@"app.action.restore"];
     XCTAssertTrue([restore waitForExistenceWithTimeout:10]);
     [restore tap];
-    XCTAssertTrue([app.cells[@"restore.version.0"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([[self element:app identifier:@"restore.version.0"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
     XCTAssertTrue([blur waitForNonExistenceWithTimeout:10]);
     [app.navigationBars.buttons.firstMatch tap];
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:10]);
@@ -1296,7 +1306,7 @@
     [app terminate];
 }
 
-- (void)testHistoryBackupCanReachBothRestoreConfirmations
+- (void)testHistoryBackupCanReachRestoreConfirmation
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"3", @"WQM_UI_HISTORY_EXPAND": @"1",
@@ -1310,16 +1320,16 @@
     for (NSUInteger i = 0; i < 5 && !entry.hittable; i++) [app.tables.firstMatch swipeUp];
     XCTAssertTrue([entry waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
     [entry tap];
-    XCUIElement *advance = app.cells[@"restore.inspection.continue"];
-    XCTAssertTrue([advance waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
+    XCUIElement *advance = app.buttons[@"restore.inspection.continue"];
+    XCTAssertTrue([self waitUntilEnabled:advance timeout:30], @"%@", app.debugDescription);
     [advance tap];
-    XCUIElement *firstConfirm = app.alerts.buttons[@"我已了解，继续"];
-    XCTAssertTrue([firstConfirm waitForExistenceWithTimeout:10]);
-    [firstConfirm tap];
-    XCTAssertTrue([app.alerts.textFields.firstMatch waitForExistenceWithTimeout:10]);
-    XCTAssertTrue(app.alerts.buttons[@"替换数据"].exists);
+    // The restore panel: what will change, then "hold to start". The test stops before holding.
+    XCUIElement *confirm = [self element:app identifier:@"restoreFlow.confirm"];
+    XCTAssertTrue([confirm waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([self element:app identifier:@"restoreFlow.hold"].exists, @"%@", app.debugDescription);
     [self attachScreenshot:app name:@"history-backup-restore-final-zh"];
-    [app.alerts.buttons[@"取消"] tap];
+    [confirm.buttons[@"取消"] tap];
+    XCTAssertTrue([confirm waitForNonExistenceWithTimeout:10], @"%@", app.debugDescription);
     [app terminate];
 }
 
@@ -1332,11 +1342,17 @@
     XCUIElement *backup = [app.tables[@"backups.table"].cells matchingPredicate:passed].firstMatch;
     XCTAssertTrue([backup waitForExistenceWithTimeout:20]);
     [backup tap];
-    XCUIElement *verify = app.buttons[@"校验备份内容"];
-    XCTAssertTrue([verify waitForExistenceWithTimeout:10]);
+    // The backup detail page: checking is a row of its Contents group, with the last result under it.
+    XCUIElement *verify = [self element:app identifier:@"backup.detail.verify"];
+    XCTAssertTrue([verify waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [verify tap];
     XCTAssertTrue([app.alerts.staticTexts[@"内容校验未通过"] waitForExistenceWithTimeout:25]);
     [app.alerts.buttons.firstMatch tap];
+    NSPredicate *rowFailed = [NSPredicate predicateWithFormat:@"value CONTAINS %@", @"未通过"];
+    [self expectationForPredicate:rowFailed evaluatedWithObject:verify handler:nil];
+    [self waitForExpectationsWithTimeout:15 handler:nil];
+    [self attachScreenshot:app name:@"backup-failed-recheck-detail-zh"];
+    [app.navigationBars.buttons.firstMatch tap];
     NSPredicate *failed = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"内容校验未通过"];
     XCUIElement *failedBackup = [app.tables[@"backups.table"].cells matchingPredicate:failed].firstMatch;
     XCTAssertTrue([failedBackup waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
@@ -1349,9 +1365,10 @@
     failedBackup = [app.tables[@"backups.table"].cells matchingPredicate:failed].firstMatch;
     XCTAssertTrue([failedBackup waitForExistenceWithTimeout:20]);
     [failedBackup tap];
-    [app.buttons[@"查看详情"] tap];
-    NSPredicate *details = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"内容校验：未通过"];
-    XCTAssertTrue([[app.alerts.staticTexts matchingPredicate:details].firstMatch waitForExistenceWithTimeout:10]);
+    XCUIElement *persisted = [self element:app identifier:@"backup.detail.verify"];
+    XCTAssertTrue([persisted waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [self expectationForPredicate:rowFailed evaluatedWithObject:persisted handler:nil];
+    [self waitForExpectationsWithTimeout:15 handler:nil];
     [self attachScreenshot:app name:@"backup-failed-recheck-persisted-zh"];
     [app terminate];
 }
@@ -1360,7 +1377,7 @@
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"2", @"WQM_UI_LENS": @"1",
-                      @"WQM_UI_LENS_APP": @"com.tencent.xin",
+                      @"WQM_UI_LENS_APP": @"com.example.social",
                       @"WQM_UI_LENS_DRILL": @"Documents/Export Fixture", @"WQM_UI_LENS_LIST": @"1"}];
     XCUIElement *cleaner = app.tables.firstMatch;
     NSPredicate *scanned = [NSPredicate predicateWithFormat:@"value BEGINSWITH %@", @"scan:"];
@@ -1417,7 +1434,7 @@
     if (!search.exists) search = app.searchFields.firstMatch;
     XCTAssertTrue([search waitForExistenceWithTimeout:10]);
     [search tap];
-    [search typeText:@"com.tencent.xin\n"];
+    [search typeText:@"com.example.social\n"];
     XCTAssertTrue([app.cells[@"backup.recovery.file.1"] waitForNonExistenceWithTimeout:10]);
     XCTAssertTrue([file.staticTexts[@"note.txt"] exists]);
     NSPredicate *closeSearch = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Cancel", @"Close", @"取消", @"关闭"]];
@@ -1458,7 +1475,7 @@
     XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
     XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
     XCTAssertTrue([app.staticTexts[@"group.com.example.family"] waitForExistenceWithTimeout:15]);
-    XCTAssertTrue([app.staticTexts[@"group.com.tencent.xin"] exists]);
+    XCTAssertTrue([app.staticTexts[@"group.com.example.social"] exists]);
     // A group named after a bundle id stays a clue: its own section, never a
     // verified owner.
     XCTAssertTrue([app.staticTexts[@"名称推断（未确认）"] waitForExistenceWithTimeout:10]);
@@ -1687,6 +1704,152 @@
     [self attachScreenshot:app name:@"legal-gate-en"];
     [app.buttons[@"legal.agree"] tap];
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15], @"agreeing opens the app");
+    [app terminate];
+}
+
+
+#pragma mark Recovery password, export and import with a password, migration (0.7.1 S6, S7)
+
+/// The sheets on a made-up backup (WQM_UI_S6_SHEET), so no key or real backup is needed.
+- (XCUIApplication *)launchSheet:(NSString *)sheet
+{
+    return [self launchFeature:@"" language:@"zh-Hans" environment:@{@"WQM_UI_S6_SHEET": sheet}];
+}
+
+- (void)testRecoveryPasswordNeedsEightMatchingCharacters
+{
+    XCUIApplication *app = [self launchSheet:@"recovery-set"];
+    XCUIElement *first = app.secureTextFields[@"password.first"];
+    XCUIElement *second = app.secureTextFields[@"password.second"];
+    XCUIElement *save = app.buttons[@"recovery.save"];
+    XCTAssertTrue([first waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([app.staticTexts[@"至少 8 个字符，可以用任何字符。"] exists]);
+    XCTAssertFalse([app.staticTexts[@"预计被破解时间"] exists], @"no crack-time estimate (user decision)");
+    XCTAssertFalse(save.isEnabled);
+    [first tap];
+    [first typeText:@"1234567"];
+    XCTAssertTrue([app.staticTexts[@"至少 8 个字符。"] waitForExistenceWithTimeout:5]);
+    [first typeText:@"8"];
+    [second tap];
+    [second typeText:@"12345679"];
+    XCTAssertTrue([app.staticTexts[@"两次输入的不一样。"] waitForExistenceWithTimeout:5]);
+    XCTAssertFalse(save.isEnabled, @"different entries cannot be saved");
+    [second typeText:XCUIKeyboardKeyDelete];
+    [second typeText:@"8"];
+    XCTAssertTrue([self waitUntilEnabled:save timeout:5], @"8 matching characters can be saved");
+    // Shown and hidden together.
+    [app.buttons[@"password.show"] tap];
+    XCTAssertTrue([app.textFields[@"password.first"] waitForExistenceWithTimeout:5]);
+    XCTAssertTrue(app.textFields[@"password.second"].exists);
+    [self attachScreenshot:app name:@"recovery-set"];
+    [app terminate];
+}
+
+- (void)testRecoveryOfferAsksOnceMoreBeforeSkipping
+{
+    XCUIApplication *app = [self launchSheet:@"recovery-offer"];
+    XCUIElement *later = app.buttons[@"recovery.offer.later"];
+    XCTAssertTrue([later waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue(app.buttons[@"recovery.offer.set"].exists);
+    [later tap];
+    XCUIElement *alert = app.alerts[@"不设置恢复密码？"];
+    XCTAssertTrue([alert waitForExistenceWithTimeout:5], @"%@", app.debugDescription);
+    XCTAssertTrue(alert.buttons[@"设置恢复密码"].exists);
+    [alert.buttons[@"不设置"] tap];
+    XCTAssertTrue([later waitForNonExistenceWithTimeout:5], @"skipping closes the offer");
+    [app terminate];
+}
+
+- (void)testRecoverWrongPasswordWaitsBeforeAnotherTry
+{
+    XCUIApplication *app = [self launchSheet:@"recover-wrong"];
+    XCUIElement *go = app.buttons[@"recover.go"];
+    XCTAssertTrue([go waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCUIElement *error = [self element:app identifier:@"password.error"];
+    XCTAssertTrue([error waitForExistenceWithTimeout:5]);
+    XCTAssertTrue([error.label containsString:@"没有改动任何备份"], @"%@", error.label);
+    XCTAssertTrue([error.label containsString:@"秒后再试"], @"%@", error.label);
+    XCUIElement *field = app.secureTextFields[@"password.first"];
+    [field tap];
+    [field typeText:@"another try"];
+    XCTAssertFalse(go.isEnabled, @"no second try while waiting");
+    XCTAssertTrue([self waitUntilEnabled:go timeout:20], @"the wait ends");
+    [app terminate];
+}
+
+- (void)testExportPlainBackupAsksAndConfirmsThreeTimes
+{
+    XCUIApplication *app = [self launchSheet:@"export-choice"];
+    XCUIElement *sealed = [self element:app identifier:@"export.sealed"];
+    XCUIElement *plain = [self element:app identifier:@"export.plain"];
+    XCTAssertTrue([sealed waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([sealed.label containsString:@"用密码加密导出"] || [sealed.staticTexts[@"用密码加密导出"] exists], @"%@", sealed.debugDescription);
+    [plain tap];
+    [app.buttons[@"export.continue"] tap];
+    XCTAssertTrue([[self element:app identifier:@"export.risk"] waitForExistenceWithTimeout:5], @"%@", app.debugDescription);
+    XCUIElement *hold = [self element:app identifier:@"backupFlow.hold"];
+    XCTAssertTrue(hold.exists);
+    XCTAssertFalse(hold.isEnabled, @"holding needs the risk acknowledged first");
+    [[self element:app identifier:@"backupFlow.ack"] tap];
+    XCTAssertTrue([self waitUntilEnabled:hold timeout:5]);
+    // Back to a password instead.
+    [app.buttons[@"改为加密导出"] tap];
+    XCTAssertTrue([[self element:app identifier:@"export.password"] waitForExistenceWithTimeout:5], @"%@", app.debugDescription);
+    XCTAssertFalse(app.buttons[@"export.go"].isEnabled);
+    [app terminate];
+}
+
+- (void)testImportPasswordSheetRefusesWhileWaiting
+{
+    XCUIApplication *app = [self launchSheet:@"import-wrong"];
+    XCUIElement *go = app.buttons[@"import.go"];
+    XCTAssertTrue([go waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue([app.staticTexts[@"导入加密备份"] exists]);
+    XCUIElement *field = app.secureTextFields[@"password.first"];
+    [field tap];
+    [field typeText:@"x"];
+    XCTAssertTrue([self waitUntilEnabled:go timeout:8], @"after the wait, another password can be tried");
+    [app terminate];
+}
+
+- (void)testWiFiMigrationHidesCodeWhileRecordedAndSaysReceiverVersion
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1", @"WQM_UI_WIFI_LOOPBACK": @"1",
+                      @"WQM_UI_FORCE_CAPTURED": @"1"}];
+    XCUIElement *backup = [app.tables[@"backups.table"].cells matchingIdentifier:@"backups.backup"].firstMatch;
+    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
+    [backup tap];
+    XCUIElement *transfer = [self element:app identifier:@"backup.detail.migrate"];
+    XCTAssertTrue([transfer waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [transfer tap];
+    XCTAssertTrue([app.cells[@"wifi.share.copy"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+    XCTAssertTrue([[self element:app identifier:@"migration.qr.hidden"] exists], @"the code is not shown while recorded");
+    NSPredicate *hint = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"接收的手机需要 WQManager 0.7.1 或更高版本"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:hint].firstMatch exists]);
+    [self attachScreenshot:app name:@"migration-send-recorded"];
+    [app.cells[@"wifi.share.stop"] tap];
+    [app terminate];
+}
+
+- (void)testWiFiMigrationOldCodeAsksToUpdateSender
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_WIFI_LOOPBACK": @"1"}];
+    XCUIElement *menu = app.buttons[@"backups.import-menu"];
+    XCTAssertTrue([menu waitForExistenceWithTimeout:15]);
+    [menu tap];
+    [app.buttons[@"接收备份"] tap];
+    XCUIElement *enter = app.cells[@"migration.enter"];
+    XCTAssertTrue([enter waitForExistenceWithTimeout:10]);
+    [enter tap];
+    XCUIElement *field = app.alerts.textFields.firstMatch;
+    XCTAssertTrue([field waitForExistenceWithTimeout:10]);
+    // A 0.7.0 code: a download link and a digest, no transfer key.
+    [field typeText:@"wqmanager://receive?url=http://127.0.0.1:8080/bd09820c-cf18-4996-91c1-b464ccb7ac3a"
+                    @"&sha256=0000000000000000000000000000000000000000000000000000000000000000"];
+    [app.alerts.buttons[@"继续"] tap];
+    XCTAssertTrue([app.alerts[@"发送的手机需要更新"] waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [app terminate];
 }
 

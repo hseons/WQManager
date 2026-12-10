@@ -2,6 +2,7 @@
 #import "WQMBackupArchiveService.h"
 #import "WQMBackupStore.h"
 #import "WQMMigrationArchive.h"
+#import "WQMEncryptedBackup.h"
 #import "WQMLanguageManager.h"
 #import "WQAppsSupport.h"
 #import <TargetConditionals.h>
@@ -27,30 +28,68 @@ static BOOL WQMMigrationLocalHost(NSString *host)
 
 @implementation WQMMigrationCode
 
-+ (NSString *)codeWithDownloadURL:(NSURL *)url digest:(NSString *)digest
+static NSString *WQMBase64URL(NSData *data)
 {
-    if (!url || !digest.length) return nil;
+    NSString *text = [data base64EncodedStringWithOptions:0];
+    text = [text stringByReplacingOccurrencesOfString:@"+" withString:@"-"];
+    text = [text stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    return [text stringByReplacingOccurrencesOfString:@"=" withString:@""];
+}
+
+/// 43 characters of the base64url alphabet, no padding, decoding to exactly 32 bytes whose
+/// encoding is the same text (no stray bits in the last character).
+static NSData *WQMTransferKeyFromText(NSString *text)
+{
+    if (text.length != 43) return nil;
+    NSCharacterSet *alphabet = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"];
+    if ([text rangeOfCharacterFromSet:alphabet.invertedSet].location != NSNotFound) return nil;
+    NSString *standard = [[text stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
+                          stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
+    NSData *key = [[NSData alloc] initWithBase64EncodedString:[standard stringByAppendingString:@"="] options:0];
+    return key.length == 32 && [WQMBase64URL(key) isEqualToString:text] ? key : nil;
+}
+
++ (NSString *)codeWithDownloadURL:(NSURL *)url digest:(NSString *)digest transferKey:(NSData *)transferKey
+{
+    if (!url || !digest.length || transferKey.length != 32) return nil;
     NSURLComponents *components = [NSURLComponents new];
     components.scheme = @"wqmanager";
     components.host = @"receive";
     components.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:url.absoluteString],
-                              [NSURLQueryItem queryItemWithName:@"sha256" value:digest]];
+                              [NSURLQueryItem queryItemWithName:@"sha256" value:digest],
+                              [NSURLQueryItem queryItemWithName:@"key" value:WQMBase64URL(transferKey)]];
     return [self parse:components.string] ? components.string : nil;
 }
 
 + (instancetype)parse:(NSString *)code
 {
-    if (!code.length || code.length > 600) return nil;
+    return [self parse:code legacy:NO];
+}
+
++ (BOOL)isLegacyCode:(NSString *)code
+{
+    return [self parse:code legacy:YES] != nil;
+}
+
++ (instancetype)parse:(NSString *)code legacy:(BOOL)legacy
+{
+    if (!code.length || code.length > 700) return nil;
     NSURLComponents *input = [NSURLComponents componentsWithString:
         [code stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
     if (![input.scheme isEqualToString:@"wqmanager"] || ![input.host isEqualToString:@"receive"] ||
-        input.path.length || input.user || input.password || input.port || input.fragment || input.queryItems.count != 2) return nil;
+        input.path.length || input.user || input.password || input.port || input.fragment ||
+        input.queryItems.count != (legacy ? 2 : 3)) return nil;
     NSString *downloadLink = nil;
     NSString *digest = nil;
+    NSString *keyText = nil;
     for (NSURLQueryItem *item in input.queryItems) {
         if ([item.name isEqualToString:@"url"]) downloadLink = item.value;
         if ([item.name isEqualToString:@"sha256"]) digest = item.value;
+        if ([item.name isEqualToString:@"key"]) keyText = item.value;
     }
+    NSData *transferKey = legacy ? [NSData data] : WQMTransferKeyFromText(keyText);
+    if (!transferKey) return nil;
     NSCharacterSet *notHex = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet];
     if (!downloadLink.length || digest.length != 64 || [digest rangeOfCharacterFromSet:notHex].location != NSNotFound) return nil;
     NSURLComponents *download = [NSURLComponents componentsWithString:downloadLink];
@@ -64,6 +103,7 @@ static BOOL WQMMigrationLocalHost(NSString *host)
     WQMMigrationCode *result = [self new];
     result->_URL = download.URL;
     result->_digest = digest;
+    result->_transferKey = transferKey;
     return result;
 }
 
@@ -89,6 +129,7 @@ static NSError *WQMMigrationNetworkError(NSString *message)
     void (^_progress)(int64_t, int64_t);
     void (^_verificationStarted)(void);
     void (^_importStarted)(void);
+    void (^_deviceKey)(void (^)(NSData *, NSUInteger, NSError *));
     void (^_completion)(WQMBackupRecord *, NSError *);
 }
 
@@ -96,9 +137,11 @@ static NSError *WQMMigrationNetworkError(NSString *message)
            progress:(void (^)(int64_t, int64_t))progress
           verifying:(void (^)(void))verifying
           importing:(void (^)(void))importing
+          deviceKey:(void (^)(void (^)(NSData *, NSUInteger, NSError *)))deviceKey
          completion:(void (^)(WQMBackupRecord *, NSError *))completion
 {
     if (_completion) return;
+    _deviceKey = [deviceKey copy];
     _code = code;
     _progress = [progress copy];
     _verificationStarted = [verifying copy];
@@ -153,6 +196,7 @@ static NSError *WQMMigrationNetworkError(NSString *message)
     _progress = nil;
     _verificationStarted = nil;
     _importStarted = nil;
+    _deviceKey = nil;
     if (completion) completion(backup, error);
 }
 
@@ -208,9 +252,29 @@ static NSError *WQMMigrationNetworkError(NSString *message)
             }
             self->_importing = YES;
             if (self->_importStarted) self->_importStarted();
-            [[WQMBackupArchiveService new] importStagedMigrationAtURL:package completion:^(WQMBackupRecord *backup, NSError *importError) {
-                [self finish:backup error:importError];
-            }];
+            // Always sealed with the code's transfer key; anything else is not taken in.
+            if (![WQMEncryptedBackup isContainerAtPath:package.path]) {
+                [self finish:nil error:WQMMigrationNetworkError(WQML(@"ARCHIVE_ERROR_IMPORT_INVALID", @"导入的备份包无效"))];
+                return;
+            }
+            NSData *transferKey = self->_code.transferKey;
+            void (^take)(NSData *, NSUInteger) = ^(NSData *key, NSUInteger version) {
+                [[WQMBackupArchiveService new] importStagedSealedMigrationAtURL:package transferKey:transferKey deviceKey:key
+                                                                    keyVersion:version completion:^(WQMBackupRecord *backup, NSError *importError) {
+                    [self finish:backup error:importError];
+                }];
+            };
+            if (![WQMBackupArchiveService stagedMigrationNeedsDeviceKey:package] || !self->_deviceKey) {
+                take(nil, 0);
+                return;
+            }
+            self->_deviceKey(^(NSData *key, NSUInteger version, NSError *keyError) {
+                if (!key) {
+                    [self finish:nil error:keyError];
+                    return;
+                }
+                take(key, version);
+            });
         });
     });
 }
