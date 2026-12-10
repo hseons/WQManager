@@ -5,6 +5,8 @@
 #import "WQAppsSupport.h"
 
 static NSUInteger gFailures = 0;
+// The access log is not linked here.
+void wq_log(NSString *format, ...) { }
 
 static void WQMAssert(BOOL condition, NSString *message)
 {

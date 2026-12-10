@@ -1883,3 +1883,15 @@
 "PASSWORD_TIER_YEARS" = "Years";
 "PASSWORD_TIER_CENTURIES" = "Centuries";
 "PASSWORD_TIER_MILLENNIA" = "10,000+ years";
+
+/* Sealed export, import and Wi‑Fi migration (§8) */
+"MIGRATION_LEGACY_TITLE" = "The Sending iPhone Needs an Update";
+"MIGRATION_LEGACY_BODY" = "This code comes from an older WQManager. Update WQManager on the sending iPhone to 0.7.1 or later, then make a new code.";
+"SEALED_ERROR_ALREADY" = "This backup is already in your backups.";
+"SEALED_ERROR_CHANGED" = "The backup no longer matches its record, so it was not exported. Check the backup first.";
+"SEALED_ERROR_INVALID" = "This file can't be imported: it isn't a WQManager backup, or it is damaged or was changed.";
+"SEALED_ERROR_IO" = "Couldn't write: %@";
+"SEALED_ERROR_PASSWORD" = "Wrong password. Nothing was imported.";
+"SEALED_ERROR_SPACE" = "Not enough free space. Free some space and try again.";
+"VERIFY_REASON_RECEIVE" = "Receive an encrypted backup";
+"VERIFY_REASON_SEND" = "Send an encrypted backup";

@@ -725,6 +725,19 @@ static double WQMSeconds(uint64_t start)
                          staging:(NSString *)staging stats:(WQMEncryptedBackupStats *)givenStats
                         progress:(BOOL (^)(int64_t))progress error:(NSError **)error
 {
+    NSString *folder = [library stringByAppendingPathComponent:self.libraryFolderName];
+    return [self writeFromDirectory:source parts:parts summary:summary wrapKind:@"device" wrappingKey:deviceKey
+                         wrapFields:@{@"KeyVersion": @(keyVersion), @"KeyID": [WQMKeyStore keyIDForDeviceKey:deviceKey]}
+                        destination:^NSString *(NSString *backupID) { return [folder stringByAppendingPathComponent:backupID]; }
+                            staging:staging stats:givenStats progress:progress error:error];
+}
+
++ (NSString *)writeFromDirectory:(NSString *)source parts:(NSArray<NSString *> *)parts summary:(NSDictionary *)summary
+                        wrapKind:(NSString *)wrapKind wrappingKey:(NSData *)wrappingKey wrapFields:(NSDictionary *)wrapFields
+                     destination:(NSString *(^)(NSString *backupID))destination
+                         staging:(NSString *)staging stats:(WQMEncryptedBackupStats *)givenStats
+                        progress:(BOOL (^)(int64_t))progress error:(NSError **)error
+{
     uint64_t wallStart = mach_absolute_time();
     WQMEncryptedBackupStats *stats = givenStats ?: [WQMEncryptedBackupStats new];
     NSFileManager *manager = NSFileManager.defaultManager;
@@ -806,8 +819,8 @@ static double WQMSeconds(uint64_t start)
     uint64_t metadataStart = mach_absolute_time();
     NSData *index = ok ? WQMSealMetadata(@{@"Version": @1, @"Entries": rows}, @"index:", contentKey, error) : nil;
     NSData *sealedSummary = index ? WQMSealMetadata(summary, @"summary:", contentKey, error) : nil;
-    NSDictionary *wrap = sealedSummary ? [self wrapContentKey:contentKey backupID:backupID kind:@"device" wrappingKey:deviceKey
-        fields:@{@"KeyVersion": @(keyVersion), @"KeyID": [WQMKeyStore keyIDForDeviceKey:deviceKey]} error:error] : nil;
+    NSDictionary *wrap = sealedSummary ? [self wrapContentKey:contentKey backupID:backupID kind:wrapKind wrappingKey:wrappingKey
+        fields:wrapFields error:error] : nil;
     NSDictionary *header = @{@"Container": @1, @"BackupID": backupID, @"Cipher": kWQMCipher, @"KeyWraps": wrap ? @[wrap] : @[]};
     ok = wrap &&
         WQMReplaceFile([container stringByAppendingPathComponent:kWQMIndexFile], index, error) &&
@@ -824,8 +837,8 @@ static double WQMSeconds(uint64_t start)
         stats.verifySeconds = WQMSeconds(verifyStart);
     }
     if (contentKey) [contentKey resetBytesInRange:NSMakeRange(0, contentKey.length)];
-    NSString *folder = [library stringByAppendingPathComponent:self.libraryFolderName];
-    NSString *final = [folder stringByAppendingPathComponent:backupID];
+    NSString *final = destination(backupID);
+    NSString *folder = final.stringByDeletingLastPathComponent;
     if (ok && ![manager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:error]) ok = NO;
     if (ok && rename(container.fileSystemRepresentation, final.fileSystemRepresentation) != 0) {
         if (error) *error = WQMEBPosix(final);

@@ -23,6 +23,21 @@ static UIView *WQMProtectionRow(NSString *symbol, UIColor *tint, NSString *title
     return row;
 }
 
+/// The protection question on its own, telling its owner when it is closed without an answer.
+@interface WQMKeyQuestionSheet : WQMFlowSheetViewController
+@property (nonatomic, copy, nullable) void (^closed)(void);
+@end
+
+@implementation WQMKeyQuestionSheet
+- (void)closeTapped
+{
+    void (^closed)(void) = self.closed;
+    self.closed = nil;
+    [super closeTapped];
+    if (closed) closed();
+}
+@end
+
 @implementation WQMKeySetup
 
 + (BOOL)hasEncryptedBackups
@@ -114,6 +129,45 @@ static UIView *WQMProtectionRow(NSString *symbol, UIColor *tint, NSString *title
         if (context) { make(context); return; }
         BOOL cancelled = error.code == LAErrorUserCancel || error.code == LAErrorAppCancel || error.code == LAErrorSystemCancel;
         completion(NO, cancelled ? nil : error);
+    }];
+}
+
++ (void)obtainKeyFrom:(UIViewController *)host reason:(NSString *)reason
+           completion:(void (^)(NSMutableData *, NSUInteger, NSError *))completion
+{
+    void (^fetch)(void) = ^{
+        NSError *error = nil;
+        NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&error];
+        NSUInteger version = WQMKeyStore.keyVersion;
+        [WQMKeyAuthenticator endOperation];
+        completion(key, version, key ? nil : error);
+    };
+    if (self.keyLostWithBackups) {
+        completion(nil, 0, [NSError errorWithDomain:WQMKeyStoreErrorDomain code:WQMKeyStoreErrorLost userInfo:nil]);
+        return;
+    }
+    if (self.needsKey) {
+        void (^make)(BOOL) = ^(BOOL verification) {
+            [self makeKeyWithVerification:verification replacingLost:NO completion:^(BOOL made, NSError *error) {
+                if (made) fetch();
+                else completion(nil, 0, error);
+            }];
+        };
+        if (WQMKeyAuthenticator.deviceProof == WQMDeviceProofNone) { make(NO); return; }
+        WQMKeyQuestionSheet *sheet = [WQMKeyQuestionSheet new];
+        __weak WQMKeyQuestionSheet *weakSheet = sheet;
+        sheet.closed = ^{ completion(nil, 0, nil); };
+        [sheet showPage:[self protectionPageInSheet:sheet proof:WQMKeyAuthenticator.deviceProof name:WQMKeyAuthenticator.proofName
+                                             choice:^(BOOL verification) {
+            weakSheet.closed = nil;
+            [weakSheet.presentingViewController dismissViewControllerAnimated:YES completion:^{ make(verification); }];
+        }]];
+        [host presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
+    [WQMKeyAuthenticator beginOperationWithReason:reason completion:^(BOOL allowed, NSError *error) {
+        if (allowed) fetch();
+        else completion(nil, 0, error);
     }];
 }
 

@@ -10,6 +10,7 @@
     NSURL *_file;
     NSURL *_link;
     NSString *_migrationDigest;
+    NSData *_transferKey;
     NSString *_migrationCode;
     NSString *_name;
     NSString *_size;
@@ -22,15 +23,21 @@
 
 - (instancetype)initWithStagedFile:(NSURL *)file
 {
-    return [self initWithStagedFile:file migrationDigest:nil];
+    return [self initWithFile:file migrationDigest:nil transferKey:nil];
 }
 
-- (instancetype)initWithStagedFile:(NSURL *)file migrationDigest:(NSString *)digest
+- (instancetype)initWithStagedFile:(NSURL *)file migrationDigest:(NSString *)digest transferKey:(NSData *)transferKey
+{
+    return [self initWithFile:file migrationDigest:digest transferKey:transferKey];
+}
+
+- (instancetype)initWithFile:(NSURL *)file migrationDigest:(nullable NSString *)digest transferKey:(nullable NSData *)transferKey
 {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self) {
         _file = file;
         _migrationDigest = [digest copy];
+        _transferKey = [transferKey copy];
         _name = digest ? file.lastPathComponent.stringByDeletingPathExtension : file.lastPathComponent;
         if (digest) self.preferredContentSize = CGSizeMake(540, 700);
         NSNumber *size = nil;
@@ -73,7 +80,7 @@
         if (!self || !self->_session) return;
         if (link) {
             if (self->_migrationDigest) {
-                self->_migrationCode = [WQMMigrationCode codeWithDownloadURL:link digest:self->_migrationDigest];
+                self->_migrationCode = [WQMMigrationCode codeWithDownloadURL:link digest:self->_migrationDigest transferKey:self->_transferKey];
                 if (!self->_migrationCode) {
                     [self endSession:WQML(@"MIGRATION_NETWORK_SCOPE", @"此网络地址不适合迁移，请切换到私有 Wi‑Fi 后重试。")];
                     return;

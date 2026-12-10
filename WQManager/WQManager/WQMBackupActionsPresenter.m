@@ -26,6 +26,7 @@
 #import "WQMTheme.h"
 #import "WQMTwoStepConfirmation.h"
 #import "WQMWiFiShareViewController.h"
+#import "WQMSealedPackage.h"
 
 @implementation WQMBackupActionsPresenter {
     __weak UIViewController *_host;
@@ -299,13 +300,40 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 - (void)shareMigrationForBackup:(WQMBackupRecord *)backup
 {
     if (_packingMigration) return;
+    if (!backup.encrypted) {
+        [self packMigrationForBackup:backup deviceKey:nil];
+        return;
+    }
+    // An encrypted backup leaves with its key wrapped for the transfer key: opened here first,
+    // verified once when verification is on.
+    [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_SEND", @"发送加密的备份")
+                                       completion:^(BOOL allowed, NSError *error) {
+        if (!allowed) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+            return;
+        }
+        NSError *keyError = nil;
+        NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
+        [WQMKeyAuthenticator endOperation];
+        if (!key) {
+            [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:[WQMEncryptedBackupReader messageForError:keyError]];
+            return;
+        }
+        [self packMigrationForBackup:backup deviceKey:key];
+        [key resetBytesInRange:NSMakeRange(0, key.length)];
+    }];
+}
+
+- (void)packMigrationForBackup:(WQMBackupRecord *)backup deviceKey:(NSData *)deviceKey
+{
     __weak typeof(self) weakSelf = self;
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"MIGRATION_PACKING", @"正在准备迁移包…")
         status:WQML(@"IMPORT_VERIFYING", @"校验备份包…") cancelHandler:^{
             __strong typeof(weakSelf) self = weakSelf;
             if (self) [self->_packingMigration cancel];
         }]) return;
-    _packingMigration = [_archiveService prepareMigrationForBackup:backup completion:^(NSURL *file, NSString *digest, NSError *error) {
+    _packingMigration = [_archiveService prepareSealedMigrationForBackup:backup deviceKey:deviceKey
+                                                              completion:^(NSURL *file, NSString *digest, NSData *transferKey, NSError *error) {
         [WQMLongOperationBanner.shared hideWithCompletion:^{
             __strong typeof(weakSelf) self = weakSelf;
             BOOL cancelled = !self || self->_packingMigration.cancelled;
@@ -316,11 +344,12 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
                 if (file) [NSFileManager.defaultManager removeItemAtURL:file.URLByDeletingLastPathComponent error:nil];
                 return;
             }
-            if (!file || !digest) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:error.localizedDescription];
+            if (!file || !digest || !transferKey) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:[WQMSealedPackage messageForError:error]];
                 return;
             }
-            [WQMBackupActionsPresenter presentMigrationScreen:[[WQMWiFiShareViewController alloc] initWithStagedFile:file migrationDigest:digest]
+            [WQMBackupActionsPresenter presentMigrationScreen:[[WQMWiFiShareViewController alloc] initWithStagedFile:file migrationDigest:digest
+                                                                                                         transferKey:transferKey]
                                                          from:host];
         }];
     }];

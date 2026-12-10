@@ -18,6 +18,8 @@
 #import "WQMKeyChange.h"
 #import "WQMRecoveryPassword.h"
 #import "WQMPasswordKey.h"
+#import "WQMSealedPackage.h"
+#import "WQMMigrationArchive.h"
 #import "WQMHousekeeping.h"
 #import "WQMEncryptedCatalog.h"
 #import "WQMFileCopy.h"
@@ -176,28 +178,57 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     if (!backup) return nil;
     __block NSURL *file = nil;
     __block NSString *digest = nil;
+    __block NSData *transferKey = nil;
     __block NSError *error = nil;
     __block BOOL finished = NO;
-    [[WQMBackupArchiveService new] prepareMigrationForBackup:backup
-        completion:^(NSURL *url, NSString *checksum, NSError *failure) {
-            file = url; digest = checksum; error = failure; finished = YES;
+    // Sealed with a one-time transfer key (§8.3): a plain backup is encrypted for the trip.
+    [[WQMBackupArchiveService new] prepareSealedMigrationForBackup:backup deviceKey:nil
+        completion:^(NSURL *url, NSString *checksum, NSData *key, NSError *failure) {
+            file = url; digest = checksum; transferKey = key; error = failure; finished = YES;
         }];
-    Check(Wait(^BOOL{ return finished; }) && file && digest.length == 64, error.localizedDescription ?: @"pack verified backup");
+    Check(Wait(^BOOL{ return finished; }) && file && digest.length == 64 && transferKey.length == 32,
+          error.localizedDescription ?: @"pack verified backup");
     if (!file) return nil;
+    NSData *packed = [NSData dataWithContentsOfURL:file];
+    NSString *value = Read([backup.path stringByAppendingPathComponent:@"Library/Preferences/value.txt"]);
+    Check(packed && [packed rangeOfData:[@"manifest.plist" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0, packed.length)].location == NSNotFound &&
+          (!value.length || [packed rangeOfData:[value dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0, packed.length)].location == NSNotFound),
+          @"what goes over the network is sealed: no manifest, no file content in the clear");
     WQMWiFiShareSession *sender = [[WQMWiFiShareSession alloc] initWithFile:file];
     __block NSURL *link = nil;
     __block NSString *message = nil;
     [sender startWithUpdate:^(NSURL *url, NSString *why) { link = url; message = why; }];
     Check(Wait(^BOOL{ return link || message; }) && link, message ?: @"start migration listener");
-    WQMMigrationCode *valid = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:digest] ?: @""];
-    Check(valid != nil, @"parse the actual session URL in a transfer code");
+    WQMMigrationCode *valid = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:digest transferKey:transferKey] ?: @""];
+    Check(valid != nil && [valid.transferKey isEqual:transferKey], @"parse the actual session URL and the transfer key in a transfer code");
     NSURL *external = [NSURL URLWithString:@"http://203.0.113.10:8080/bd09820c-cf18-4996-91c1-b464ccb7ac3a"];
-    Check([WQMMigrationCode codeWithDownloadURL:external digest:digest] == nil, @"network import accepts local transfer codes only");
+    Check([WQMMigrationCode codeWithDownloadURL:external digest:digest transferKey:transferKey] == nil, @"network import accepts local transfer codes only");
     // 系统相机扫到的迁移码会以 deep link 进来，SceneDelegate 只放行 parse 通过的字符串。
     if (valid) {
-        NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest];
+        NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest transferKey:transferKey];
         Check([validCode hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
               @"a receive deep link round-trips through the code parser");
+        NSURLComponents *keyed = [NSURLComponents componentsWithString:validCode];
+        NSString *keyText = nil;
+        for (NSURLQueryItem *item in keyed.queryItems) if ([item.name isEqual:@"key"]) keyText = item.value;
+        Check(keyText.length == 43, @"the transfer key is 43 base64url characters");
+        NSString *(^withKey)(NSString *) = ^NSString *(NSString *replacement) {
+            return [validCode stringByReplacingOccurrencesOfString:[@"key=" stringByAppendingString:keyText]
+                                                        withString:[@"key=" stringByAppendingString:replacement]];
+        };
+        Check(![WQMMigrationCode parse:withKey([keyText substringToIndex:42])] &&
+              ![WQMMigrationCode parse:withKey([keyText stringByAppendingString:@"A"])] &&
+              ![WQMMigrationCode parse:withKey([[keyText substringToIndex:42] stringByAppendingString:@"+"])] &&
+              ![WQMMigrationCode parse:withKey([[keyText substringToIndex:42] stringByAppendingString:@"="])],
+              @"a transfer key of the wrong length or with other characters is rejected");
+        NSURLComponents *legacy = [NSURLComponents new];
+        legacy.scheme = @"wqmanager";
+        legacy.host = @"receive";
+        legacy.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:valid.URL.absoluteString],
+                              [NSURLQueryItem queryItemWithName:@"sha256" value:digest]];
+        Check(![WQMMigrationCode parse:legacy.string] && [WQMMigrationCode isLegacyCode:legacy.string] &&
+              ![WQMMigrationCode isLegacyCode:validCode],
+              @"a 0.7.0 code without a key is not accepted but is recognised, to ask for an update");
         Check([WQMMigrationCode parse:[validCode stringByReplacingOccurrencesOfString:@"wqmanager://receive"
                                                                           withString:@"wqmanager://import"]] == nil,
               @"an import deep link is not accepted as a migration code");
@@ -208,7 +239,7 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
         externalCode.host = @"receive";
         externalCode.queryItems = @[[NSURLQueryItem queryItemWithName:@"url"
             value:@"http://203.0.113.10:8080/bd09820c-cf18-4996-91c1-b464ccb7ac3a"],
-            [NSURLQueryItem queryItemWithName:@"sha256" value:digest]];
+            [NSURLQueryItem queryItemWithName:@"sha256" value:digest], [NSURLQueryItem queryItemWithName:@"key" value:keyText]];
         Check([WQMMigrationCode parse:externalCode.string] == nil,
               @"a migration code pointing off the local network is rejected");
     }
@@ -218,20 +249,27 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     void (^receive)(WQMMigrationCode *) = ^(WQMMigrationCode *code) {
         finished = NO;
         [receiver receiveCode:code progress:^(int64_t done, int64_t total) {}
-            verifying:^{} importing:^{} completion:^(WQMBackupRecord *result, NSError *failure) {
+            verifying:^{} importing:^{} deviceKey:nil completion:^(WQMBackupRecord *result, NSError *failure) {
                 imported = result; error = failure; finished = YES;
             }];
     };
     if (valid) {
         NSString *wrongDigest = [digest stringByReplacingCharactersInRange:NSMakeRange(0, 1)
             withString:[digest hasPrefix:@"0"] ? @"1" : @"0"];
-        WQMMigrationCode *wrong = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:wrongDigest]];
+        WQMMigrationCode *wrong = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:wrongDigest transferKey:transferKey]];
         receive(wrong);
         Check(Wait(^BOOL{ return finished; }) && error && !imported && WQMBackupStore.allBackups.count == baseline,
               @"transfer with incorrect checksum leaves the backup store unchanged");
+        WQMMigrationCode *otherKey = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:digest
+                                                                                       transferKey:[WQMCrypto randomBytes:32 error:nil]]];
+        receive(otherKey);
+        Check(Wait(^BOOL{ return finished; }) && error && !imported && WQMBackupStore.allBackups.count == baseline,
+              @"a transfer key that does not open the package imports nothing");
         receive(valid);
-        Check(Wait(^BOOL{ return finished; }) && imported && [imported.requestedParts isEqual:backup.requestedParts] &&
-              [imported.partHashes isEqual:backup.partHashes], error.localizedDescription ?: @"Wi-Fi migration preserves the content and restore scope");
+        Check(Wait(^BOOL{ return finished; }) && imported && !imported.encrypted && [imported.requestedParts isEqual:backup.requestedParts] &&
+              [imported.partHashes isEqual:backup.partHashes] && imported.origin == WQMBackupOriginImported &&
+              ![NSFileManager.defaultManager fileExistsAtPath:[imported.path stringByAppendingPathComponent:@"header.plist"]],
+              error.localizedDescription ?: @"Wi-Fi migration of a plain backup arrives plain, with its content and restore scope");
         WQMBackupRecord *saved = imported;
         receive(valid);
         [receiver cancel];
@@ -758,6 +796,58 @@ int main(int argc, char **argv) { @autoreleasepool {
     [archive importBackupAtURL:exportURL completion:^(WQMBackupRecord *record, NSError *error) { imported = record; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && [imported.requestedParts isEqual:backup.requestedParts], @"format 3 export/import preserves exact restore scope");
     if (exportURL) [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
+    // Exported with a password (§8.1, §8.2): a plain backup is encrypted on the way out, and comes
+    // back in as an encrypted backup of this device; a wrong password imports nothing.
+    [WQMPasswordKey setIterationsForTesting:600000];
+    __block NSError *sealedError = nil;
+    finished = NO; exportURL = nil;
+    [archive prepareSealedExportForBackup:backup password:@"export password" deviceKey:nil progress:nil
+                               completion:^(NSURL *url, NSError *error) { exportURL = url; sealedError = error; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && exportURL && [WQMBackupArchiveService isSealedPackageAtURL:exportURL],
+          [NSString stringWithFormat:@"a plain backup exports sealed with a password (%@)", sealedError]);
+    NSArray *exportWraps = exportURL ? [WQMEncryptedBackup headerAtPath:exportURL.path][@"KeyWraps"] : nil;
+    Check(exportWraps.count == 1 && [exportWraps.firstObject[@"Kind"] isEqual:@"password"] &&
+          ![NSFileManager.defaultManager fileExistsAtPath:[exportURL.path stringByAppendingPathComponent:@"manifest.plist"]],
+          @"the package holds only the password's wrap and no plaintext manifest");
+    NSMutableData *importKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:nil];
+    NSUInteger beforeImport = WQMBackupStore.allBackups.count;
+    finished = NO; imported = nil;
+    [archive importSealedBackupAtURL:exportURL password:@"not it at all" deviceKey:importKey keyVersion:WQMKeyStore.keyVersion progress:nil
+                          completion:^(WQMBackupRecord *record, NSError *error) { imported = record; sealedError = error; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && !imported && [sealedError.domain isEqual:WQMSealedPackageErrorDomain] &&
+          sealedError.code == WQMSealedPackageErrorWrongPassword && WQMBackupStore.allBackups.count == beforeImport,
+          @"a wrong export password imports nothing");
+    finished = NO;
+    [archive importSealedBackupAtURL:exportURL password:@"export password" deviceKey:importKey keyVersion:WQMKeyStore.keyVersion progress:nil
+                          completion:^(WQMBackupRecord *record, NSError *error) { imported = record; sealedError = error; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && imported.encrypted && imported.origin == WQMBackupOriginImported &&
+          [imported.requestedParts isEqual:backup.requestedParts] && [imported.bundleIdentifier isEqual:backup.bundleIdentifier] &&
+          [WQMEncryptedBackupReader readerForBackup:imported error:nil] && WQMBackupStore.allBackups.count == beforeImport + 1,
+          [NSString stringWithFormat:@"the password package comes in as an encrypted backup of this device (%@)", sealedError]);
+    finished = NO;
+    __block WQMBackupRecord *twice = nil;
+    [archive importSealedBackupAtURL:exportURL password:@"export password" deviceKey:importKey keyVersion:WQMKeyStore.keyVersion progress:nil
+                          completion:^(WQMBackupRecord *record, NSError *error) { twice = record; sealedError = error; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && !twice && sealedError.code == WQMSealedPackageErrorAlreadyThere,
+          @"the same package is not imported twice");
+    // The encrypted one exported again: only its header changes, and it opens with the password.
+    finished = NO;
+    NSURL *again = nil;
+    __block NSURL *againURL = nil;
+    [archive prepareSealedExportForBackup:imported password:@"second password" deviceKey:importKey progress:nil
+                               completion:^(NSURL *url, NSError *error) { againURL = url; sealedError = error; finished = YES; }];
+    Wait(^BOOL{ return finished; });
+    again = againURL;
+    NSDictionary *againWrap = again ? [[WQMEncryptedBackup headerAtPath:again.path][@"KeyWraps"] firstObject] : nil;
+    NSMutableData *againKey = againWrap ? [WQMPasswordKey keyFromPassword:@"second password" parameters:againWrap error:nil] : nil;
+    Check(again && [WQMSealedPackage openPackageAtPath:again.path kind:@"password" wrappingKey:againKey error:nil] &&
+          [[WQMEncryptedBackup headerAtPath:again.path][@"KeyWraps"] count] == 1,
+          [NSString stringWithFormat:@"an encrypted backup exports with a password in place of this device's key (%@)", sealedError]);
+    Check(![WQMSealedPackage passwordParametersAtPath:[base stringByAppendingPathComponent:@"nothing-here"]], @"no parameters from nothing");
+    if (imported) [WQMBackupStore removeBackupAtPath:imported.path error:NULL];
+    if (exportURL) [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
+    if (again) [NSFileManager.defaultManager removeItemAtURL:again.URLByDeletingLastPathComponent error:nil];
+    [importKey resetBytesInRange:NSMakeRange(0, importKey.length)];
     Write(selected, @"new selected");
     finished = NO; __block BOOL restored = NO;
     [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; if (!success) fprintf(stderr, "restore error: %s\n", message.UTF8String); }];
@@ -1362,6 +1452,50 @@ int main(int argc, char **argv) { @autoreleasepool {
         Check(![[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMBackupStorage.stagingPath error:nil] ?: @[]
                  filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH '.deleting-'"]].count,
               @"a deleted backup leaves nothing behind once deletion finishes");
+        // An encrypted backup over Wi‑Fi (§8.3): sealed with a transfer key, it arrives encrypted with
+        // the receiving phone's key. (The same phone here: the original goes first, as a new phone
+        // would not have it.)
+        WQMBackupRecord *travelling = nil;
+        for (WQMBackupRecord *record in WQMBackupStore.allBackups) if (record.encrypted && record.bundleIdentifier.length) travelling = record;
+        if (travelling) {
+            NSMutableData *travelKey = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil];
+            __block NSURL *travelFile = nil; __block NSString *travelDigest = nil; __block NSData *travelT = nil;
+            finished = NO;
+            [[WQMBackupArchiveService new] prepareSealedMigrationForBackup:travelling deviceKey:travelKey
+                completion:^(NSURL *url, NSString *checksum, NSData *key, NSError *failure) {
+                    travelFile = url; travelDigest = checksum; travelT = key; finished = YES;
+                }];
+            Check(Wait(^BOOL{ return finished; }) && travelFile && travelT.length == 32, @"an encrypted backup is sealed for a Wi‑Fi migration");
+            NSURL *staged = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                             [@"WQMImport-Migration-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
+            [NSFileManager.defaultManager createDirectoryAtURL:staged withIntermediateDirectories:NO attributes:nil error:nil];
+            NSURL *arrived = [staged URLByAppendingPathComponent:@"Backup.wqbackup" isDirectory:YES];
+            BOOL unpacked = travelFile && [WQMMigrationArchive unpackFile:travelFile expectedDigest:travelDigest toNewDirectory:arrived
+                                                             cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+            NSArray *arrivedWraps = [WQMEncryptedBackup headerAtPath:arrived.path][@"KeyWraps"];
+            Check(unpacked && [WQMBackupArchiveService stagedMigrationNeedsDeviceKey:arrived] && arrivedWraps.count == 1 &&
+                  [arrivedWraps.firstObject[@"Kind"] isEqual:@"transfer"], @"what travels holds only the transfer key's wrap");
+            [WQMBackupStore removeBackupAtPath:travelling.path error:NULL];
+            __block WQMBackupRecord *received = nil; __block NSError *receiveError = nil;
+            finished = NO;
+            [[WQMBackupArchiveService new] importStagedSealedMigrationAtURL:arrived transferKey:[WQMCrypto randomBytes:32 error:nil]
+                deviceKey:travelKey keyVersion:WQMKeyStore.keyVersion completion:^(WQMBackupRecord *record, NSError *error) {
+                    received = record; receiveError = error; finished = YES;
+                }];
+            Check(Wait(^BOOL{ return finished; }) && !received && receiveError.code == WQMSealedPackageErrorWrongPassword,
+                  @"another transfer key does not open it");
+            finished = NO;
+            [[WQMBackupArchiveService new] importStagedSealedMigrationAtURL:arrived transferKey:travelT
+                deviceKey:travelKey keyVersion:WQMKeyStore.keyVersion completion:^(WQMBackupRecord *record, NSError *error) {
+                    received = record; receiveError = error; finished = YES;
+                }];
+            Check(Wait(^BOOL{ return finished; }) && received.encrypted && received.origin == WQMBackupOriginImported &&
+                  [received.bundleIdentifier isEqual:travelling.bundleIdentifier] && [WQMEncryptedBackupReader readerForBackup:received error:nil],
+                  [NSString stringWithFormat:@"a received encrypted backup stays encrypted, with this phone's key (%@)", receiveError]);
+            [travelKey resetBytesInRange:NSMakeRange(0, travelKey.length)];
+            [NSFileManager.defaultManager removeItemAtURL:staged error:nil];
+            if (travelFile) [NSFileManager.defaultManager removeItemAtURL:travelFile.URLByDeletingLastPathComponent error:nil];
+        }
         }
     }
     NamesWithComposedCharacters();

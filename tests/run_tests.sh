@@ -92,6 +92,8 @@ clang \
   "$SOURCE_DIR/WQMBackupStore.m" \
   "$SOURCE_DIR/WQMOperationStore.m" \
   -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" "$SOURCE_DIR/WQMBackupArchiveService.m" \
+  "$SOURCE_DIR/WQMSealedPackage.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMEncryptedBackup.m" \
+  "$SOURCE_DIR/WQMEncryptedBackupReader.m" \
   "$ROOT/tests/WQMBackupArchiveTests.m" \
   "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" \
   "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -framework LocalAuthentication -framework Security -L"$SWIFT_LIBS" \
@@ -322,7 +324,7 @@ clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -frame
   "$SOURCE_DIR/WQMOperationStore.m" "$SOURCE_DIR/WQMStorageService.m" \
   "$SOURCE_DIR/WQMSharedInbox.m" -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" \
   "$SOURCE_DIR/WQMMigrationTransfer.m" "$SOURCE_DIR/WQMWiFiShareSession.m" \
-  "$SOURCE_DIR/WQMBackupArchiveService.m" "$ROOT/tests/WQMBackupRestoreTests.m" "$SOURCE_DIR/WQMHousekeeping.m" "$SOURCE_DIR/WQMEncryptedCatalog.m" "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMBackupRestoreTests"
+  "$SOURCE_DIR/WQMBackupArchiveService.m" "$ROOT/tests/WQMBackupRestoreTests.m" "$SOURCE_DIR/WQMHousekeeping.m" "$SOURCE_DIR/WQMEncryptedCatalog.m" "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMSealedPackage.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMBackupRestoreTests"
 "$OUTPUT_DIR/WQMBackupRestoreTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -lsqlite3 \
@@ -362,7 +364,7 @@ clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -frame
   "$SOURCE_DIR/WQMSharedInbox.m" -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" \
   "$SOURCE_DIR/WQMMigrationTransfer.m" "$SOURCE_DIR/WQMMigrationCardReader.m" \
   "$SOURCE_DIR/WQMBackupArchiveService.m" \
-  "$ROOT/tests/WQMMigrationCardReaderTests.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
+  "$ROOT/tests/WQMMigrationCardReaderTests.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMSealedPackage.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
 "$OUTPUT_DIR/WQMMigrationCardReaderTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \

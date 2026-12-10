@@ -102,6 +102,8 @@ typedef NS_ENUM(NSInteger, WQMKeyHandover) {
 + (BOOL)isContainerAtPath:(NSString *)path;
 /// The KeyID of the device wrap, read without any key; nil without one. While the key is
 /// being switched a backup holds two (-handOverContainerAtPath:…): this is the newer one.
+/// header.plist when it reads as a container's (no key needed: it is in the clear).
++ (nullable NSDictionary *)headerAtPath:(NSString *)path;
 + (nullable NSData *)deviceKeyIDAtPath:(NSString *)path;
 /// The KeyIDs of every device wrap, newest first.
 + (NSArray<NSData *> *)deviceKeyIDsAtPath:(NSString *)path;
@@ -131,6 +133,22 @@ typedef NS_ENUM(NSInteger, WQMKeyHandover) {
                                 deviceKey:(NSData *)deviceKey
                                keyVersion:(NSUInteger)keyVersion
                                   library:(NSString *)library
+                                  staging:(NSString *)staging
+                                    stats:(nullable WQMEncryptedBackupStats *)stats
+                                 progress:(nullable BOOL (^)(int64_t bytes))progress
+                                    error:(NSError *_Nullable *_Nullable)error;
+
+/// As the method above, with K sealed by `wrappingKey` as one wrap of `wrapKind` ("password" for
+/// an export, "transfer" for a Wi‑Fi migration) carrying `wrapFields` in the clear, and the
+/// finished container moved to `destination(backupID)` (its folder is made; the path itself must
+/// not exist) instead of into a library.
++ (nullable NSString *)writeFromDirectory:(NSString *)source
+                                    parts:(NSArray<NSString *> *)parts
+                                  summary:(NSDictionary *)summary
+                                 wrapKind:(NSString *)wrapKind
+                              wrappingKey:(NSData *)wrappingKey
+                               wrapFields:(NSDictionary *)wrapFields
+                              destination:(NSString *(^)(NSString *backupID))destination
                                   staging:(NSString *)staging
                                     stats:(nullable WQMEncryptedBackupStats *)stats
                                  progress:(nullable BOOL (^)(int64_t bytes))progress

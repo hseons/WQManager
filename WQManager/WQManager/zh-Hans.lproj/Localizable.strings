@@ -1883,3 +1883,15 @@
 "PASSWORD_TIER_YEARS" = "几年";
 "PASSWORD_TIER_CENTURIES" = "几百年";
 "PASSWORD_TIER_MILLENNIA" = "上万年以上";
+
+/* Sealed export, import and Wi‑Fi migration (§8) */
+"MIGRATION_LEGACY_TITLE" = "发送的手机需要更新";
+"MIGRATION_LEGACY_BODY" = "这个迁移码来自旧版本的 WQManager。请把发送的手机更新到 0.7.1 或更高版本，再重新生成迁移码。";
+"SEALED_ERROR_ALREADY" = "这份备份已经在备份列表里了。";
+"SEALED_ERROR_CHANGED" = "备份内容与记录不一致，没有导出。请先校验这份备份。";
+"SEALED_ERROR_INVALID" = "这个文件无法导入：它不是 WQManager 的备份，或已损坏、被改动。";
+"SEALED_ERROR_IO" = "写入失败：%@";
+"SEALED_ERROR_PASSWORD" = "密码不正确，没有导入任何内容。";
+"SEALED_ERROR_SPACE" = "可用空间不足，请清理后再试。";
+"VERIFY_REASON_RECEIVE" = "接收加密的备份";
+"VERIFY_REASON_SEND" = "发送加密的备份";

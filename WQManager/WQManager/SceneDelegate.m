@@ -409,7 +409,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         if ([url.host caseInsensitiveCompare:@"receive"] == NSOrderedSame) {
             // 系统相机扫到的迁移码以 deep link 进来；只接受 WQMMigrationCode 能校验通过的，
             // 否则任意链接都能把接收页顶到用户面前。
-            if (![WQMMigrationCode parse:url.absoluteString]) return NO;
+            if (![WQMMigrationCode parse:url.absoluteString] && ![WQMMigrationCode isLegacyCode:url.absoluteString]) return NO;
             self.pendingMigrationCode = url.absoluteString;
             self.pendingImportURL = nil;
             self.pendingManualImportPicker = NO;

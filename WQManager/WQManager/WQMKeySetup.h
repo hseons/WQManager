@@ -30,6 +30,15 @@ NS_ASSUME_NONNULL_BEGIN
                   replacingLost:(BOOL)replacingLost
                      completion:(void (^)(BOOL made, NSError *_Nullable error))completion;
 
+/// This device's key for an operation that keeps something encrypted with it (a password
+/// import, a received migration, a recovery): made after the protection question when there is
+/// none yet (a sheet over `host`), else verified once when verification is on. Completion on the
+/// main queue with the key (the caller wipes it) and its version; a nil key with a nil error
+/// when the person cancelled. The operation's verification ends once the key is in hand.
++ (void)obtainKeyFrom:(UIViewController *)host
+               reason:(NSString *)reason
+           completion:(void (^)(NSMutableData *_Nullable key, NSUInteger keyVersion, NSError *_Nullable error))completion;
+
 /// A plain sentence for a key that could not be made or opened.
 + (NSString *)messageForKeyError:(nullable NSError *)error;
 
