@@ -92,10 +92,9 @@
             _selectionLabel.textAlignment = NSTextAlignmentLeft;
         }
 
-        _allButton = [self tokenWithTitle:WQML(@"SELECT_ALL", @"全选") identifier:@"cleaner.select.all"];
-        _largeButton = [self tokenWithTitle:WQML(@"CLEAN_SELECT_LARGE", @"50 MB 以上") identifier:@"cleaner.select.large"];
-        _noneButton = [self tokenWithTitle:WQML(@"CLEAN_SELECT_NONE", @"清空选择") identifier:@"cleaner.select.none"];
-        _tokens = [[UIStackView alloc] initWithArrangedSubviews:@[_allButton, _largeButton, _noneButton]];
+        _allButton = [self tokenWithTitle:WQML(@"SELECT_ALL", @"全选") identifier:@"cleaner.select.all" checked:YES];
+        _largeButton = [self tokenWithTitle:WQML(@"CLEAN_SELECT_LARGE", @"50 MB 以上") identifier:@"cleaner.select.large" checked:NO];
+        _tokens = [[UIStackView alloc] initWithArrangedSubviews:@[_allButton, _largeButton]];
         _tokens.spacing = 8;
         if (large) {
             _tokens.axis = UILayoutConstraintAxisVertical;
@@ -137,7 +136,9 @@
     return label;
 }
 
-- (UIButton *)tokenWithTitle:(NSString *)title identifier:(NSString *)identifier
+/// A quick pick. `checked` ones carry a check mark while on: they are switches,
+/// a second tap undoes them.
+- (UIButton *)tokenWithTitle:(NSString *)title identifier:(NSString *)identifier checked:(BOOL)checked
 {
     UIButtonConfiguration *token = [UIButtonConfiguration plainButtonConfiguration];
     token.title = title;
@@ -157,6 +158,12 @@
             : sender.isEnabled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
         configuration.background.backgroundColor = on
             ? [WQMCleanAccentColor() colorWithAlphaComponent:0.14] : WQMSoftFillColor();
+        if (checked) {
+            configuration.image = on ? [UIImage systemImageNamed:@"checkmark"] : nil;
+            configuration.imagePadding = 4;
+            configuration.preferredSymbolConfigurationForImage =
+                [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold];
+        }
         sender.configuration = configuration;
     };
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:34].active = YES;
@@ -307,25 +314,22 @@
         : nil;
 
     // Which quick pick matches the current selection.
-    BOOL all = eligible.count > 0, none = YES, largeOnly = eligible.count > 0, anyLarge = NO;
+    BOOL all = eligible.count > 0, largeOnly = eligible.count > 0, anyLarge = NO;
     for (WQMCleanItem *item in eligible) {
         WQMCleanCheckState state = WQMCleanItemCheckState(item);
         BOOL isLarge = item.bytes >= kWQMCleanLargeBytes;
         anyLarge = anyLarge || isLarge;
         if (state != WQMCleanCheckOn) all = NO;
-        if (state != WQMCleanCheckOff) none = NO;
         if (isLarge ? state != WQMCleanCheckOn : state != WQMCleanCheckOff) largeOnly = NO;
     }
     _allButton.selected = all;
-    _noneButton.selected = none && eligible.count > 0;
     _largeButton.selected = largeOnly && !all && anyLarge;
-    for (UIButton *button in @[_allButton, _largeButton, _noneButton]) {
+    for (UIButton *button in @[_allButton, _largeButton]) {
         button.enabled = interactive && eligible.count > 0;
         [button setNeedsUpdateConfiguration];
     }
     _allButton.accessibilityValue = _allButton.selected ? WQML(@"SELECTED", @"已选择") : nil;
     _largeButton.accessibilityValue = _largeButton.selected ? WQML(@"SELECTED", @"已选择") : nil;
-    _noneButton.accessibilityValue = _noneButton.selected ? WQML(@"SELECTED", @"已选择") : nil;
 }
 
 #pragma mark Figures

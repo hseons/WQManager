@@ -8,8 +8,9 @@ to provide, and where the sharp edges are.
 **Goals**
 
 - Scope file operations to the container and items selected by the user.
-- Never touch system data, system groups, daemons, SpringBoard caches or the
-  Keychain.
+- Never touch system data, system groups, daemons, SpringBoard caches or other
+  apps' keychain items (WQManager keeps one item of its own: half of its device
+  key, in its default access group).
 - Make destructive operations recoverable where the platform allows it: staged
   writes, safety backups, journals, hash verification, rollback.
 - Degrade gracefully: no crash, no partial UI, no silent "success" when the
@@ -21,7 +22,8 @@ to provide, and where the sharp edges are.
 - Jailbreak-style global file access.
 - Cross-app data transplantation.
 - Bypassing DRM, entitlements or Apple's icon policy.
-- Encryption of backups (left to iOS file protection and the user's storage).
+- Encrypting what other apps write, or anything outside WQManager's own backup
+  library (backups themselves are encrypted since 0.7.1, see below).
 
 ## Layers
 
@@ -426,6 +428,27 @@ incomplete exports. A serial worker and generation checks protect navigation.
 Sharing retains the workspace until completion; deallocation removes it and
 housekeeping removes stale tool-owned workspaces after interrupted processes.
 
+## Backup encryption (0.7.1)
+
+The design and its reasons are in [BACKUP_ENCRYPTION_PLAN.md](BACKUP_ENCRYPTION_PLAN.md);
+this is the map of the code.
+
+| Module | Role |
+|---|---|
+| `WQMCrypto.swift` | The only Swift file, exposed to Objective-C: random bytes, HKDF, AES-256-GCM (one message and 1 MiB STREAM segments), PBKDF2 with calibration, Secure Enclave keys. CryptoKit and CommonCrypto only. |
+| `WQMKeyStore` | The device key M = HKDF(keychain half ‖ file half), the keychain half optionally sealed to a Secure Enclave key (with user presence when verification is on); lost / locked states, first key, verification switch, two-phase key change. |
+| `WQMKeyChange` | Resetting the key: every container gets a wrap for the new key beside the old, then the switch, then the old wraps go; resumable. |
+| `WQMEncryptedBackup` | The container: `header.plist` (key wraps in the clear), `summary.enc` (the manifest), `index.enc` (the file table with plaintext SHA-256), `data/` blocks. Two-phase write with read-back; on-demand decryption of one file. |
+| `WQMEncryptedBackupReader`, `WQMEncryptedCatalog` | Reading a container for the file pages; adopting containers the registry does not know (registered as imported). |
+| `WQMBackupRegistry` | Where each backup came from (local, safety, imported, legacy) and its fingerprint; only a registered safety backup may be rolled back to. |
+| `WQMRecoveryPassword`, `WQMPasswordKey` | M sealed with a password-derived key in `_keys/<KeyID>.plist`; recovery hands every old-key container over to the current key. PBKDF2 over NFC, parameters checked before deriving. |
+| `WQMSealedPackage` | Leaving the device: a container whose only wrap is a password (export) or a one-time transfer key (Wi-Fi transfer); taking one in checks every block, then re-wraps it for this device. |
+| `WQMBackupStorage`, `WQMStorageMigration` | The library outside `Documents`, the Files and system-backup switches, file protection classes, the move from 0.7.0. |
+
+The library holds plain backups under `<bundle ID>/<timestamp>` and encrypted ones
+under `_encrypted/<BackupID>`; `_keys/` holds recovery files. Nothing in a
+container's clear header reveals the app or the content.
+
 ## Restore state machine
 
 Restore only targets the same bundle identifier. The high-level sequence:
@@ -506,15 +529,22 @@ file. Losing the Wi-Fi path, leaving the screen, backgrounding the app or the
 
 ### Wi-Fi Transfer — a whole backup to a second device
 
-The sender packs the backup on a worker into
+The sender seals the backup on a worker (`WQMSealedPackage`: a container whose
+only key wrap is a fresh 256-bit transfer key; a plain backup is encrypted for the
+trip and marked so it arrives plain), packs it into
 `NSTemporaryDirectory()/WQMExport-Migration-<UUID>/<name>.wqmtransfer`, then
-shows the same QR/link UI. The transfer code is
-`wqmanager://receive?url=<http download URL>&sha256=<64 lowercase hex>`.
+shows the same QR/link UI. The transfer code (0.7.1) is
+`wqmanager://receive?url=<http download URL>&sha256=<64 lowercase hex>&key=<43 base64url>`.
+While the screen is captured (`sceneCaptureState`) the QR code is hidden; after a
+screenshot the sender warns. A 0.7.0 code (two items) is recognised by
+`isLegacyCode:` only to ask for an update.
 
 `WQMMigrationCode parse:` is the only gate, and it is strict by design:
 
-- code length ≤ 600, scheme and host exact, empty path, no user, password, port
-  or fragment, exactly two query items;
+- code length ≤ 700, scheme and host exact, empty path, no user, password, port
+  or fragment, exactly three query items;
+- the key must be 43 base64url characters decoding to exactly 32 bytes that
+  encode back to the same text;
 - the digest must be 64 lowercase hex characters;
 - the download URL must be plain `http` (not `https`), must carry a host, a port
   in 1024–65535, and a `/<lowercase-uuid>` path of exactly 37 characters;
@@ -605,6 +635,8 @@ which each launch starts afresh.
 
 It is compiled into Debug builds and into builds made with `WQM_PERF=1`; in a
 normal Release build every macro is empty and its arguments are not evaluated.
+The measurements, the research and the plan they led to are in
+[SCAN_INDEX_PLAN.md](SCAN_INDEX_PLAN.md).
 
 ## Cache cleaner
 
@@ -803,8 +835,10 @@ read, so the views that set one register for appearance changes and set it again
   lifetime, a `GET`/`HEAD`-only protocol, and a 3-connection cap; a receiver that
   accepts only http URLs on private address space, refuses redirects, caps the
   download at half the free space and verifies one SHA-256 before unpacking.
-  Transfers are not encrypted — that is stated in the UI, and the design assumes
-  a trusted local network.
+  Wi-Fi Share (one file to a browser) is not encrypted, which the UI states. Wi-Fi
+  Transfer (a whole backup) sends a container sealed with a one-time 256-bit key
+  that travels only in the QR code (`key=` in the code, exactly three parameters),
+  so the network carries ciphertext.
 - `NSAllowsLocalNetworking` is the only ATS relaxation, so it covers local
   addresses only; arbitrary cleartext to the public internet stays blocked.
 

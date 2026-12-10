@@ -7,12 +7,12 @@
 #import "WQAppsSupport.h"
 #import "WQAccessSafety.h"
 #import "WQMSharedInbox.h"
+#import "WQMBackupStorage.h"
 #include <stdio.h>
 #include <unistd.h>
 
 NSString *const WQMTrashStoreErrorDomain = @"WQMTrash";
 
-static NSString *const kWQMTrashFolder = @"SpaceLensTrash";
 static NSString *const kWQMTrashManifest = @"manifest.plist";
 static NSString *const kWQMTrashManifestSource = @"Source";
 static NSString *const kWQMTrashManifestCreated = @"Created";
@@ -46,40 +46,12 @@ static BOOL WQMTrashLeafValid(NSString *leaf)
 + (NSString *)rootPath
 {
     // Tests point the bin at a scratch directory so they never touch the real
-    // library or the App Group.
+    // library.
     NSString *override = NSProcessInfo.processInfo.environment[@"WQM_TRASH_ROOT"];
     if (override.length) return override;
-    NSURL *group = [NSFileManager.defaultManager
-                    containerURLForSecurityApplicationGroupIdentifier:WQMSharedAppGroupIdentifier()];
-    NSString *library = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject;
-    if (!group.path.length) return [library stringByAppendingPathComponent:kWQMTrashFolder];
-    NSString *root = [group.path stringByAppendingPathComponent:kWQMTrashFolder];
-    // A build signed with a group of its own used to fall back to the app's
-    // Library, because only the default group was looked up. Bring that bin along.
-    static dispatch_once_t adopted;
-    dispatch_once(&adopted, ^{
-        [self adoptSessionsFromLegacyRoot:[library stringByAppendingPathComponent:kWQMTrashFolder] intoRoot:root];
-    });
-    return root;
-}
-
-/// Moves every session of `legacyRoot` into `root` by rename, never replacing
-/// one that is already there. What cannot be moved stays where it is.
-+ (void)adoptSessionsFromLegacyRoot:(NSString *)legacyRoot intoRoot:(NSString *)root
-{
-    NSFileManager *manager = NSFileManager.defaultManager;
-    NSArray<NSString *> *names = [manager contentsOfDirectoryAtPath:legacyRoot error:NULL];
-    if (!names.count || [legacyRoot isEqualToString:root]) return;
-    if (![manager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:NULL]) return;
-    for (NSString *name in names) {
-        NSString *source = [legacyRoot stringByAppendingPathComponent:name];
-        NSString *target = [root stringByAppendingPathComponent:name];
-        for (NSInteger suffix = 2; [manager fileExistsAtPath:target] && suffix < 100; suffix++) {
-            target = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%ld", name, (long)suffix]];
-        }
-        (void)renamex_np(source.fileSystemRepresentation, target.fileSystemRepresentation, RENAME_EXCL);
-    }
-    (void)rmdir(legacyRoot.fileSystemRepresentation);
+    // In the app's own sandbox since 0.7.1: other apps signed with the same
+    // certificate can open the App Group. WQMStorageMigration moves the old bin.
+    return WQMBackupStorage.trashPath;
 }
 
 + (nullable NSString *)createSessionForLevel:(nullable NSString *)level

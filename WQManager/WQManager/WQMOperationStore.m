@@ -1,5 +1,6 @@
 #import "WQMOperationStore.h"
 #import "WQMLanguageManager.h"
+#import "WQMBackupStorage.h"
 
 NSNotificationName const WQMOperationStoreDidChangeNotification = @"WQMOperationStoreDidChangeNotification";
 NSString *const WQMOperationStoreRecordKey = @"record";
@@ -125,9 +126,10 @@ static NSDictionary *WQMOperationDictionary(WQMOperationRecord *record)
         @"Reason": record.reason ?: @"",
         @"Message": record.message ?: @"",
         @"ErrorMessage": record.errorMessage ?: @"",
-        @"BackupPath": record.backupPath ?: @"",
-        @"SafetyBackupPath": record.safetyBackupPath ?: @"",
-        @"JournalPath": record.journalPath ?: @"",
+        // Relative to the library, journals or recycle bin (WQMBackupStorage).
+        @"BackupPath": [WQMBackupStorage storedPathForPath:record.backupPath ?: @""],
+        @"SafetyBackupPath": [WQMBackupStorage storedPathForPath:record.safetyBackupPath ?: @""],
+        @"JournalPath": [WQMBackupStorage storedPathForPath:record.journalPath ?: @""],
         @"Bytes": @(record.bytes),
         @"StartedAt": record.startedAt ?: NSDate.date,
     } mutableCopy];
@@ -152,9 +154,12 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     record.reason = [dictionary[@"Reason"] isKindOfClass:NSString.class] ? dictionary[@"Reason"] : @"";
     record.message = [dictionary[@"Message"] isKindOfClass:NSString.class] ? dictionary[@"Message"] : @"";
     record.errorMessage = [dictionary[@"ErrorMessage"] isKindOfClass:NSString.class] ? dictionary[@"ErrorMessage"] : @"";
-    record.backupPath = [dictionary[@"BackupPath"] isKindOfClass:NSString.class] ? dictionary[@"BackupPath"] : @"";
-    record.safetyBackupPath = [dictionary[@"SafetyBackupPath"] isKindOfClass:NSString.class] ? dictionary[@"SafetyBackupPath"] : @"";
-    record.journalPath = [dictionary[@"JournalPath"] isKindOfClass:NSString.class] ? dictionary[@"JournalPath"] : @"";
+    record.backupPath = [dictionary[@"BackupPath"] isKindOfClass:NSString.class]
+        ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"BackupPath"]] : @"";
+    record.safetyBackupPath = [dictionary[@"SafetyBackupPath"] isKindOfClass:NSString.class]
+        ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"SafetyBackupPath"]] : @"";
+    record.journalPath = [dictionary[@"JournalPath"] isKindOfClass:NSString.class]
+        ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"JournalPath"]] : @"";
     record.bytes = [dictionary[@"Bytes"] unsignedLongLongValue];
     record.startedAt = dictionary[@"StartedAt"];
     record.finishedAt = [dictionary[@"FinishedAt"] isKindOfClass:NSDate.class] ? dictionary[@"FinishedAt"] : nil;

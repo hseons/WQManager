@@ -3,6 +3,9 @@
 #import "WQMLanguageManager.h"
 #import "WQMMigrationCardReader.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMKeySetup.h"
+#import "WQMKeyStore.h"
+#import "WQMSealedPackage.h"
 #import "WQMTheme.h"
 #import <AVFoundation/AVFoundation.h>
 #import <PhotosUI/PhotosUI.h>
@@ -458,6 +461,14 @@ static const unsigned long long WQMMigrationPhotoLimit = 40ULL * 1024 * 1024;
 - (void)confirmCode:(NSString *)text
 {
     WQMMigrationCode *code = [WQMMigrationCode parse:text ?: @""];
+    if (!code && [WQMMigrationCode isLegacyCode:text ?: @""]) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"MIGRATION_LEGACY_TITLE", @"发送的手机需要更新")
+            message:WQML(@"MIGRATION_LEGACY_BODY", @"这个迁移码来自旧版本的 WQManager。请把发送的手机更新到 0.7.1 或更高版本，再重新生成迁移码。")
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     if (!code) { [self showError:WQML(@"MIGRATION_CODE_ERROR", @"迁移码无效。请从旧设备重新扫描或复制。")]; return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"MIGRATION_CONFIRM", @"接收这份备份？")
         message:[NSString stringWithFormat:WQML(@"MIGRATION_CONFIRM_BODY", @"发送设备 %@。接收后会校验备份并打开恢复预检。"), code.URL.host]
@@ -489,9 +500,18 @@ static const unsigned long long WQMMigrationPhotoLimit = 40ULL * 1024 * 1024;
             WQMFormatBytes((uint64_t)received);
         [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
     } verifying:^{
-        [weakSelf setStatus:WQML(@"MIGRATION_VERIFYING", @"正在核对并解包…") importing:NO];
+        [weakSelf setStatus:WQML(@"MIGRATION_UNPACKING", @"正在核对下载的内容…") importing:NO];
     } importing:^{
-        [weakSelf setStatus:WQML(@"IMPORT_VERIFYING", @"校验备份包…") importing:YES];
+        [weakSelf setStatus:WQML(@"MIGRATION_SAVING", @"正在解开、校验全部内容并存入备份列表…") importing:YES];
+    } deviceKey:^(void (^reply)(NSData *, NSUInteger, NSError *)) {
+        // An encrypted backup stays encrypted here, with this phone's key (made the first time).
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { reply(nil, 0, nil); return; }
+        [WQMKeySetup obtainKeyFrom:self reason:WQML(@"VERIFY_REASON_RECEIVE", @"接收加密的备份")
+                        completion:^(NSMutableData *key, NSUInteger version, NSError *error) {
+            reply(key, version, key || error ? error : [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+            [key resetBytesInRange:NSMakeRange(0, key.length)];
+        }];
     } completion:^(WQMBackupRecord *backup, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
@@ -502,7 +522,10 @@ static const unsigned long long WQMMigrationPhotoLimit = 40ULL * 1024 * 1024;
         [self.tableView reloadData];
         if (!self.viewIfLoaded.window || self.navigationController.topViewController != self) return;
         if (backup && self->_imported) self->_imported(self, backup);
-        else if (error) [self showError:error.localizedDescription];
+        else if (error && !([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError)) {
+            [self showError:[error.domain isEqualToString:WQMSealedPackageErrorDomain] || [error.domain isEqualToString:WQMKeyStoreErrorDomain]
+                ? [WQMSealedPackage messageForError:error] : error.localizedDescription];
+        }
     }];
 }
 

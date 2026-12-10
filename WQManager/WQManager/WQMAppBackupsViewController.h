@@ -2,11 +2,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Every backup of one app, by day, with the app's restore center and file recovery.
-@interface WQMAppBackupsViewController : UITableViewController
+/// Every backup of one app on a timeline, with "back up the current data" and file
+/// recovery (mu/WQManager-单个App备份页-demo-v2.html). A backup opens its detail page.
+@interface WQMAppBackupsViewController : UIViewController
 - (instancetype)initWithBundleIdentifier:(NSString *)bundleIdentifier
                              displayName:(nullable NSString *)displayName NS_DESIGNATED_INITIALIZER;
-- (instancetype)initWithStyle:(UITableViewStyle)style NS_UNAVAILABLE;
 - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 @end

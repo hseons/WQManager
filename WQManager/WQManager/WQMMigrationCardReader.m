@@ -102,7 +102,7 @@ static const size_t WQMMigrationReaderFrameLimit = 12;
             NSString *payload = item.payloadStringValue;
             // The caller decides what a valid code is; the reader only filters out noise
             // so a stray QR in the same frame cannot shadow the transfer code.
-            if ([payload hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:payload]) {
+            if ([payload hasPrefix:@"wqmanager://receive?"] && ([WQMMigrationCode parse:payload] || [WQMMigrationCode isLegacyCode:payload])) {
                 found = payload;
                 break;
             }

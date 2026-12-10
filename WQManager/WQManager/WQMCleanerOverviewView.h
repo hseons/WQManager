@@ -5,9 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface WQMCleanerOverviewView : UIView
 @property (nonatomic, strong, readonly) UIView *card;
+/// One switch: on (with a check) when every app is picked; a tap then drops them all.
 @property (nonatomic, strong, readonly) UIButton *allButton;
 @property (nonatomic, strong, readonly) UIButton *largeButton;
-@property (nonatomic, strong, readonly) UIButton *noneButton;
 - (void)updateWithItems:(NSArray<WQMCleanItem *> *)items scanning:(BOOL)scanning status:(NSString *)status interactive:(BOOL)interactive;
 /// On, a figure that changes counts to its new value. Off until the first scan is in.
 @property (nonatomic) BOOL animatesChanges;

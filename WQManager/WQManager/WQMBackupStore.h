@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "WQMBackupRegistry.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,10 +26,33 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 // Restore compares it against a fresh load to reuse the safety backup's hashes
 // without re-reading every part.
 @property (nonatomic, copy, nullable) NSString *manifestFingerprint;
+/// An encrypted container (_encrypted/<BackupID>): the fields above come from the
+/// registry, not from a manifest (docs/BACKUP_ENCRYPTION_PLAN.md §6, §9.3).
+@property (nonatomic) BOOL encrypted;
+/// Checked against the registry each time the record is loaded.
+@property (nonatomic) WQMBackupOrigin origin;
+/// The RestoreID a safety backup was made for (manifest "SafetyFor"); nil otherwise.
+/// Never trusted alone: a rollback also checks the registry (§9.3).
+@property (nonatomic, copy, nullable) NSString *safetyFor;
+/// The app container the backup was read from (manifest SourceDevice and SourceInode);
+/// 0 when the manifest does not say.
+@property (nonatomic) long long sourceDevice;
+@property (nonatomic) unsigned long long sourceInode;
+/// What the backup left out on purpose (manifest ExcludedPaths), such as a quick backup's
+/// "Library/Caches": comparisons with the app's current data skip the same folders.
+@property (nonatomic, copy) NSArray<NSString *> *excludedPaths;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 + (nullable instancetype)recordAtPath:(NSString *)path error:(NSString *_Nullable *_Nullable)error;
+/// A record from a manifest dictionary (a plain backup's manifest.plist, or an encrypted
+/// backup's decrypted summary), with the same checks. `checkPayload` also checks the part
+/// folders on disk (plain backups only). Fingerprint and origin are left to the caller.
++ (nullable instancetype)recordFromManifest:(NSDictionary *)manifest path:(NSString *)path
+                               checkPayload:(BOOL)checkPayload error:(NSString *_Nullable *_Nullable)error;
+/// An encrypted backup as the list shows it, from the registry without decrypting;
+/// a placeholder when it is not registered.
++ (nullable instancetype)encryptedRecordAtPath:(NSString *)path;
 
 @end
 
@@ -48,6 +72,20 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 
 + (NSString *)backupRoot;
 + (NSArray<WQMBackupRecord *> *)allBackups;
+/// Whether `path` is an encrypted container (header.plist with Container = 1).
++ (BOOL)isEncryptedBackupAtPath:(NSString *)path;
+/// SHA-256 (hex) of header.plist ‖ summary.enc: an encrypted backup's fingerprint.
++ (nullable NSString *)encryptedFingerprintAtPath:(NSString *)path;
+/// Registers a backup this app just wrote (§9.3).
+/// NO when it could not be recorded on disk.
++ (BOOL)registerBackup:(WQMBackupRecord *)record origin:(WQMBackupOrigin)origin safetyFor:(nullable NSString *)safetyFor;
+/// Deletes a backup in the library: first out of it in one rename (into staging, which launch
+/// housekeeping empties), then its registry row, then its files. An interruption leaves it
+/// either whole and listed or out of the library, never half deleted in it.
++ (BOOL)removeBackupAtPath:(NSString *)path error:(NSError *_Nullable *_Nullable)error;
+/// Backups moved in from 0.7.0 (library-relative "bundle/name") not yet registered
+/// are registered as legacy (decision 28).
++ (void)adoptLegacyBackups:(NSArray<NSString *> *)relativePaths;
 + (BOOL)updateBackup:(WQMBackupRecord *)backup note:(NSString *)note
           protected:(BOOL)protectedBackup error:(NSError *_Nullable *_Nullable)error;
 + (void)setBackupRootForTesting:(nullable NSString *)root;

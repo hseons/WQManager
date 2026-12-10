@@ -2,6 +2,7 @@
 #import "WQMBackupStore.h"
 #import "WQAppsSupport.h"
 #import "WQMSharedInbox.h"
+#import "WQMBackupStorage.h"
 
 static NSString *gWQMStorageBackupRoot;
 static NSString *gWQMStorageTemporaryRoot;
@@ -26,6 +27,20 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 + (NSString *)backupRoot
 {
     return gWQMStorageBackupRoot.length ? gWQMStorageBackupRoot : WQMBackupStore.backupRoot;
+}
+
+/// Copies of interrupted backups. Since 0.7.1 they are made here rather than
+/// next to the published backups.
++ (NSArray<NSString *> *)stagingLeftovers
+{
+    NSString *staging = WQMBackupStorage.stagingPath;
+    NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:staging error:nil] ?: @[]) {
+        if (([name hasPrefix:@"."] || [name hasPrefix:@"Encrypt-"]) && ![name isEqualToString:@".DS_Store"]) {
+            [paths addObject:[staging stringByAppendingPathComponent:name]];
+        }
+    }
+    return paths;
 }
 
 + (NSString *)temporaryRoot
@@ -54,7 +69,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
     NSArray<NSString *> *bundleNames = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     for (NSString *bundleName in bundleNames) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;
@@ -76,10 +91,28 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
             }
             breakdown.backupBytes += bytes;
             breakdown.backupCount += 1;
-            if (WQMStorageReasonIsSafetyBackup(record.reason)) {
+            // The registry says which are safety backups, not the manifest's wording (§9.3).
+            if (record.origin == WQMBackupOriginSafety) {
                 breakdown.safetyBytes += bytes;
                 breakdown.safetyCount += 1;
             }
+        }
+    }
+
+    for (NSString *path in [self stagingLeftovers]) {
+        breakdown.incompleteBytes += WQMAppsSupportTreeSize(path);
+        breakdown.incompleteCount += 1;
+    }
+    NSString *encrypted = [root stringByAppendingPathComponent:@"_encrypted"];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
+        NSString *path = [encrypted stringByAppendingPathComponent:name];
+        if ([name hasPrefix:@"."] || ![WQMBackupStore isEncryptedBackupAtPath:path]) continue;
+        unsigned long long bytes = WQMAppsSupportTreeSize(path);
+        breakdown.backupBytes += bytes;
+        breakdown.backupCount += 1;
+        if ([WQMBackupRecord encryptedRecordAtPath:path].origin == WQMBackupOriginSafety) {
+            breakdown.safetyBytes += bytes;
+            breakdown.safetyCount += 1;
         }
     }
 
@@ -127,7 +160,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     NSString *root = [self backupRoot];
     NSArray<NSString *> *bundleNames = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     for (NSString *bundleName in bundleNames) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;
@@ -149,6 +182,14 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
         if (options != 0 &&
             [fm contentsOfDirectoryAtPath:bundlePath error:nil].count == 0) {
             [fm removeItemAtPath:bundlePath error:nil];
+        }
+    }
+
+    if (options & WQMStorageCleanupIncomplete) {
+        for (NSString *path in [self stagingLeftovers]) {
+            if ([protected containsObject:path.stringByStandardizingPath]) continue;
+            freed += WQMAppsSupportTreeSize(path);
+            [fm removeItemAtPath:path error:nil];
         }
     }
 
@@ -184,7 +225,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *root = [self backupRoot];
     for (NSString *bundleName in [fm contentsOfDirectoryAtPath:root error:nil] ?: @[]) {
-        if ([bundleName hasPrefix:@"."]) continue;
+        if ([bundleName hasPrefix:@"."] || [@[@"_encrypted", @"_keys"] containsObject:bundleName]) continue;  // not bundles
         NSString *bundlePath = [root stringByAppendingPathComponent:bundleName];
         BOOL isDirectory = NO;
         if (![fm fileExistsAtPath:bundlePath isDirectory:&isDirectory] || !isDirectory) continue;
@@ -195,6 +236,14 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
             if (record) [records addObject:record];
         }
     }
+    // Encrypted backups count too: retention applies to them, from the registry.
+    NSString *encrypted = [root stringByAppendingPathComponent:@"_encrypted"];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:encrypted error:nil] ?: @[]) {
+        if ([name hasPrefix:@"."]) continue;
+        WQMBackupRecord *record = [WQMBackupRecord encryptedRecordAtPath:[encrypted stringByAppendingPathComponent:name]];
+        // A placeholder (unregistered) has no app or scope to group by: never pruned.
+        if (record.bundleIdentifier.length) [records addObject:record];
+    }
     return records;
 }
 
@@ -203,7 +252,6 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                             deletedBytes:(unsigned long long *)deletedBytes
 {
     @synchronized(WQMBackupStore.class) {
-        NSFileManager *fm = NSFileManager.defaultManager;
         NSMutableSet<NSString *> *protected = [NSMutableSet set];
         for (NSString *path in protectedPaths) {
             if ([path isKindOfClass:NSString.class] && path.length) {
@@ -213,7 +261,9 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
         NSMutableDictionary<NSString *, NSMutableArray<WQMBackupRecord *> *> *groups = [NSMutableDictionary new];
         for (WQMBackupRecord *record in [self recordsInBackupRoot]) {
-            if (!WQMStorageReasonIsSafetyBackup(record.reason) || record.protectedBackup) continue;
+            // Only what the registry holds as this device's safety backups: an imported backup
+            // carrying the same wording (and a future date) neither counts nor pushes one out.
+            if (record.origin != WQMBackupOriginSafety || record.protectedBackup) continue;
             NSMutableArray *group = groups[record.bundleIdentifier];
             if (!group) {
                 group = [NSMutableArray new];
@@ -232,7 +282,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) removed += 1;
+                if ([WQMBackupStore removeBackupAtPath:record.path error:nil]) removed += 1;
             }
         }
         if (deletedBytes) *deletedBytes = freed;
@@ -247,7 +297,6 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 {
     @synchronized(WQMBackupStore.class) {
         if (keep == 0) return 0;
-        NSFileManager *fm = NSFileManager.defaultManager;
         NSMutableSet<NSString *> *protected = [NSMutableSet set];
         for (NSString *path in protectedPaths) {
             if ([path isKindOfClass:NSString.class] && path.length) {
@@ -257,7 +306,9 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
 
         NSMutableDictionary<NSString *, NSMutableArray<WQMBackupRecord *> *> *groups = [NSMutableDictionary new];
         for (WQMBackupRecord *record in [self recordsInBackupRoot]) {
-            if (WQMStorageReasonIsSafetyBackup(record.reason) || record.protectedBackup) continue;
+            // Safety backups have their own limit; anything worded as one is left alone here too.
+            if (record.origin == WQMBackupOriginSafety || WQMStorageReasonIsSafetyBackup(record.reason) ||
+                record.protectedBackup) continue;
             NSData *selection = [NSPropertyListSerialization dataWithPropertyList:record.requestedParts
                 format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
             NSString *key = [NSString stringWithFormat:@"%@|%@|%@", record.bundleIdentifier ?: @"",
@@ -280,7 +331,7 @@ BOOL WQMStorageReasonIsSafetyBackup(NSString *reason)
                 WQMBackupRecord *record = group[index];
                 if ([protected containsObject:record.path.stringByStandardizingPath]) continue;
                 freed += WQMAppsSupportTreeSize(record.path);
-                if ([fm removeItemAtPath:record.path error:nil]) removed += 1;
+                if ([WQMBackupStore removeBackupAtPath:record.path error:nil]) removed += 1;
             }
         }
         if (deletedBytes) *deletedBytes = freed;

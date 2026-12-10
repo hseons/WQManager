@@ -1,3 +1,5 @@
+#import "WQMKeyStore.h"
+#import <stdatomic.h>
 #import "WQMBackupListCells.h"
 #import "WQMAppIconService.h"
 #import "WQMBackupStore.h"
@@ -179,19 +181,9 @@ static NSString *WQMBackupAccessibilityText(WQMBackupRecord *backup, NSString *_
 #pragma mark - Icon disc
 
 /// The skeleton's two tones, a step apart in light and in dark.
-static UIColor *WQMBackupSkeletonColor(BOOL highlight)
-{
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-        CGFloat white = dark ? (highlight ? 0.22 : 0.16) : (highlight ? 0.965 : 0.91);
-        return [UIColor colorWithWhite:white alpha:1];
-    }];
-}
-
-@implementation WQMBackupIconDisc {
-    UIView *_skeleton;
-    CAGradientLayer *_shimmer;
-}
+/// An app icon on a round disc: the icon itself is a WQMAppIconView, which asks for it and
+/// keeps it up to date.
+@implementation WQMBackupIconDisc
 
 - (instancetype)initWithDiameter:(CGFloat)diameter iconSide:(CGFloat)side
 {
@@ -201,18 +193,12 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
         self.layer.cornerRadius = diameter / 2;
         self.userInteractionEnabled = NO;
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconView = [UIImageView new];
-        _iconView.contentMode = UIViewContentModeScaleAspectFit;
-        _iconView.layer.cornerRadius = round(side * 0.24);
-        _iconView.layer.cornerCurve = kCACornerCurveContinuous;
-        _iconView.clipsToBounds = YES;
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        _iconView = [[WQMAppIconView alloc] initWithSide:side];
+        _iconView.cornerRatio = 0.24;
         [self addSubview:_iconView];
         [NSLayoutConstraint activateConstraints:@[
             [self.widthAnchor constraintEqualToConstant:diameter],
             [self.heightAnchor constraintEqualToConstant:diameter],
-            [_iconView.widthAnchor constraintEqualToConstant:side],
-            [_iconView.heightAnchor constraintEqualToConstant:side],
             [_iconView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
             [_iconView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
@@ -222,118 +208,16 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 
 - (void)setBundleIdentifier:(NSString *)bundleIdentifier displayName:(NSString *)displayName
 {
-    _iconView.image = [WQMAppIconService iconForBundleIdentifier:bundleIdentifier displayName:displayName];
+    _iconView.showsLoadingPlaceholder = NO;
+    [_iconView showBundleIdentifier:bundleIdentifier displayName:displayName];
 }
 
 - (void)showIconForBundleIdentifier:(NSString *)bundleIdentifier
                         displayName:(NSString *)displayName
                            animated:(BOOL)animated
 {
-    if ([WQMAppIconService iconStateForBundleIdentifier:bundleIdentifier] == WQMAppIconStateLoading) {
-        [_iconView.layer removeAnimationForKey:@"wqm.arrive"];
-        _iconView.image = nil;
-        [self showSkeleton];
-        return;
-    }
-    BOOL replacing = _skeleton && !_skeleton.hidden;
-    _iconView.image = [WQMAppIconService iconForBundleIdentifier:bundleIdentifier displayName:displayName];
-    BOOL play = animated && replacing && self.window != nil;
-    [self hideSkeletonAnimated:play];
-    if (play) [self playArrival];
-}
-
-- (void)showSkeleton
-{
-    if (!_skeleton) {
-        _skeleton = [UIView new];
-        _skeleton.layer.cornerRadius = _iconView.layer.cornerRadius;
-        _skeleton.layer.cornerCurve = kCACornerCurveContinuous;
-        _skeleton.clipsToBounds = YES;
-        _skeleton.userInteractionEnabled = NO;
-        _skeleton.translatesAutoresizingMaskIntoConstraints = NO;
-        _shimmer = [CAGradientLayer layer];
-        _shimmer.startPoint = CGPointMake(0, 0.5);
-        _shimmer.endPoint = CGPointMake(1, 0.5);
-        _shimmer.locations = @[@0.3, @0.5, @0.7];
-        [_skeleton.layer addSublayer:_shimmer];
-        [self addSubview:_skeleton];
-        [NSLayoutConstraint activateConstraints:@[
-            [_skeleton.leadingAnchor constraintEqualToAnchor:_iconView.leadingAnchor],
-            [_skeleton.trailingAnchor constraintEqualToAnchor:_iconView.trailingAnchor],
-            [_skeleton.topAnchor constraintEqualToAnchor:_iconView.topAnchor],
-            [_skeleton.bottomAnchor constraintEqualToAnchor:_iconView.bottomAnchor],
-        ]];
-        // CGColors in the shimmer do not follow light / dark on their own.
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withAction:@selector(updateSkeletonColors)];
-    }
-    [_skeleton.layer removeAllAnimations];
-    _skeleton.hidden = NO;
-    _skeleton.alpha = 1;
-    [self updateSkeletonColors];
-    [_shimmer removeAnimationForKey:@"wqm.shimmer"];
-    if (WQMTheme.shouldReduceMotion) return;   // A still skeleton: no sweep.
-    CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"locations"];
-    sweep.fromValue = @[@-0.6, @-0.4, @-0.2];
-    sweep.toValue = @[@1.2, @1.4, @1.6];
-    sweep.duration = 1.3;
-    sweep.repeatCount = HUGE_VALF;
-    [_shimmer addAnimation:sweep forKey:@"wqm.shimmer"];
-}
-
-- (void)hideSkeletonAnimated:(BOOL)animated
-{
-    if (!_skeleton || _skeleton.hidden) return;
-    if (!animated) {
-        [_shimmer removeAnimationForKey:@"wqm.shimmer"];
-        _skeleton.hidden = YES;
-        return;
-    }
-    [UIView animateWithDuration:0.2 animations:^{
-        self->_skeleton.alpha = 0;
-    } completion:^(BOOL finished) {
-        if (!finished || self->_skeleton.alpha > 0) return;
-        [self->_shimmer removeAnimationForKey:@"wqm.shimmer"];
-        self->_skeleton.hidden = YES;
-        self->_skeleton.alpha = 1;
-    }];
-}
-
-/// 92% → 102% → 100% with a fade, about a third of a second. Reduce Motion: the fade alone.
-- (void)playArrival
-{
-    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    fade.fromValue = @0;
-    fade.toValue = @1;
-    if (WQMTheme.shouldReduceMotion) {
-        fade.duration = 0.2;
-        [_iconView.layer addAnimation:fade forKey:@"wqm.arrive"];
-        return;
-    }
-    CAKeyframeAnimation *scale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-    scale.values = @[@0.92, @1.02, @1.0];
-    scale.keyTimes = @[@0, @0.7, @1];
-    CAAnimationGroup *arrive = [CAAnimationGroup animation];
-    arrive.animations = @[fade, scale];
-    arrive.duration = 0.35;
-    arrive.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
-    [_iconView.layer addAnimation:arrive forKey:@"wqm.arrive"];
-}
-
-- (void)updateSkeletonColors
-{
-    if (!_skeleton) return;
-    UITraitCollection *traits = self.traitCollection;
-    UIColor *base = [WQMBackupSkeletonColor(NO) resolvedColorWithTraitCollection:traits];
-    UIColor *light = [WQMBackupSkeletonColor(YES) resolvedColorWithTraitCollection:traits];
-    _shimmer.colors = @[(id)base.CGColor, (id)light.CGColor, (id)base.CGColor];
-    _skeleton.backgroundColor = base;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    if (_skeleton) _shimmer.frame = _skeleton.bounds;
+    _iconView.showsLoadingPlaceholder = YES;
+    [_iconView showBundleIdentifier:bundleIdentifier displayName:displayName];
 }
 
 @end
@@ -512,7 +396,7 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 {
     _bundleIdentifier = group.bundleIdentifier;
     _displayName = group.displayName;
-    [self refreshIcon];
+    [_disc setBundleIdentifier:_bundleIdentifier displayName:_displayName];
     _nameLabel.text = group.displayName.length ? group.displayName : group.bundleIdentifier;
     NSString *count = [NSString stringWithFormat:WQML(@"BACKUP_GROUP_COUNT", @"%lu 份"), (unsigned long)group.backups.count];
     _detailLabel.text = [NSString stringWithFormat:WQML(@"BACKUP_GROUP_LATEST", @"%@ · 最近 %@"),
@@ -526,10 +410,6 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     self.accessibilityIdentifier = @"backups.group";
 }
 
-- (void)refreshIcon
-{
-    [_disc setBundleIdentifier:_bundleIdentifier displayName:_displayName];
-}
 
 - (void)pulseSize
 {
@@ -548,6 +428,53 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 
 #pragma mark - One backup
 
+/// Encryption and origin marks after the kind (docs/BACKUP_ENCRYPTION_PLAN.md §7.4).
+/// 0.7.0 backups (legacy) carry none beyond "unencrypted": nothing is wrong with them.
+/// Whether the key is lost, for every row of a list: looked up once, again only after the key
+/// or the library changed, or the app came back to the foreground (main thread).
+static atomic_bool gWQMBackupKeyLostKnown;
+static BOOL WQMBackupKeyLost(void)
+{
+    static BOOL lost;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Run on the posting thread (no queue): only a flag is cleared, so whoever posts —
+        // possibly a background queue holding a lock — never waits for the main thread.
+        void (^forget)(NSNotification *) = ^(__unused NSNotification *note) { atomic_store(&gWQMBackupKeyLostKnown, false); };
+        for (NSNotificationName name in @[WQMKeyStoreDidChangeNotification, WQMBackupStoreDidChangeNotification,
+                                          UIApplicationWillEnterForegroundNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:forget];
+        }
+    });
+    if (!atomic_exchange(&gWQMBackupKeyLostKnown, true)) lost = WQMKeyStore.state == WQMKeyStoreStateLost;
+    return lost;
+}
+
+static NSAttributedString *WQMBackupBadges(WQMBackupRecord *backup, UIFont *font)
+{
+    NSMutableAttributedString *badges = [NSMutableAttributedString new];
+    UIFont *bold = [UIFont systemFontOfSize:font.pointSize weight:UIFontWeightSemibold];
+    void (^add)(NSString *, UIColor *) = ^(NSString *text, UIColor *color) {
+        [badges appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
+            attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+        [badges appendAttributedString:[[NSAttributedString alloc] initWithString:text
+            attributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: color}]];
+    };
+    if (backup.encrypted && WQMBackupKeyLost()) {
+        add(WQML(@"BACKUP_BADGE_UNOPENABLE", @"无法打开"), UIColor.systemRedColor);
+    } else if (backup.encrypted) {
+        add(WQML(@"BACKUP_BADGE_ENCRYPTED", @"🔒 已加密"), UIColor.systemGreenColor);
+    } else {
+        add(WQML(@"BACKUP_BADGE_UNENCRYPTED", @"未加密"), UIColor.systemOrangeColor);
+    }
+    if (backup.origin == WQMBackupOriginImported) {
+        add(WQML(@"BACKUP_BADGE_IMPORTED", @"来自其他设备"), UIColor.secondaryLabelColor);
+    } else if (backup.origin == WQMBackupOriginUnverified) {
+        add(WQML(@"BACKUP_BADGE_UNVERIFIED", @"来源未验证"), UIColor.systemOrangeColor);
+    }
+    return badges;
+}
+
 @implementation WQMBackupVersionCell {
     UIView *_row;
     UIView *_kindDisc;
@@ -559,6 +486,7 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     UIView *_separator;
     UIStackView *_stack;
     NSString *_kindText;
+    NSAttributedString *_badges;
     NSString *_baseAccessibility;
 }
 
@@ -652,13 +580,18 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     _titleLabel.attributedText = WQMBackupTitleWithNote(WQMBackupTimestampText(backup.createdAt), backup.note,
         WQMScaledFont(15, UIFontWeightSemibold, UIFontTextStyleSubheadline, 28));
     _kindText = WQMBackupKindText(backup);
-    _detailLabel.text = _kindText;
+    _badges = WQMBackupBadges(backup, _detailLabel.font);
+    NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
+        attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    [detail appendAttributedString:_badges];
+    _detailLabel.attributedText = detail;
     _sizeLabel.text = WQMBackupSizeText(backup);
     _lock.hidden = !backup.protectedBackup;
     BOOL large = WQMBackupLargeText(self.traitCollection);
     _stack.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _stack.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    _baseAccessibility = WQMBackupAccessibilityText(backup, nil);
+    _baseAccessibility = [NSString stringWithFormat:@"%@%@", WQMBackupAccessibilityText(backup, nil),
+                          [_badges.string stringByReplacingOccurrencesOfString:@" · " withString:@"，"]];
     self.accessibilityLabel = _baseAccessibility;
     self.accessibilityIdentifier = @"backups.backup";
 }
@@ -666,7 +599,10 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 - (void)setVerifiedAt:(NSDate *)verifiedAt failedAt:(NSDate *)failedAt
 {
     if (!failedAt && !verifiedAt) {
-        _detailLabel.text = _kindText;
+        NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
+            attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+        if (_badges) [detail appendAttributedString:_badges];
+        _detailLabel.attributedText = detail;
         self.accessibilityLabel = _baseAccessibility;
         return;
     }
@@ -675,9 +611,11 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
            WQMBackupVerificationTimestampText(failedAt)]
         : [@"✓ " stringByAppendingString:[NSString stringWithFormat:
            WQML(@"BACKUP_CONTENT_VERIFIED_SUFFIX", @"内容校验通过 %@"), WQMBackupVerificationTimestampText(verifiedAt)]];
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:
-        [NSString stringWithFormat:@"%@ · ", _kindText ?: @""]
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:_kindText ?: @""
         attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+    if (_badges) [text appendAttributedString:_badges];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
+        attributes:@{NSFontAttributeName: _detailLabel.font, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:check attributes:@{
         NSFontAttributeName: WQMScaledFont(12, UIFontWeightSemibold, UIFontTextStyleFootnote, 22),
         NSForegroundColorAttributeName: failedAt ? UIColor.systemRedColor : UIColor.systemGreenColor}]];
@@ -885,7 +823,7 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
 {
     _bundleIdentifier = backup.bundleIdentifier;
     _displayName = backup.displayName;
-    [self refreshIcon];
+    [_disc setBundleIdentifier:_bundleIdentifier displayName:_displayName];
     WQMBackupSetKind(_badgeImage, backup, 10);
     _badge.layer.borderColor = [WQMSoftFillColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     NSString *name = backup.displayName.length ? backup.displayName : backup.bundleIdentifier;
@@ -902,10 +840,6 @@ static UIColor *WQMBackupSkeletonColor(BOOL highlight)
     self.accessibilityIdentifier = @"backups.backup";
 }
 
-- (void)refreshIcon
-{
-    [_disc setBundleIdentifier:_bundleIdentifier displayName:_displayName];
-}
 
 @end
 

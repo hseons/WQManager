@@ -9,6 +9,8 @@
 #import "WQMBackupStore.h"
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
+#import "WQMPerfProbe.h"
+#import "WQMSecurityProbe.h"
 #if DEBUG
 #import "WQAppsSupport.h"
 #endif
@@ -21,6 +23,10 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
+    WQMPerfProbeRunIfRequested();
+    // Keychain, Secure Enclave and file protection checks, only in S0 test builds.
+    WQMSecurityProbeRunIfBuilt();
 #if DEBUG
     if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
         [WQMOperationStore allOperations].count == 0) {
@@ -99,13 +105,19 @@
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *root = [WQMBackupStore backupRoot];
     NSDate *now = NSDate.date;
-    NSArray<NSArray *> *fixtures = @[
+    NSMutableArray<NSArray *> *fixtures = [@[
         @[@"微信", @"com.tencent.xin", @"快速备份", @"quick", @(6442450944ULL), @0, @(-2)],
         @[@"微信", @"com.tencent.xin", @"快速备份", @"quick", @(6442450944ULL), @4, @(-14)],
         @[@"微信", @"com.tencent.xin", @"完整备份", @"full", @(12884901888ULL), @1, @(-26)],
         @[@"剪映", @"com.lemon.lv", @"快速备份", @"quick", @(4939212390ULL), @2, @(-50)],
         @[@"抖音", @"com.ss.iphone.ugc.Aweme", @"恢复前自动安全备份", @"safety", @(3758096384ULL), @3, @(-74)],
-    ];
+    ] mutableCopy];
+    // Older backups so a list is taller than the screen whatever an earlier run left behind.
+    NSInteger extra = [NSProcessInfo.processInfo.environment[@"WQM_UI_EXTRA_BACKUPS"] integerValue];
+    for (NSInteger index = 0; index < MIN(extra, 50); index++) {
+        [fixtures addObject:@[@"微信", @"com.tencent.xin", @"快速备份", @"quick", @(1073741824ULL),
+                              @(5 + index), @(-(100 + index * 24))]];
+    }
     for (NSArray *fixture in fixtures) {
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];

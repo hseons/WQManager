@@ -31,6 +31,7 @@ static BOOL WQMAppIconLooksUsable(UIImage *image);
 static void WQMAppIconFinishRemote(NSString *bundleIdentifier);
 static BOOL WQMAppIconLooksLikeKnownPlaceholder(UIImage *image);
 static UIImage *WQMIconServicesIcon(NSString *bundleIdentifier);
+static NSString *WQMAppIconStamp(NSString *bundleIdentifier);
 static NSString *WQMAppIconDigestOfImage(UIImage *image);
 static BOOL WQMAppIconIsKnownGenericPlaceholderImage(UIImage *image);
 
@@ -150,31 +151,100 @@ static NSURL *WQMAppIconDiskURL(NSString *bundleIdentifier)
             [safe stringByAppendingPathExtension:@"png"]];
 }
 
+#pragma mark - Disk index
+
+// Which version of each app its stored icon was taken from (shortVersion|bundleVersion|bundle
+// folder), and that it passed the placeholder checks. An icon stays until its app changes:
+// no fixed age, no checks again on every read; an app no longer installed keeps its icon
+// (its backups still show it).
+static NSMutableDictionary<NSString *, NSString *> *WQMAppIconIndex(void)
+{
+    static NSMutableDictionary *index;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSURL *url = [WQMAppIconDiskDirectory() URLByAppendingPathComponent:@"index.plist"];
+        NSDictionary *stored = [NSDictionary dictionaryWithContentsOfURL:url];
+        index = [stored isKindOfClass:NSDictionary.class] ? [stored mutableCopy] : [NSMutableDictionary new];
+    });
+    return index;
+}
+
+/// Written a moment after the last change, not once per icon.
+static void WQMAppIconSaveIndexSoon(void)
+{
+    static BOOL scheduled;
+    @synchronized (WQMAppIconIndex()) {
+        if (scheduled) return;
+        scheduled = YES;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSDictionary *snapshot;
+        @synchronized (WQMAppIconIndex()) {
+            scheduled = NO;
+            snapshot = [WQMAppIconIndex() copy];
+        }
+        [snapshot writeToURL:[WQMAppIconDiskDirectory() URLByAppendingPathComponent:@"index.plist"] atomically:YES];
+    });
+}
+
+static NSString *WQMAppIconIndexStamp(NSString *bundleIdentifier)
+{
+    @synchronized (WQMAppIconIndex()) { return WQMAppIconIndex()[bundleIdentifier]; }
+}
+
+static void WQMAppIconSetIndexStamp(NSString *bundleIdentifier, NSString *stamp)
+{
+    @synchronized (WQMAppIconIndex()) {
+        if (stamp) WQMAppIconIndex()[bundleIdentifier] = stamp;
+        else [WQMAppIconIndex() removeObjectForKey:bundleIdentifier];
+    }
+    WQMAppIconSaveIndexSoon();
+}
+
 static UIImage *WQMAppIconDiskImage(NSString *bundleIdentifier)
 {
     NSURL *url = WQMAppIconDiskURL(bundleIdentifier);
     if (!url) return nil;
-    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil];
-    NSDate *modified = attributes[NSFileModificationDate];
-    if (!modified || -[modified timeIntervalSinceNow] > WQMAppIconDiskCacheAge) {
+    NSString *stored = WQMAppIconIndexStamp(bundleIdentifier);
+    NSString *current = WQMAppIconStamp(bundleIdentifier);
+    if (stored && current && ![stored isEqualToString:current]) {
+        // The app changed (updated or reinstalled): its icon may have too.
         [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+        WQMAppIconSetIndexStamp(bundleIdentifier, nil);
         return nil;
+    }
+    if (!stored) {
+        // Stored before the index existed: the old rule (a week), then it joins the index.
+        NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil];
+        NSDate *modified = attributes[NSFileModificationDate];
+        if (!modified || -[modified timeIntervalSinceNow] > WQMAppIconDiskCacheAge) {
+            [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+            return nil;
+        }
     }
     UIImage *image = [UIImage imageWithContentsOfFile:url.path];
-    if (!WQMAppIconLooksUsable(image) ||
-        WQMAppIconLooksLikeKnownPlaceholder(image) ||
-        WQMAppIconIsKnownGenericPlaceholderImage(image)) {
+    // Checked once when stored: an indexed icon only needs to have loaded.
+    BOOL bad = stored ? !WQMAppIconLooksUsable(image)
+                      : (!WQMAppIconLooksUsable(image) || WQMAppIconLooksLikeKnownPlaceholder(image) ||
+                         WQMAppIconIsKnownGenericPlaceholderImage(image));
+    if (bad) {
         [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+        WQMAppIconSetIndexStamp(bundleIdentifier, nil);
         return nil;
     }
-    return image;
+    if (!stored) WQMAppIconSetIndexStamp(bundleIdentifier, current ?: @"-");
+    // A PNG read from disk is decoded the first time it is drawn, on the main thread while
+    // a list scrolls. This runs on the icon queue: decode it here instead.
+    return [image imageByPreparingForDisplay] ?: image;
 }
 
 static void WQMAppIconStoreDiskImage(UIImage *image, NSString *bundleIdentifier)
 {
     NSURL *url = WQMAppIconDiskURL(bundleIdentifier);
     NSData *data = url ? UIImagePNGRepresentation(image) : nil;
-    if (data) [data writeToURL:url options:NSDataWritingAtomic error:nil];
+    if (data && [data writeToURL:url options:NSDataWritingAtomic error:nil]) {
+        WQMAppIconSetIndexStamp(bundleIdentifier, WQMAppIconStamp(bundleIdentifier) ?: @"-");
+    }
 }
 
 static BOOL WQMAppIconLooksUsable(UIImage *image)
@@ -549,6 +619,23 @@ static NSString *WQMApplicationProxyBundlePathWithProxy(id proxy)
     } @catch (NSException *__unused exception) {
         return nil;
     }
+}
+
+/// Which build of the app is installed now; nil when it is not installed (or cannot be told).
+static NSString *WQMAppIconStamp(NSString *bundleIdentifier)
+{
+    id proxy = WQMApplicationProxyForIdentifier(bundleIdentifier);
+    NSString *folder = WQMApplicationProxyBundlePathWithProxy(proxy).stringByDeletingLastPathComponent.lastPathComponent;
+    if (!folder.length) return nil;
+    NSString *(^value)(NSString *) = ^NSString *(NSString *key) {
+        @try {
+            id text = [proxy valueForKey:key];
+            return [text isKindOfClass:NSString.class] ? text : @"";
+        } @catch (NSException *__unused exception) {
+            return @"";
+        }
+    };
+    return [NSString stringWithFormat:@"%@|%@|%@", value(@"shortVersionString"), value(@"bundleVersion"), folder];
 }
 
 static NSString *WQMApplicationProxyBundlePath(NSString *bundleIdentifier)
@@ -1104,8 +1191,7 @@ static UIImage *WQMFallbackIcon(NSString *bundleIdentifier, NSString *displayNam
 
 #pragma mark - Icon diagnostics (temporary)
 // Temporary instrumentation for the iOS 26 third-party icon investigation.
-// Logs to Documents/icon-diag-<timestamp>.log (visible through Files because
-// UIFileSharingEnabled is on) and to NSLog. Set WQM_ICON_DIAG=0 to silence and
+// Logs to Library/Caches/icon-diag-<timestamp>.log and to NSLog. Set WQM_ICON_DIAG=0 to silence and
 // WQM_ICON_DIAG_DUMP=1 to export up to three raw icon records.
 
 static BOOL WQMAppIconDiagnosticsWanted(void)
@@ -1125,7 +1211,7 @@ static NSURL *WQMAppIconDiagnosticsLogURL(void)
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSURL *documents = [NSFileManager.defaultManager
-            URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+            URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.dateFormat = @"yyyyMMdd-HHmmss";
         NSString *name = [NSString stringWithFormat:@"icon-diag-%@.log",
@@ -1226,7 +1312,7 @@ static void WQMAppIconDiagDump(NSString *bundleIdentifier, NSData *data)
     if (dumps >= 3) return;
     dumps++;
     NSURL *documents = [NSFileManager.defaultManager
-        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *name = [NSString stringWithFormat:@"icon-dump-%@.bin", bundleIdentifier];
     [data writeToURL:[documents URLByAppendingPathComponent:name] atomically:NO];
     WQMAppIconDiag(@"dump id=%@ bytes=%lu", bundleIdentifier, (unsigned long)data.length);
@@ -1334,7 +1420,7 @@ static void WQMAppIconDiagProbeCache(void)
         WQMAppIconDiag(@"cache sample=%@ %@", sample, WQMAppIconDiagDescribeData(data));
         if (data.length && data.length <= 4 * 1024 * 1024) {
             NSURL *documents = [NSFileManager.defaultManager
-                URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+                URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
             NSString *out = [documents.path stringByAppendingPathComponent:@"icon-cache-sample.isdata"];
             [data writeToFile:out atomically:NO];
             WQMAppIconDiag(@"cache sample saved %@ bytes=%lu", out, (unsigned long)data.length);
@@ -1357,7 +1443,7 @@ static void WQMAppIconDiagSaveImage(NSString *bundleIdentifier, UIImage *image)
     NSData *png = UIImagePNGRepresentation(image);
     if (!png.length) return;
     NSURL *documents = [NSFileManager.defaultManager
-        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *name = [NSString stringWithFormat:@"icon-result-%@.png", bundleIdentifier];
     NSString *path = [documents.path stringByAppendingPathComponent:name];
     [png writeToFile:path atomically:NO];
@@ -1804,7 +1890,12 @@ static void WQMAppIconFetchRemoteIcon(NSString *bundleIdentifier)
         [WQMAppIconPendingIdentifiers() addObject:bundleIdentifier];
         generation = WQMAppIconGeneration;
     }
-    [WQMAppIconWorkQueue() addOperationWithBlock:^{
+    // An icon a screen waits for goes ahead of the background warm-up.
+    NSBlockOperation *operation = [NSBlockOperation new];
+    operation.queuePriority = NSOperationQueuePriorityVeryHigh;
+    __weak NSBlockOperation *weakOperation = operation;
+    [operation addExecutionBlock:^{
+        if (weakOperation.cancelled) return;
         NSUInteger currentGeneration;
         @synchronized (WQMAppIconPendingIdentifiers()) {
             currentGeneration = WQMAppIconGeneration;
@@ -1843,6 +1934,41 @@ static void WQMAppIconFetchRemoteIcon(NSString *bundleIdentifier)
                                                                            bundleIdentifier}];
         });
     }];
+    [WQMAppIconWorkQueue() addOperation:operation];
+}
+
++ (void)prewarmIconsForBundleIdentifiers:(NSArray<NSString *> *)bundleIdentifiers
+{
+    static NSMutableSet<NSString *> *warming;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ warming = [NSMutableSet new]; });
+    for (NSString *bundleIdentifier in bundleIdentifiers) {
+        if (!bundleIdentifier.length || [WQMAppIconMemoryCache() objectForKey:bundleIdentifier]) continue;
+        @synchronized (warming) {
+            if ([warming containsObject:bundleIdentifier]) continue;
+            [warming addObject:bundleIdentifier];
+        }
+        NSBlockOperation *operation = [NSBlockOperation blockOperationWithBlock:^{
+            // Disk only: the memory cache stays for what is on screen.
+            NSURL *url = WQMAppIconDiskURL(bundleIdentifier);
+            NSString *stored = WQMAppIconIndexStamp(bundleIdentifier);
+            NSString *current = WQMAppIconStamp(bundleIdentifier);
+            BOOL ready = url && stored && [NSFileManager.defaultManager fileExistsAtPath:url.path] &&
+                         (!current || [stored isEqualToString:current]);
+            BOOL pending;
+            @synchronized (WQMAppIconPendingIdentifiers()) {
+                pending = [WQMAppIconPendingIdentifiers() containsObject:bundleIdentifier];
+            }
+            if (!ready && !pending && ![WQMAppIconMemoryCache() objectForKey:bundleIdentifier]) {
+                UIImage *resolved = WQMResolveIcon(bundleIdentifier);
+                if (resolved) WQMAppIconStoreDiskImage(resolved, bundleIdentifier);
+            }
+            @synchronized (warming) { [warming removeObject:bundleIdentifier]; }
+        }];
+        operation.queuePriority = NSOperationQueuePriorityVeryLow;
+        operation.qualityOfService = NSQualityOfServiceUtility;
+        [WQMAppIconWorkQueue() addOperation:operation];
+    }
 }
 
 + (WQMAppIconState)iconStateForBundleIdentifier:(NSString *)bundleIdentifier
@@ -1885,6 +2011,7 @@ static void WQMAppIconFetchRemoteIcon(NSString *bundleIdentifier)
     for (NSURL *url in items) {
         [NSFileManager.defaultManager removeItemAtURL:url error:nil];
     }
+    @synchronized (WQMAppIconIndex()) { [WQMAppIconIndex() removeAllObjects]; }
 }
 
 @end

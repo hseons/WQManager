@@ -161,6 +161,19 @@ The script compiles the portable parts of the safety, backup store, operation
 store and backup archive layers with `clang` and runs them directly. It needs no
 simulator, no signing and no network.
 
+The encryption code has one Swift file, `WQMCrypto.swift` (CryptoKit has no
+Objective-C interface). Xcode builds it with the target and generates
+`WQManager-Swift.h`; the test script first compiles it on its own with
+`swiftc -emit-object -emit-objc-header-path`, then links that object into every
+test that uses it, with the Security and LocalAuthentication frameworks. Tests
+that touch the key use an in-memory or file-backed key store, never the Mac's
+keychain. Each run writes to `$TMPDIR/wqmanager-tests`; two runs at the same time
+(two worktrees) should use different output folders.
+
+`WQM_UI_S6_SHEET=<sheet>-<page>` (Debug) opens the recovery password, export or
+import sheets on a made-up backup, and `WQM_UI_FORCE_CAPTURED=1` makes the Wi-Fi
+transfer screen behave as if the screen were recorded.
+
 ## Debug switches
 
 All of these are read from the process environment (set them with
