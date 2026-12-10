@@ -92,15 +92,12 @@
 "HISTORY_NO_MATCH" = "No matching records";
 "HISTORY_ADJUST_FILTER" = "Adjust the search or filter";
 "SETTINGS_APP" = "Application";
-"SETTINGS_DATA" = "Data";
-"SETTINGS_DOCS" = "Documents & Licenses";
 "LANGUAGE" = "Language";
 "LANGUAGE_ZH" = "简体中文";
 "LANGUAGE_EN" = "English";
 "VERSION" = "Version";
 "APP_INDEX" = "App Index";
 "CLEAR_INDEX" = "Clear App Index Cache";
-"CLEAR_INDEX_SUB" = "Rescan when the app is opened next time";
 "OPERATION_RECORDS" = "Operation History";
 "DISCLAIMER" = "Disclaimer";
 "LEGAL_WELCOME" = "Welcome to WQManager";
@@ -126,9 +123,20 @@
 "UPDATE_FAILED_MESSAGE" = "Couldn't reach GitHub. Please try again later.";
 "UPDATE_OPEN" = "View";
 "SETTINGS_ABOUT" = "About";
-"SETTINGS_GITHUB_SUBTITLE" = "Give it a star～";
+"SETTINGS_SECTION_BACKUP" = "Backup";
+"SETTINGS_SECTION_SECURITY" = "Security";
+"SETTINGS_SECTION_STORAGE" = "Storage & Cleanup";
+"SETTINGS_BACKUP_STORAGE_DESC" = "Where backups are kept and whether they go into iCloud backups";
+"SETTINGS_BACKUP_RETENTION_DESC" = "How many backups to keep per app; older ones are deleted";
+"SETTINGS_LOAD_PROFILE_DESC" = "Slow down backups and restores when the phone gets hot";
+"BACKUP_ENCRYPTION_TITLE" = "Backup Encryption";
+"SETTINGS_BACKUP_ENCRYPTION_DESC" = "Encryption key, verification and recovery password";
+"SETTINGS_CLEAN_CONFIRM_DESC" = "One more confirmation before deleting";
+"SETTINGS_ACCESS_DESC" = "What data can be read, and why some is limited";
+"APP_INDEX_DESC" = "Remembers scanned apps so the Apps tab opens faster";
+"APP_INDEX_CLEARED" = "Cleared";
+"OPERATION_RECORDS_DESC" = "Backups, restores and cleanups, listed on the History tab";
 "TELEGRAM_CHANNEL" = "Telegram Channel";
-"TELEGRAM_CHANNEL_SUB" = "@TheBallnow · t.me/TheBallnow";
 "DOC_NOT_FOUND" = "Documentation resource not found.";
 "OK" = "OK";
 "CANCEL" = "Cancel";
@@ -141,7 +149,6 @@
 "APP_CACHES" = "App Caches";
 "APP_COUNT" = "%lu Apps";
 "APP_INDEX_LIMITED_SUFFIX" = "%@ · %lu limited";
-"APP_INDEX_DETAIL" = "%lu Apps · %@";
 "APP_INDEX_REFRESHING" = "Updating the App index in the background…";
 "APP_INDEX_REFRESH_FAILED" = "Refresh failed; showing the previous index";
 "APP_INDEX_UPDATED" = "App Index · Updated %@";
@@ -271,7 +278,6 @@
 "NO_APPS_FOUND" = "No Apps Found";
 "NO_APPS_FOUND_A11Y" = "No apps found";
 "NO_APP_GROUP" = "No App Group configured";
-"NO_APP_INDEX" = "No index created yet";
 "NO_BUNDLE_ID" = "No Bundle ID";
 "NO_CONTAINER_ID_DETAIL" = "%@ · No container identifier";
 "OPERATION" = "Operation";
@@ -291,8 +297,6 @@
 "PREPARING" = "Preparing…";
 "PREPARING_SCAN" = "Preparing Scan";
 "QUICK_BACKUP_DETAIL" = "Backs up Documents and Library, without Library/Caches or tmp.";
-"READING" = "Reading";
-"RECORD_COUNT" = "%lu records";
 "RECOVERY_ACTION" = "Repair Interruption";
 "RECOVERY_COMPLETE_TITLE" = "Recovery Complete";
 "RECOVERY_CONTINUE" = "Continue Recovery";
@@ -414,10 +418,8 @@
 "CREDITS_ROLE_WORSE_QUERY" = "Sandbox-extension technique behind WQManager's container access";
 "CREDITS_ROLE_WQFILES" = "Container access, enumeration, Launch Services display-name lookup, and safety checks";
 "SETTINGS_CLEAN_CONFIRM" = "Double Confirmation";
-"SETTINGS_CLEAN_CONFIRM_SUB" = "Hold for 1 second before cleaning caches; type to confirm when Space Lens deletes folders or several items";
 
 "SETTINGS_LOAD_PROFILE" = "Backup & Restore Load";
-"SETTINGS_LOAD_PROFILE_SUB" = "Current: %@";
 "LOAD_PROFILE_TITLE" = "Backup & Restore Load";
 "LOAD_PROFILE_FOOTER" = "Low-load mode is slower but reduces heat during backup and restore. Safety backups, SHA-256 verification, recovery logs and rollback are always kept.";
 "LOAD_PROFILE_AUTOMATIC" = "Automatic";
@@ -451,7 +453,6 @@
 "DELETE_BACKUP_REFERENCED_MESSAGE" = "This backup is referenced by an unfinished restore. Finish the recovery first.";
 
 "SETTINGS_STORAGE" = "Storage";
-"SETTINGS_STORAGE_SUB" = "Backups, temp files and cache";
 "STORAGE_TITLE" = "Storage";
 "STORAGE_SECTION_USAGE" = "Currently used";
 "STORAGE_SECTION_ACTIONS" = "Clean up";
@@ -488,7 +489,6 @@
 "BACKUPS_NO_MATCH" = "No backups match";
 "BACKUPS_ADJUST_SEARCH" = "Try another app name, pinyin initials or Bundle ID.";
 "SETTINGS_BACKUP_RETENTION" = "Backup retention";
-"SETTINGS_BACKUP_RETENTION_SUB" = "Now: %@";
 "BACKUP_RETENTION_ALL" = "Keep all";
 "BACKUP_RETENTION_COUNT" = "Keep %ld per app";
 "BACKUP_RETENTION_FOOTER" = "Older backups beyond the limit are deleted automatically. Automatic safety backups are kept by their own rule.";
@@ -539,8 +539,6 @@
 "LENS_TRASH_CLEAR_TITLE" = "Empty the bin?";
 "LENS_TRASH_CLEAR_MESSAGE" = "This permanently deletes %@ and cannot be undone.";
 "SETTINGS_TRASH" = "Space Lens Bin";
-"SETTINGS_TRASH_SUB" = "%lu items · %@";
-"SETTINGS_TRASH_SUB_EMPTY" = "Nothing deleted yet";
 "LENS_SELECT" = "Select";
 "LENS_DONE" = "Done";
 "LENS_SELECTED" = "%lu selected · %@";
@@ -1361,6 +1359,7 @@
 "BACKUP_STORAGE_SHOW_IN_FILES" = "Show Backups in Files";
 "BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "Visible in Files and on computers";
 "BACKUP_STORAGE_SYSTEM_BACKUP" = "Include in iCloud and Computer Backups";
+"BACKUP_STORAGE_SYSTEM_BACKUP_SUB" = "After erasing or replacing the phone, they come back with the device backup; they use iCloud space";
 "BACKUP_STORAGE_SHOW_CONFIRM_TITLE" = "Show backups in Files?";
 "BACKUP_STORAGE_SYSTEM_CONFIRM_TITLE" = "Include backups in system backups?";
 "BACKUP_STORAGE_SHOW_CONFIRM_MESSAGE" = "Unencrypted backups can be read directly in Files and on computers.";
@@ -1389,10 +1388,6 @@
 "STORAGE_MIGRATION_UNIT_ITEMS" = "";
 "STORAGE_MIGRATION_FAILED_TITLE" = "Some Items Were Not Moved";
 "STORAGE_MIGRATION_FAILED_MESSAGE" = "%@\n\nThey stay where they were and will be tried again next time.";
-"BACKUP_STORAGE_SUB_SHOWN" = "Shown in Files";
-"BACKUP_STORAGE_SUB_HIDDEN" = "Hidden";
-"BACKUP_STORAGE_SUB_SYSTEM" = "In system backups";
-"BACKUP_STORAGE_SUB_NO_SYSTEM" = "Not in system backups";
 
 /* Encrypted backups (0.7.1, S4a) */
 "ENCRYPTED_BACKUP_PLACEHOLDER" = "Encrypted backup";
@@ -1713,9 +1708,8 @@
 "ENCRYPT_EXISTING_PLAIN_LEFT" = "The encrypted backup was created, but the unencrypted one could not be deleted. Delete it from the list.";
 
 /* Encryption settings and key reset (S5) */
-"KEY_ERROR_LOST" = "The encryption key is lost. You can create a new one in Settings › Backup Storage.";
+"KEY_ERROR_LOST" = "The encryption key is lost. You can create a new one in Settings › Backup Encryption.";
 "KEY_ERROR_FAILED" = "That did not work. Try again.";
-"BACKUP_STORAGE_SECTION_ENCRYPTION" = "Encryption";
 "BACKUP_STORAGE_KEY_FOOTER" = "The key is only on this iPhone. Deleting WQManager deletes it along with the backups.";
 "KEY_CARD_TITLE" = "Encryption Key";
 "KEY_CARD_DETAIL" = "Kept only on this iPhone";
@@ -1937,7 +1931,7 @@
 "PASSWORD_WAIT" = " Try again in %lu s.";
 "RECOVERY_ABOUT" = "If the key is lost, it opens the encrypted backups on this iPhone again. It is kept with your backups: if they are copied away, this password is the only protection left.";
 "RECOVERY_CHANGE" = "Change Recovery Password";
-"RECOVERY_DONE_LINE" = "If the key is lost, recover your encrypted backups with it in Settings › Backup Storage.";
+"RECOVERY_DONE_LINE" = "If the key is lost, recover your encrypted backups with it in Settings › Backup Encryption.";
 "RECOVERY_DONE_TITLE" = "Recovery Password Set";
 "RECOVERY_IS_SET" = "Recovery Password Set";
 "RECOVERY_MANAGE" = "Change or Remove Recovery Password";
@@ -1945,7 +1939,7 @@
 "RECOVERY_NOT_NOW" = "Not Now";
 "RECOVERY_OFFER_1" = "Open your earlier encrypted backups after reinstalling with another signature";
 "RECOVERY_OFFER_2" = "The same after the keychain is cleared, or moving to a new iPhone from a device backup";
-"RECOVERY_OFFER_3" = "You can change it any time in Settings › Backup Storage";
+"RECOVERY_OFFER_3" = "You can change it any time in Settings › Backup Encryption";
 "RECOVERY_OFFER_SUBTITLE" = "Your first encrypted backup is done";
 "RECOVERY_OFFER_TITLE" = "Set a Recovery Password?";
 "RECOVERY_PLACEHOLDER" = "Recovery password";

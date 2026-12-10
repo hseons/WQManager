@@ -125,8 +125,9 @@ your GitHub theme: light or dark.
   the encrypted backups again. It is kept with the backups; deleting WQManager
   deletes both.
 - Settings › Backup Storage: whether backups show in the Files app and go into
-  iCloud or computer backups (both off by default), the key, verification, the
-  recovery password and a key reset.
+  iCloud or computer backups (both off by default).
+- Settings › Backup Encryption: the key, verification, the recovery password and
+  a key reset.
 
 ### Restore
 

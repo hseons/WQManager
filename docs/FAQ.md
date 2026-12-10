@@ -129,7 +129,7 @@ can read.
 
 The key is lost when the keychain is cleared, WQManager is reinstalled with another
 signature, or a device backup is restored to a new iPhone. With a recovery password
-(Settings › Backup Storage) you can open the old encrypted backups again; without
+(Settings › Backup Encryption) you can open the old encrypted backups again; without
 one they cannot be opened, by anyone, including WQManager. Deleting WQManager
 deletes its backups as well, so a recovery password does not help then: to move to
 another iPhone, use Wi-Fi Transfer or an export with a password.

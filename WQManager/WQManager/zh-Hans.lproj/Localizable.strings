@@ -92,15 +92,12 @@
 "HISTORY_NO_MATCH" = "没有符合筛选的记录";
 "HISTORY_ADJUST_FILTER" = "调整搜索或筛选条件";
 "SETTINGS_APP" = "应用";
-"SETTINGS_DATA" = "数据";
-"SETTINGS_DOCS" = "文档与许可";
 "LANGUAGE" = "语言";
 "LANGUAGE_ZH" = "简体中文";
 "LANGUAGE_EN" = "English";
 "VERSION" = "版本";
 "APP_INDEX" = "App 索引";
 "CLEAR_INDEX" = "清除 App 索引缓存";
-"CLEAR_INDEX_SUB" = "下次打开应用时重新扫描";
 "OPERATION_RECORDS" = "操作记录";
 "DISCLAIMER" = "免责协议";
 "LEGAL_WELCOME" = "欢迎使用 WQManager";
@@ -126,9 +123,20 @@
 "UPDATE_FAILED_MESSAGE" = "无法连接 GitHub，请稍后重试。";
 "UPDATE_OPEN" = "前往查看";
 "SETTINGS_ABOUT" = "关于";
-"SETTINGS_GITHUB_SUBTITLE" = "给个 star 吧～";
+"SETTINGS_SECTION_BACKUP" = "备份";
+"SETTINGS_SECTION_SECURITY" = "安全";
+"SETTINGS_SECTION_STORAGE" = "存储与清理";
+"SETTINGS_BACKUP_STORAGE_DESC" = "选择备份放在哪里、是否进 iCloud 备份";
+"SETTINGS_BACKUP_RETENTION_DESC" = "每个 App 最多留几份，多的自动删除";
+"SETTINGS_LOAD_PROFILE_DESC" = "手机发烫时，可以放慢备份和恢复";
+"BACKUP_ENCRYPTION_TITLE" = "备份加密";
+"SETTINGS_BACKUP_ENCRYPTION_DESC" = "加密密钥、打开前验证和恢复密码";
+"SETTINGS_CLEAN_CONFIRM_DESC" = "删除前多确认一步，防止误删";
+"SETTINGS_ACCESS_DESC" = "检查能读取哪些数据、为什么受限";
+"APP_INDEX_DESC" = "记住扫过的 App，应用页打开更快";
+"APP_INDEX_CLEARED" = "已清除";
+"OPERATION_RECORDS_DESC" = "备份、恢复和清理的历史，在「记录」页查看";
 "TELEGRAM_CHANNEL" = "Telegram 频道";
-"TELEGRAM_CHANNEL_SUB" = "@TheBallnow · t.me/TheBallnow";
 "DOC_NOT_FOUND" = "文档资源未找到。";
 "OK" = "确定";
 "CANCEL" = "取消";
@@ -141,7 +149,6 @@
 "APP_CACHES" = "App 缓存";
 "APP_COUNT" = "%lu 个 App";
 "APP_INDEX_LIMITED_SUFFIX" = "%@ · %lu 个受限";
-"APP_INDEX_DETAIL" = "%lu 个 App · %@";
 "APP_INDEX_REFRESHING" = "正在后台更新 App 索引…";
 "APP_INDEX_REFRESH_FAILED" = "刷新失败，继续显示上次索引";
 "APP_INDEX_UPDATED" = "App 索引 · %@更新";
@@ -271,7 +278,6 @@
 "NO_APPS_FOUND" = "未找到 App";
 "NO_APPS_FOUND_A11Y" = "未找到应用";
 "NO_APP_GROUP" = "未配置 App Group";
-"NO_APP_INDEX" = "尚未建立索引";
 "NO_BUNDLE_ID" = "无 Bundle ID";
 "NO_CONTAINER_ID_DETAIL" = "%@ · 无容器标识";
 "OPERATION" = "操作";
@@ -291,8 +297,6 @@
 "PREPARING" = "准备中…";
 "PREPARING_SCAN" = "准备扫描";
 "QUICK_BACKUP_DETAIL" = "备份 Documents 与 Library，不包含 Library/Caches 和 tmp。";
-"READING" = "读取中";
-"RECORD_COUNT" = "%lu 条";
 "RECOVERY_ACTION" = "修复中断";
 "RECOVERY_COMPLETE_TITLE" = "修复完成";
 "RECOVERY_CONTINUE" = "继续修复";
@@ -414,10 +418,8 @@
 "CREDITS_ROLE_WORSE_QUERY" = "沙盒扩展技术，WQManager 容器访问层的基础";
 "CREDITS_ROLE_WQFILES" = "容器访问、容器枚举、Launch Services 显示名称查询与安全检查";
 "SETTINGS_CLEAN_CONFIRM" = "清理二次确认";
-"SETTINGS_CLEAN_CONFIRM_SUB" = "清理缓存前需按住 1 秒确认；空间透镜删除文件夹或多项时需输入确认文字";
 
 "SETTINGS_LOAD_PROFILE" = "备份与恢复负载";
-"SETTINGS_LOAD_PROFILE_SUB" = "当前：%@";
 "LOAD_PROFILE_TITLE" = "备份与恢复负载";
 "LOAD_PROFILE_FOOTER" = "低负载模式会更慢，但能降低备份和恢复时的发热。安全备份、SHA-256 校验、恢复日志和回滚始终保留。";
 "LOAD_PROFILE_AUTOMATIC" = "自动";
@@ -451,7 +453,6 @@
 "DELETE_BACKUP_REFERENCED_MESSAGE" = "该备份正被一次未完成的恢复引用，请先完成修复后再删除。";
 
 "SETTINGS_STORAGE" = "存储占用";
-"SETTINGS_STORAGE_SUB" = "查看备份、临时文件与缓存";
 "STORAGE_TITLE" = "存储占用";
 "STORAGE_SECTION_USAGE" = "当前占用";
 "STORAGE_SECTION_ACTIONS" = "清理";
@@ -488,7 +489,6 @@
 "BACKUPS_NO_MATCH" = "没有符合搜索的备份";
 "BACKUPS_ADJUST_SEARCH" = "换个 App 名称、拼音首字母或 Bundle ID 试试。";
 "SETTINGS_BACKUP_RETENTION" = "备份保留";
-"SETTINGS_BACKUP_RETENTION_SUB" = "当前：%@";
 "BACKUP_RETENTION_ALL" = "全部保留";
 "BACKUP_RETENTION_COUNT" = "每个 App 保留 %ld 份";
 "BACKUP_RETENTION_FOOTER" = "超出保留数量的旧备份会被自动删除。恢复前自动安全备份不受影响，仍按自己的规则保留最新一份。";
@@ -539,8 +539,6 @@
 "LENS_TRASH_CLEAR_TITLE" = "清空回收站？";
 "LENS_TRASH_CLEAR_MESSAGE" = "将永久删除 %@，此操作无法撤销。";
 "SETTINGS_TRASH" = "空间透镜回收站";
-"SETTINGS_TRASH_SUB" = "%lu 项 · %@";
-"SETTINGS_TRASH_SUB_EMPTY" = "还没有删除过文件";
 "LENS_SELECT" = "选择";
 "LENS_DONE" = "完成";
 "LENS_SELECTED" = "已选 %lu 项 · %@";
@@ -1361,6 +1359,7 @@
 "BACKUP_STORAGE_SHOW_IN_FILES" = "在“文件”App 中显示备份";
 "BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "“文件”App 与电脑可见";
 "BACKUP_STORAGE_SYSTEM_BACKUP" = "包含在 iCloud 与电脑备份中";
+"BACKUP_STORAGE_SYSTEM_BACKUP_SUB" = "抹掉或换手机后，能跟着系统备份一起恢复；会占用 iCloud 空间";
 "BACKUP_STORAGE_SHOW_CONFIRM_TITLE" = "在“文件”App 中显示备份？";
 "BACKUP_STORAGE_SYSTEM_CONFIRM_TITLE" = "把备份包含在系统备份中？";
 "BACKUP_STORAGE_SHOW_CONFIRM_MESSAGE" = "未加密的备份可被“文件”App 和电脑直接读取。";
@@ -1389,10 +1388,6 @@
 "STORAGE_MIGRATION_UNIT_ITEMS" = "项";
 "STORAGE_MIGRATION_FAILED_TITLE" = "部分内容没有移动";
 "STORAGE_MIGRATION_FAILED_MESSAGE" = "%@\n\n它们留在原处，下次打开时会再试。";
-"BACKUP_STORAGE_SUB_SHOWN" = "在“文件”中显示";
-"BACKUP_STORAGE_SUB_HIDDEN" = "隐藏";
-"BACKUP_STORAGE_SUB_SYSTEM" = "随系统备份";
-"BACKUP_STORAGE_SUB_NO_SYSTEM" = "不随系统备份";
 
 /* Encrypted backups (0.7.1, S4a) */
 "ENCRYPTED_BACKUP_PLACEHOLDER" = "已加密的备份";
@@ -1713,9 +1708,8 @@
 "ENCRYPT_EXISTING_PLAIN_LEFT" = "已生成加密的备份，但原来未加密的备份没能删除，请在列表里手动删除。";
 
 /* Encryption settings and key reset (S5) */
-"KEY_ERROR_LOST" = "加密密钥已丢失。可以在 设置 › 备份存储 里生成新的加密密钥。";
+"KEY_ERROR_LOST" = "加密密钥已丢失。可以在 设置 › 备份加密 里生成新的加密密钥。";
 "KEY_ERROR_FAILED" = "没能完成，请再试一次。";
-"BACKUP_STORAGE_SECTION_ENCRYPTION" = "加密";
 "BACKUP_STORAGE_KEY_FOOTER" = "密钥只在这台手机上，删除 WQManager 会连同备份一起删除。";
 "KEY_CARD_TITLE" = "加密密钥";
 "KEY_CARD_DETAIL" = "只保存在这台手机";
@@ -1937,7 +1931,7 @@
 "PASSWORD_WAIT" = "请 %lu 秒后再试。";
 "RECOVERY_ABOUT" = "密钥丢失时，用它重新打开这台手机上的加密备份。它和备份一起保存：备份被拷走后，这个密码是唯一的防线。";
 "RECOVERY_CHANGE" = "修改恢复密码";
-"RECOVERY_DONE_LINE" = "密钥丢失时，在「设置 › 备份存储」里用它找回加密备份。";
+"RECOVERY_DONE_LINE" = "密钥丢失时，在「设置 › 备份加密」里用它找回加密备份。";
 "RECOVERY_DONE_TITLE" = "已设置恢复密码";
 "RECOVERY_IS_SET" = "已设置恢复密码";
 "RECOVERY_MANAGE" = "修改或移除恢复密码";
@@ -1945,7 +1939,7 @@
 "RECOVERY_NOT_NOW" = "暂不设置";
 "RECOVERY_OFFER_1" = "换签名证书重装后，用它打开以前的加密备份";
 "RECOVERY_OFFER_2" = "钥匙串被清空，或用整机备份换到新手机时也一样";
-"RECOVERY_OFFER_3" = "以后在「设置 › 备份存储」里随时可以改";
+"RECOVERY_OFFER_3" = "以后在「设置 › 备份加密」里随时可以改";
 "RECOVERY_OFFER_SUBTITLE" = "第一份加密备份已完成";
 "RECOVERY_OFFER_TITLE" = "设置一个恢复密码？";
 "RECOVERY_PLACEHOLDER" = "恢复密码";

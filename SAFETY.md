@@ -29,7 +29,7 @@ be sent to anyone.
 Backups are encrypted by default. Keep in mind:
 
 - If the encryption key is lost and no recovery password was set, encrypted
-  backups cannot be opened. Set a recovery password in Settings › Backup Storage.
+  backups cannot be opened. Set a recovery password in Settings › Backup Encryption.
 - The recovery password and export passwords have no attempt limit once someone
   has the files: use a long one. Forgotten passwords cannot be recovered.
 - Deleting WQManager deletes its backups. Do not downgrade to 0.7.0.

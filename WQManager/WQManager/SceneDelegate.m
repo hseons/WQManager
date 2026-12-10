@@ -14,6 +14,7 @@
 #import "WQMBackupQueueViewController.h"
 #import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
+#import "WQMBackupEncryptionViewController.h"
 #import "WQMKeyResetViewController.h"
 #import "WQMKeyChange.h"
 #import "WQMConsentStore.h"
@@ -230,14 +231,14 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
     if (getenv("WQM_UI_KEY_SETTINGS")) {
-        // UI checks of Settings › Backup Storage (state from WQM_UI_KEY_STATE), or of the reset
+        // UI checks of Settings › Backup Encryption (state from WQM_UI_KEY_STATE), or of the reset
         // sheet: WQM_UI_KEY_SETTINGS=page | ok | lost | running | done | lost-done.
         NSString *page = @(getenv("WQM_UI_KEY_SETTINGS"));
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIViewController *root = self.window.rootViewController;
             while (root.presentedViewController) root = root.presentedViewController;
             if ([page isEqualToString:@"page"]) {
-                UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[WQMBackupStorageViewController new]];
+                UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[WQMBackupEncryptionViewController new]];
                 navigation.modalPresentationStyle = UIModalPresentationFullScreen;
                 [root presentViewController:navigation animated:NO completion:nil];
             } else {
