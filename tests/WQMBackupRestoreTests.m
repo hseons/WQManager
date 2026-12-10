@@ -24,6 +24,9 @@
 #import "WQMEncryptedCatalog.h"
 #import "WQMFileCopy.h"
 #import "WQManager-Swift.h"
+#import "legacy/WQAppsSupport_v0.1.0.h"
+#import "legacy/WQAppsSupport_v0.4.0.h"
+#import "legacy/WQAppsSupport_v0.6.2.h"
 #include <dirent.h>
 #import <stdarg.h>
 #include <mach-o/dyld.h>
@@ -93,7 +96,13 @@ static NSInteger gOutstandingBorrows;
 BOOL wq_grant_acquire(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows++; } return YES; }
 void wq_grant_release(NSString *path) { @synchronized ([NSNull null]) { gOutstandingBorrows--; } }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
-NSString *wq_container_label(NSString *path) { return [path.lastPathComponent isEqual:@"SealedContainer"] ? @"com.fixture.sealed" : @"com.fixture.restore"; }
+NSString *wq_container_label(NSString *path) {
+    // Legacy-0.1.0 and the like: the apps of the backups made before 0.7.
+    if ([path.lastPathComponent hasPrefix:@"Legacy-"]) {
+        return [@"com.fixture.legacy" stringByAppendingString:[[path.lastPathComponent substringFromIndex:7] stringByReplacingOccurrencesOfString:@"." withString:@""]];
+    }
+    return [path.lastPathComponent isEqual:@"SealedContainer"] ? @"com.fixture.sealed" : @"com.fixture.restore";
+}
 static WQAppRunState gRunState = WQAppRunStateNotRunning;
 int wq_process_id_for_bundle(NSString *bundleID) { return gRunState == WQAppRunStateRunning ? 4242 : 0; }
 WQAppRunState wq_app_run_state(NSString *bundleID) { return gRunState; }
@@ -286,6 +295,115 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     return imported;
 }
 
+
+#pragma mark Backups made before 0.7
+
+/// A backup exactly as an older WQManager wrote it: the parts copied as they were, hashed with that
+/// version's own code (tests/legacy), its manifest fields, in the library folder the move from
+/// Documents/AppBackups produces, then adopted at launch as legacy.
+static WQMBackupRecord *LegacyBackup(NSString *version, NSString *bundleID, NSString *container, NSArray<NSString *> *parts,
+                                     NSString *scopeCode, NSString *scopeTitle, NSArray<NSString *> *requested, NSUInteger format)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDateFormatter *stamp = [NSDateFormatter new];
+    stamp.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    stamp.dateFormat = @"yyyyMMdd-HHmmss-SSS";
+    NSDate *created = [NSDate dateWithTimeIntervalSinceNow:-86400 * 30];
+    NSString *relative = [bundleID stringByAppendingPathComponent:[stamp stringFromDate:created]];
+    NSString *path = [WQMBackupStore.backupRoot stringByAppendingPathComponent:relative];
+    NSMutableDictionary *hashes = [NSMutableDictionary new];
+    for (NSString *part in parts) {
+        NSString *target = [path stringByAppendingPathComponent:part];
+        [fm createDirectoryAtPath:target.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm copyItemAtPath:[container stringByAppendingPathComponent:part] toPath:target error:nil];
+        BOOL exists = NO;
+        NSString *failure = nil;
+        NSString *hash = [version isEqual:@"0.1.0"] ? WQAppsSupportLegacy010_TreeContentSignature(target, &exists, &failure)
+                       : [version isEqual:@"0.4.0"] ? WQAppsSupportLegacy040_TreeContentSignaturePaced(target, &exists, nil, &failure)
+                       : WQAppsSupportLegacy062_TreeContentSignaturePaced(target, &exists, nil, &failure);
+        if (hash) hashes[part] = hash;
+    }
+    NSMutableDictionary *manifest = [@{@"Complete": @YES, @"Format": @(format), @"BundleID": bundleID, @"DisplayName": @"示例 App",
+        @"Scope": scopeTitle, @"ScopeCode": scopeCode, @"Reason": @"", @"Created": created, @"Parts": parts, @"PartHashes": hashes,
+        @"TotalBytes": @(WQMAppsSupportLegacy062_TreeSize(path)), @"SystemVersion": @"Version 18.0 (Build 22A3354)",
+        @"SourceDevice": @0, @"SourceInode": @0} mutableCopy];
+    if (requested) manifest[@"RequestedParts"] = requested;   // 0.1.0 did not write it
+    [manifest writeToFile:[path stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+    [WQMBackupStore adoptLegacyBackups:@[relative]];
+    return [WQMBackupRecord recordAtPath:path error:nil];
+}
+
+static void BackupsFromOlderVersions(NSString *base)
+{
+    struct { const char *version, *scope, *title; NSUInteger format; } cases[] = {
+        {"0.1.0", "quick", "快速备份", 2},
+        {"0.4.0", "custom", "自定义备份", 3},
+        {"0.6.2", "full", "完整备份", 2},
+    };
+    for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index++) {
+        @autoreleasepool {
+            NSString *version = @(cases[index].version), *scope = @(cases[index].scope);
+            NSString *bundleID = [@"com.fixture.legacy" stringByAppendingString:[version stringByReplacingOccurrencesOfString:@"." withString:@""]];
+            NSString *container = [base stringByAppendingPathComponent:[@"Legacy-" stringByAppendingString:version]];
+            Write([container stringByAppendingPathComponent:@"Documents/notes.txt"], @"notes before");
+            Write([container stringByAppendingPathComponent:@"Library/Preferences/settings.plist"], @"settings before");
+            Write([container stringByAppendingPathComponent:@"Library/Caches/cache.bin"], @"cache before");
+            Write([container stringByAppendingPathComponent:@"tmp/work.tmp"], @"tmp before");
+            NSArray *parts = [scope isEqual:@"custom"] ? @[@"Library/Preferences"]
+                           : [scope isEqual:@"full"] ? @[@"Documents", @"Library", @"tmp"] : @[@"Documents", @"Library"];
+            NSArray *requested = [version isEqual:@"0.1.0"] ? nil : parts;
+            WQMBackupRecord *backup = LegacyBackup(version, bundleID, container, parts, scope, @(cases[index].title), requested, cases[index].format);
+            NSString *what = [NSString stringWithFormat:@"%@ backup made by %@", scope, version];
+            Check(backup && [backup.partHashes isEqual:backup.partHashes] && backup.origin == WQMBackupOriginLegacy &&
+                  [backup.requestedParts isEqual:parts] && !backup.encrypted,
+                  [NSString stringWithFormat:@"a %@ reads and is registered as from before the upgrade", what]);
+            if (!backup) continue;
+            BOOL listed = NO;
+            for (WQMBackupRecord *record in WQMBackupStore.allBackups) listed = listed || [record.path isEqual:backup.path];
+            Check(listed, [NSString stringWithFormat:@"a %@ is listed", what]);
+
+            // Its content hashes, computed by that version, still check out.
+            struct stat st; lstat(container.fileSystemRepresentation, &st);
+            WQMAppModel *app = [[WQMAppModel alloc] initWithBundleIdentifier:bundleID displayName:@"示例 App" containerPath:container dataSize:1];
+            app.accessAvailable = app.identityKnown = app.sizeKnown = YES;
+            app.containerDevice = st.st_dev; app.containerInode = st.st_ino;
+            containerRoot = container;
+            __block BOOL finished = NO, verified = NO;
+            __block NSString *message = nil;
+            [WQMRestoreService inspectBackup:backup targetApp:app
+                completion:^(BOOL ok, NSDictionary<NSString *, NSNumber *> *result, NSString *why) { verified = ok; message = why; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && verified, [NSString stringWithFormat:@"a %@ passes the content check (%@)", what, message]);
+            __block NSURL *exported = nil;
+            finished = NO;
+            [[WQMBackupArchiveService new] prepareExportForBackup:backup completion:^(NSURL *url, NSError *error) { exported = url; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && exported, [NSString stringWithFormat:@"a %@ exports", what]);
+            if (exported) [NSFileManager.defaultManager removeItemAtURL:exported.URLByDeletingLastPathComponent error:nil];
+
+            // Restored over changed data: the backed-up folders come back as they were.
+            NSString *pathInBackup = [scope isEqual:@"custom"] ? @"Library/Preferences/settings.plist" : @"Documents/notes.txt";
+            NSString *expected = [scope isEqual:@"custom"] ? @"settings before" : @"notes before";
+            Write([container stringByAppendingPathComponent:pathInBackup], @"changed since");
+            __block BOOL restored = NO;
+            finished = NO;
+            [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil
+                completion:^(BOOL success, NSString *why, NSError *error) { restored = success; message = why; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && restored && [Read([container stringByAppendingPathComponent:pathInBackup]) isEqual:expected],
+                  [NSString stringWithFormat:@"a %@ restores (%@)", what, message]);
+
+            // And it can be encrypted in place, still counted as from before the upgrade.
+            __block WQMBackupRecord *sealed = nil;
+            __block NSError *sealError = nil;
+            finished = NO;
+            [WQMBackupService encryptExistingBackup:[WQMBackupRecord recordAtPath:backup.path error:nil] progress:nil
+                                         completion:^(WQMBackupRecord *record, NSError *error) { sealed = record; sealError = error; finished = YES; }];
+            Check(Wait(^BOOL{ return finished; }) && sealed.encrypted && [WQMBackupRecord encryptedRecordAtPath:sealed.path].origin == WQMBackupOriginLegacy &&
+                  [[WQMEncryptedBackupReader readerForBackup:[WQMBackupRecord encryptedRecordAtPath:sealed.path] error:nil] verifyWithProgress:nil error:nil],
+                  [NSString stringWithFormat:@"a %@ can be encrypted, checked and kept as from before the upgrade (%@)", what, sealError.localizedDescription]);
+            if (sealed) [WQMBackupStore removeBackupAtPath:sealed.path error:NULL];
+            [NSFileManager.defaultManager removeItemAtPath:container error:nil];
+        }
+    }
+}
 
 #pragma mark Killed while restoring (S4b-4)
 
@@ -1627,6 +1745,7 @@ int main(int argc, char **argv) { @autoreleasepool {
         }
     }
     NamesWithComposedCharacters();
+    BackupsFromOlderVersions(base);
     KilledWhileRestoring(NO);
     KilledWhileRestoring(YES);
     WQMLoadProfileSetCurrent(previous);
