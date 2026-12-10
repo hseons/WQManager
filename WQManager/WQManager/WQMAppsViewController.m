@@ -167,6 +167,7 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     WQMBackupQueueViewController *_batchController;
     NSUInteger _scanGeneration;
     BOOL _scanning;
+    BOOL _scanWaitsForFree;
     WQMRestoreConfirmationPresenter *_restorePresenter;
     WQMAppsSummaryView *_summaryView;
     /// Search lives behind the magnifier in the navigation bar.
@@ -299,7 +300,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [super viewWillAppear:animated];
     if (!_scanning && _cacheLoadedAt &&
         -[_cacheLoadedAt timeIntervalSinceNow] > 30 * 60) {
-        [self scan];
+        [self scanWhenFree];
     }
     // Coming back to a scan that ran while the tab was hidden: pick up the
     // status, the banner and the rows it produced instead of starting a
@@ -529,10 +530,10 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 
         NSTimeInterval age = -[cache.updatedAt timeIntervalSinceNow];
         if (age < 30 * 60) return;
-        [self scan];
+        [self scanWhenFree];
         return;
     }
-    [self scan];
+    [self scanWhenFree];
 }
 
 - (NSString *)cacheStatusForDate:(NSDate *)date
@@ -547,6 +548,35 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     else relative = [NSString stringWithFormat:
                      WQML(@"TIME_DAYS_AGO", @"%ld 天前"), (long)(age / 86400)];
     return [NSString stringWithFormat:WQML(@"APP_INDEX_UPDATED", @"App 索引 · %@更新"), relative];
+}
+
+/// A scan the app starts by itself (stale index at launch, coming back to the tab, apps changed):
+/// while another operation runs it waits quietly and starts once that ends, instead of the busy
+/// alert a pull or the rescan button shows.
+- (void)scanWhenFree
+{
+    if (_scanning) return;
+    if (!WQMLongOperationBanner.shared.isBusy) {
+        _scanWaitsForFree = NO;
+        [self scan];
+        return;
+    }
+    if (_scanWaitsForFree) return;
+    _scanWaitsForFree = YES;
+    [self pollForFreeScan];
+}
+
+- (void)pollForFreeScan
+{
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !self->_scanWaitsForFree) return;
+        if (self->_scanning) { self->_scanWaitsForFree = NO; return; }
+        if (WQMLongOperationBanner.shared.isBusy) { [self pollForFreeScan]; return; }
+        self->_scanWaitsForFree = NO;
+        [self scan];
+    });
 }
 
 - (void)scan
@@ -681,7 +711,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [_pendingRefreshBundles removeAllObjects];
     _pendingRefreshAll = NO;
 
-    if (all) { [self scan]; return; }
+    if (all) { [self scanWhenFree]; return; }
 
     NSMutableArray<WQMAppModel *> *targets = [NSMutableArray new];
     for (WQMAppModel *app in _apps) {

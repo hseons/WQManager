@@ -72,6 +72,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
 + (void)finishCompletedRestoresAtLaunch;
 /// The same; `completion` (main queue) when it is done or there was nothing to do.
 + (void)finishCompletedRestoresAtLaunchWithCompletion:(nullable void (^)(void))completion;
+/// YES when the launch would move a safety backup in now (a finished restore left one and the
+/// key opens without asking), so the caller holds the long-operation lock only when needed.
++ (BOOL)hasCompletedRestoresToFinishAtLaunch;
 + (nullable NSString *)activeRecoverySummary;
 + (NSArray<NSString *> *)pendingRecoveryBackupPaths;
 /// Bundle id of the app an interrupted restore was writing to. Nil when no
