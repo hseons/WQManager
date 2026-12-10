@@ -45,6 +45,11 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 + (nullable instancetype)recordAtPath:(NSString *)path error:(NSString *_Nullable *_Nullable)error;
+/// A record from a manifest dictionary (a plain backup's manifest.plist, or an encrypted
+/// backup's decrypted summary), with the same checks. `checkPayload` also checks the part
+/// folders on disk (plain backups only). Fingerprint and origin are left to the caller.
++ (nullable instancetype)recordFromManifest:(NSDictionary *)manifest path:(NSString *)path
+                               checkPayload:(BOOL)checkPayload error:(NSString *_Nullable *_Nullable)error;
 /// An encrypted backup as the list shows it, from the registry without decrypting;
 /// a placeholder when it is not registered.
 + (nullable instancetype)encryptedRecordAtPath:(NSString *)path;

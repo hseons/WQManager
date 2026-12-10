@@ -19,6 +19,7 @@
 #import "WQMHousekeeping.h"
 #import "WQMEncryptedCatalog.h"
 #import "WQMFileCopy.h"
+#import "WQManager-Swift.h"
 #include <dirent.h>
 #import <stdarg.h>
 #include <mach-o/dyld.h>
@@ -946,6 +947,27 @@ int main(int argc, char **argv) { @autoreleasepool {
               [[WQMBackupRecord encryptedRecordAtPath:sealed.path].displayName isEqual:@"已加密的备份"],
               @"a changed container is unverified and shows nothing about itself");
         [original writeToFile:summaryPath atomically:YES];
+        // Lost from the registry (S4 review): this device's key opens it, so it is read and listed
+        // again with its app, as imported (never as a safety backup); one another key made stays
+        // a placeholder.
+        WQMBackupRegistryEntry *sealedRegistered = [WQMBackupRegistry entryForPath:sealed.path];
+        [WQMBackupRegistry removeEntryForPath:sealed.path];
+        Check([WQMBackupRecord encryptedRecordAtPath:sealed.path].bundleIdentifier.length == 0, @"an unregistered container is a placeholder");
+        NSMutableData *foreignKey = [[WQMCrypto randomBytes:32 error:nil] mutableCopy];
+        NSString *foreign = [WQMEncryptedBackup writeFromDirectory:sealedRoot parts:@[@"Library"] summary:opened.summary
+                                                         deviceKey:foreignKey keyVersion:1 library:backupRoot
+                                                           staging:WQMBackupStorage.stagingPath stats:nil progress:nil error:nil];
+        NSUInteger adopted = [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil];
+        WQMBackupRecord *back = [WQMBackupRecord encryptedRecordAtPath:sealed.path];
+        Check(foreign && adopted == 1 && back.origin == WQMBackupOriginImported && [back.bundleIdentifier isEqual:@"com.fixture.sealed"] &&
+              [back.displayName isEqual:@"Fixture"] && back.totalBytes == sealed.totalBytes && !back.safetyFor &&
+              ![WQMBackupRegistry entryForPath:sealed.path].safetyFor,
+              [NSString stringWithFormat:@"an unregistered container this key opens is listed again as imported (%lu)", (unsigned long)adopted]);
+        Check([WQMBackupRecord encryptedRecordAtPath:foreign].bundleIdentifier.length == 0 &&
+              [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil] == 0,
+              @"one made with another key stays a placeholder, and nothing is read twice");
+        if (foreign) [WQMBackupStore removeBackupAtPath:foreign error:NULL];
+        [WQMBackupRegistry registerEntry:sealedRegistered];
         // Restoring it (§9.1): decrypted into staging and checked, with a safety backup first.
         NSString *sealedValue = [sealedRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
         Write(sealedValue, @"changed after the backup");

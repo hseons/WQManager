@@ -1,4 +1,5 @@
 #import "WQMBackupsViewController.h"
+#import "WQMEncryptedBackupReader.h"
 #import "WQMAppBackupsViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
@@ -708,6 +709,13 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     NSUInteger generation = ++_reloadGeneration;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<WQMBackupRecord *> *backups = [WQMBackupStore allBackups];
+        // Encrypted backups the registry does not know are read and listed with their app when
+        // the key opens without asking; the store's change notice then reloads the list.
+        for (WQMBackupRecord *backup in backups) {
+            if (!backup.encrypted || backup.origin != WQMBackupOriginUnverified) continue;
+            [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil];
+            break;
+        }
         NSArray<WQMBackupGroup *> *groups = [WQMBackupStore groupsForRecords:backups];
         // Both read the file system, so they are read here rather than on the main thread.
         NSArray<NSDictionary<NSString *, id> *> *anomalies = [WQMBackupStore anomalousBackups];

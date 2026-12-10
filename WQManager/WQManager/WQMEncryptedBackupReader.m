@@ -3,6 +3,7 @@
 #import "WQMBackupStore.h"
 #import "WQMKeyStore.h"
 #import "WQMLanguageManager.h"
+#import "WQAccess.h"
 
 static NSString *gWQMReaderTemporaryRoot;
 static NSErrorDomain const WQMEncryptedBackupReaderErrorDomain = @"WQMEncryptedBackupReader";
@@ -80,6 +81,9 @@ static NSError *WQMReaderError(NSInteger code, NSString *message, NSError *under
     }
     NSError *openError = nil;
     WQMEncryptedBackup *container = [WQMEncryptedBackup openAtPath:path deviceKey:key error:&openError];
+    // Opened while listed as an unknown encrypted backup (verification on, so the list could not
+    // read it): register those this key opens, with the key already in hand.
+    if (container && backup.origin == WQMBackupOriginUnverified) [self adoptUnregisteredBackupsWithDeviceKey:key];
     [key resetBytesInRange:NSMakeRange(0, key.length)];
     if (!container) {
         if (error) *error = WQMReaderError(4, [self messageForError:openError], openError);
@@ -89,6 +93,57 @@ static NSError *WQMReaderError(NSInteger code, NSString *message, NSError *under
     reader->_backup = backup;
     reader->_container = container;
     return reader;
+}
+
++ (NSUInteger)adoptUnregisteredBackupsWithDeviceKey:(NSData *)givenKey
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *folder = [WQMBackupStore.backupRoot stringByAppendingPathComponent:WQMEncryptedBackup.libraryFolderName];
+    NSUInteger adopted = 0;
+    NSMutableData *ownKey = nil;
+    // Under the store lock, as a key reset or a summary edit holds it while the registry follows
+    // a rewritten header: a backup in between is not mistaken for an unregistered one.
+    @synchronized (WQMBackupStore.class) {
+        NSMutableArray<NSString *> *candidates = [NSMutableArray new];
+        for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:NULL] ?: @[]) {
+            if ([name hasPrefix:@"."]) continue;
+            NSString *path = [folder stringByAppendingPathComponent:name];
+            if (![WQMEncryptedBackup isContainerAtPath:path]) continue;
+            NSString *fingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
+            WQMBackupRegistryEntry *entry = [WQMBackupRegistry entryForPath:path];
+            if (!fingerprint || (entry && [entry.fingerprint isEqualToString:fingerprint])) continue;
+            [candidates addObject:path];
+        }
+        if (!candidates.count) return 0;
+        NSData *key = givenKey;
+        if (!key) {
+            if (WQMKeyStore.state != WQMKeyStoreStateReady || WQMKeyStore.verificationEnabled) return 0;
+            ownKey = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL];
+            key = ownKey;
+        }
+        if (!key) return 0;
+        NSData *keyID = [WQMKeyStore keyIDForDeviceKey:key];
+        for (NSString *path in candidates) {
+            // A header may hold two device wraps during a key change: any of them may be ours.
+            if (![[WQMEncryptedBackup deviceKeyIDsAtPath:path] containsObject:keyID]) continue;
+            WQMEncryptedBackup *container = [WQMEncryptedBackup openAtPath:path deviceKey:key error:NULL];
+            NSString *fingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];
+            WQMBackupRecord *record = container && fingerprint
+                ? [WQMBackupRecord recordFromManifest:container.summary path:path checkPayload:NO error:NULL] : nil;
+            if (!record) continue;
+            record.encrypted = YES;
+            record.manifestFingerprint = fingerprint;
+            if ([WQMBackupStore registerBackup:record origin:WQMBackupOriginImported safetyFor:nil]) adopted++;
+        }
+        if (ownKey) [ownKey resetBytesInRange:NSMakeRange(0, ownKey.length)];
+    }
+    if (adopted) {
+        wq_log(@"backup library: %lu encrypted backup(s) were not registered and are now listed as imported", (unsigned long)adopted);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
+        });
+    }
+    return adopted;
 }
 
 - (void)dealloc

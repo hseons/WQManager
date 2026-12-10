@@ -46,6 +46,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)updateBackup:(WQMBackupRecord *)backup note:(NSString *)note protected:(BOOL)protectedBackup
                error:(NSError *_Nullable *_Nullable)error;
 
+/// Encrypted backups in the library that the registry does not know (or that changed since it
+/// recorded them) but this device's key opens: their summary is read and they are registered
+/// as imported, so they are listed with their app and work like any other; never as a safety
+/// backup. `deviceKey` nil: the key is taken only when it opens without asking (no
+/// verification), otherwise nothing happens. Returns how many were registered.
++ (NSUInteger)adoptUnregisteredBackupsWithDeviceKey:(nullable NSData *)deviceKey;
+
 /// Tests: where temporary copies go (default NSTemporaryDirectory()).
 + (void)setTemporaryRootForTesting:(nullable NSString *)root;
 

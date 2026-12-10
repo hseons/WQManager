@@ -7,6 +7,7 @@
 
 #import "SceneDelegate.h"
 #import "WQMKeyStore.h"
+#import "WQMEncryptedBackupReader.h"
 #import "WQMBackupQueueViewController.h"
 #import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
@@ -159,6 +160,11 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         }
         // A reset that was committed but stopped before the old key's wraps were dropped.
         [WQMKeyChange removeSupersededWraps];
+        // Encrypted backups the registry lost (or never had) come back with their app, when the
+        // key opens without asking; with verification on, the next verified open does it.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil];
+        });
         [self applyBackupRetentionPolicy];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];

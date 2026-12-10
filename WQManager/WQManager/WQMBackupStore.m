@@ -38,6 +38,26 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
         if (error) *error = WQML(@"BACKUP_ERROR_MANIFEST_MISSING", @"备份清单不存在或格式错误");
         return nil;
     }
+    WQMBackupRecord *record = [self recordFromManifest:manifest path:path checkPayload:YES error:error];
+    if (!record) return nil;
+    NSString *fingerprint = WQAppsSupportFileFingerprint(manifestPath);
+    if (!fingerprint) {
+        if (error) *error = WQML(@"BACKUP_ERROR_MANIFEST_UNREADABLE", @"备份清单无法读取");
+        return nil;
+    }
+    record.manifestFingerprint = fingerprint;
+    record.origin = [WQMBackupRegistry originForPath:path
+                                         fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:fingerprint]];
+    return record;
+}
+
++ (nullable instancetype)recordFromManifest:(NSDictionary *)manifest path:(NSString *)path
+                               checkPayload:(BOOL)checkPayload error:(NSString *_Nullable *_Nullable)error
+{
+    if (![manifest isKindOfClass:NSDictionary.class]) {
+        if (error) *error = WQML(@"BACKUP_ERROR_MANIFEST_MISSING", @"备份清单不存在或格式错误");
+        return nil;
+    }
     if (!WQAppsSupportIsBool(manifest[@"Complete"]) || ![manifest[@"Complete"] boolValue]) {
         if (error) *error = WQML(@"BACKUP_ERROR_INCOMPLETE", @"备份未标记为完整");
         return nil;
@@ -77,7 +97,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     }
 
     NSFileManager *fm = NSFileManager.defaultManager;
-    if (![WQMBackupSelection validatePayloadAtPath:path parts:canonical]) {
+    if (checkPayload && ![WQMBackupSelection validatePayloadAtPath:path parts:canonical]) {
         if (error) *error = WQML(@"BACKUP_ERROR_UNREGISTERED_CONTENT", @"备份目录包含未登记内容或链接");
         return nil;
     }
@@ -85,7 +105,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     for (NSString *part in canonical) {
         NSString *partPath = [path stringByAppendingPathComponent:part];
         BOOL isDirectory = NO;
-        if (![fm fileExistsAtPath:partPath isDirectory:&isDirectory] || !isDirectory) {
+        if (checkPayload && (![fm fileExistsAtPath:partPath isDirectory:&isDirectory] || !isDirectory)) {
             if (error) *error = [NSString stringWithFormat:
                                  WQML(@"BACKUP_ERROR_MISSING_PART", @"备份缺少 %@ 目录"), part];
             return nil;
@@ -98,14 +118,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
         }
     }
 
-    NSString *fingerprint = WQAppsSupportFileFingerprint(manifestPath);
-    if (!fingerprint) {
-        if (error) *error = WQML(@"BACKUP_ERROR_MANIFEST_UNREADABLE", @"备份清单无法读取");
-        return nil;
-    }
-
     WQMBackupRecord *record = [WQMBackupRecord new];
-    record.manifestFingerprint = fingerprint;
     record.path = path;
     record.bundleIdentifier = bundleID;
     record.displayName = [manifest[@"DisplayName"] isKindOfClass:NSString.class]
@@ -145,8 +158,6 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     record.createdAt = created;
     NSNumber *totalBytes = manifest[@"TotalBytes"];
     record.totalBytes = [totalBytes isKindOfClass:NSNumber.class] ? totalBytes.unsignedLongLongValue : 0;
-    record.origin = [WQMBackupRegistry originForPath:path
-                                         fingerprint:[WQMBackupRegistry contentDigestOfFingerprint:fingerprint]];
     return record;
 }
 
