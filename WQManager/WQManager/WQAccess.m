@@ -367,7 +367,7 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
-    // 27.0.1 with an AltStore app group): check, and then try the other flags.
+    // 27.0.1 with a sideloading tool's app group): check, and then try the other flags.
     // The set that works is remembered for the rest of the run.
     static int preferAlt = -1;
     BOOL altFirst = preferAlt >= 0 ? (BOOL)preferAlt : !wq_system_areas_reachable();

@@ -174,13 +174,13 @@ static NSString *WQMSeedContainerFixture(void)
     NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"];
     if ([NSFileManager.defaultManager fileExistsAtPath:root]) return root;
     unsigned long long GB = 1024ULL * 1024ULL * 1024ULL;
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/WeChat Files/chat.db"], 2.4 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/WeChat Files/video/2026-11.mp4"], 2.1 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Work Files/chat.db"], 2.4 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Work Files/video/2026-11.mp4"], 2.1 * GB);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"Documents/Download/books.epub"], 620 * 1024 * 1024);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WeChatMM/video/moments.mp4"], 4.3 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WeChatMM/image/stickers.zip"], 1.5 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WorkMedia/video/moments.mp4"], 4.3 * GB);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/WorkMedia/image/stickers.zip"], 1.5 * GB);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Caches/player.buffer"], 1.1 * GB);
-    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Preferences/com.tencent.xin.plist"], 12 * 1024);
+    WQMWriteSparseFile([root stringByAppendingPathComponent:@"Library/Preferences/com.example.social.plist"], 12 * 1024);
     WQMWriteSparseFile([root stringByAppendingPathComponent:@"tmp/upload.part"], 780 * 1024 * 1024);
     NSString *json = @"{\n  \"account\": \"wx_1024\",\n  \"nickname\": \"木木\",\n  \"theme\": \"dark\",\n"
                       "  \"sync\": { \"enabled\": true, \"interval\": 30, \"lastAt\": \"2026-11-13T09:29:00Z\" },\n"
@@ -266,10 +266,10 @@ static dispatch_queue_t WQMScanQueue(void)
                 [NSThread sleepForTimeInterval:0.1];
             }
             NSArray<NSArray *> *fixtures = @[
-                @[@"微信", @"com.tencent.xin", @(12884901888ULL)],
+                @[@"社交", @"com.example.social", @(12884901888ULL)],
                 @[@"照片", @"com.apple.mobileslideshow", @(8697308774ULL)],
-                @[@"剪映", @"com.lemon.lv", @(4939212390ULL)],
-                @[@"抖音", @"com.ss.iphone.ugc.Aweme", @(3758096384ULL)],
+                @[@"剪辑", @"com.example.editor", @(4939212390ULL)],
+                @[@"短视频", @"com.example.video", @(3758096384ULL)],
                 @[@"文件", @"com.apple.DocumentsApp", @(2473901162ULL)],
             ];
             NSMutableArray<WQMAppModel *> *apps = [NSMutableArray new];

@@ -43,7 +43,7 @@
 
     WQMCleanerViewController *cleanerRoot = [WQMCleanerViewController new];
 #if DEBUG
-    // UI 冒烟用：直接落到某个 App 的清理页，验证「清理 · 微信」的聚焦形态。
+    // UI 冒烟用：直接落到某个 App 的清理页，验证「清理 · 社交」的聚焦形态。
     NSString *fixtureCleanerApp = NSProcessInfo.processInfo.environment[@"WQM_UI_CLEANER_APP"];
     if (fixtureCleanerApp.length) {
         WQMAppModel *fixture = [[WQMAppModel alloc] initWithBundleIdentifier:fixtureCleanerApp

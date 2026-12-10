@@ -132,9 +132,9 @@
     XCUIElement *search = app.textFields[@"history.search"];
     XCTAssertTrue([search waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [search tap];
-    [search typeText:@"抖音"];
+    [search typeText:@"短视频"];
     XCUIElement *failure = [table.cells matchingPredicate:
-        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"备份 · 抖音"]].firstMatch;
+        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"备份 · 短视频"]].firstMatch;
     XCTAssertTrue([failure waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     XCTAssertTrue(failure.hittable, @"%@", app.debugDescription);
     [failure swipeLeft];
@@ -326,7 +326,7 @@
     XCTNSPredicateExpectation *gone = [[XCTNSPredicateExpectation alloc] initWithPredicate:
         [NSPredicate predicateWithFormat:@"exists == NO"] object:quick];
     XCTAssertEqual([XCTWaiter waitForExpectations:@[gone] timeout:10], XCTWaiterResultCompleted);
-    XCTAssertTrue(app.cells[@"app.com.tencent.xin"].hittable, @"the list is usable again after closing");
+    XCTAssertTrue(app.cells[@"app.com.example.social"].hittable, @"the list is usable again after closing");
     [app terminate];
 }
 - (void)testExportCenterFiltersAndSelection
@@ -564,10 +564,10 @@
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15]);
 
     NSPredicate *firstScan = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"第1次扫描"];
-    NSPredicate *wechat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"微信"];
+    NSPredicate *chat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"社交"];
     XCTAssertTrue([[app.staticTexts matchingPredicate:firstScan].firstMatch waitForExistenceWithTimeout:20],
                   @"the first scan must start");
-    XCTAssertFalse([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:2],
+    XCTAssertFalse([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:2],
                    @"the fixture scan must still be running at this point");
 
     // While the scan is on screen it owns the banner.
@@ -605,7 +605,7 @@
                   @"coming back re-takes the banner for the scan that is still running");
 
     // The scan started once keeps going and lands its results.
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:60],
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:60],
                   @"the scan started once must finish and fill the list");
     [app terminate];
 }
@@ -650,8 +650,8 @@
                             @"-WQMAppSizeFilter", @"0", @"-WQMAppSourceFilter", @"0", @"-WQMAppSortOrder", @"0"];
     [app launch];
 
-    NSPredicate *wechat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"微信"];
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:20]);
+    NSPredicate *chat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"社交"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:20]);
     XCUIElement *filter = app.buttons[@"apps.filter"];
     XCUIElement *sort = app.buttons[@"apps.sort"];
     XCTAssertTrue(filter.exists && sort.exists, @"sort and filter sit in the navigation bar");
@@ -672,7 +672,7 @@
     XCTAssertTrue([clearInEmpty waitForExistenceWithTimeout:5]);
     [self attachScreenshot:app name:@"apps-filter-empty-zh"];
     [clearInEmpty tap];
-    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:5]);
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:5]);
     XCTAssertEqualObjects(filter.value, @"未筛选");
     XCTAssertFalse(app.buttons[@"apps.filter.token.source"].exists);
     XCTAssertFalse(app.buttons[@"apps.filter.token.size"].exists);
@@ -693,7 +693,7 @@
     XCUIElement *firstRow = [app.tables[@"apps.table"].cells elementBoundByIndex:0];
     [self choose:@"占用大小" inMenu:sort app:app];
     XCTAssertEqualObjects(sort.value, @"占用大小 · 大 → 小");
-    XCTAssertEqualObjects(firstRow.identifier, @"app.com.tencent.xin");
+    XCTAssertEqualObjects(firstRow.identifier, @"app.com.example.social");
     [self choose:@"占用大小" inMenu:sort app:app];
     XCTAssertEqualObjects(sort.value, @"占用大小 · 小 → 大");
     XCTAssertEqualObjects(firstRow.identifier, @"app.com.apple.DocumentsApp", @"the smallest fixture comes first");
@@ -713,7 +713,7 @@
     XCTNSPredicateExpectation *dotted = [[XCTNSPredicateExpectation alloc] initWithPredicate:
         [NSPredicate predicateWithFormat:@"value == %@", @"最近变大"] object:tools];
     XCTAssertEqual([XCTWaiter waitForExpectations:@[dotted] timeout:15], XCTWaiterResultCompleted);
-    XCUIElement *grownRow = app.cells[@"app.com.tencent.xin"];
+    XCUIElement *grownRow = app.cells[@"app.com.example.social"];
     XCTAssertTrue([grownRow waitForExistenceWithTimeout:5]);
     XCTAssertTrue([grownRow.label containsString:@"较上次扫描"], @"the grown app reads out its growth");
     [self attachScreenshot:app name:@"recent-growth-home-zh"];
@@ -737,7 +737,7 @@
     XCUIApplication *app = [self launchFeature:@"" language:@"en"];
     XCUIElement *tools = app.buttons[@"apps.tools"];
     XCTAssertTrue([tools waitForExistenceWithTimeout:15]);
-    XCTAssertTrue([app.cells[@"app.com.tencent.xin"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.cells[@"app.com.example.social"] waitForExistenceWithTimeout:15]);
     XCTAssertFalse([tools.value length] > 0, @"no growth, no dot");
     [tools tap];
     XCUIElement *changes = [self menuItem:app title:@"Storage changes"];
@@ -760,7 +760,7 @@
                             @"-WQMAppSizeFilter", @"0", @"-WQMAppSourceFilter", @"0", @"-WQMAppSortOrder", @"0"];
     [app launch];
 
-    XCTAssertTrue([app.cells[@"app.com.tencent.xin"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([app.cells[@"app.com.example.social"] waitForExistenceWithTimeout:20]);
     XCTAssertTrue([app.staticTexts[@"apps.storage.usage"] exists], @"the storage card shows what is used");
     XCUIElement *appData = app.buttons[@"apps.tile.app-data"];
     XCTAssertTrue(appData.exists, @"the App data card is on the home screen");
@@ -813,13 +813,13 @@
     [magnifier tap];
     XCUIElement *search = app.searchFields[@"apps.search.field"];
     XCTAssertTrue([search waitForExistenceWithTimeout:10]);
-    [search typeText:@"tencent"];
+    [search typeText:@"example.social"];
 
     // The count card must fold away so the filtered result is not pushed under
     // the keyboard; only the search field stays in the header.
-    XCUIElement *wechat = app.cells[@"app.com.tencent.xin"];
-    XCTAssertTrue([wechat waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
-    XCTAssertTrue(wechat.hittable, @"the filtered app row must stay above the keyboard");
+    XCUIElement *chat = app.cells[@"app.com.example.social"];
+    XCTAssertTrue([chat waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCTAssertTrue(chat.hittable, @"the filtered app row must stay above the keyboard");
     XCTAssertTrue([growth waitForNonExistenceWithTimeout:5], @"the summary card must collapse while searching");
     [self attachScreenshot:app name:@"apps-search-collapsed-en"];
 
@@ -1083,7 +1083,7 @@
     [searchButton tap];
     XCUIElement *field = app.searchFields.firstMatch;
     XCTAssertTrue([field waitForExistenceWithTimeout:10]);
-    [field typeText:@"剪映"];
+    [field typeText:@"剪辑"];
     NSPredicate *oneCard = [NSPredicate predicateWithFormat:@"count == 1"];
     [self expectationForPredicate:oneCard evaluatedWithObject:[table.cells matchingIdentifier:@"backups.group"] handler:nil];
     [self waitForExpectationsWithTimeout:10 handler:nil];
@@ -1214,7 +1214,7 @@
         }
         XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15]);
         XCTAssertFalse(blur.exists, @"returning to Apps must leave the background clear");
-        [app.cells[@"app.com.tencent.xin"] tap];
+        [app.cells[@"app.com.example.social"] tap];
         XCTAssertTrue([app.buttons[@"app.action.quickBackup"] waitForExistenceWithTimeout:10]);
         [app terminate];
     }
@@ -1259,7 +1259,7 @@
     [start pressForDuration:0.05 thenDragToCoordinate:end];
     XCTAssertTrue([button waitForNonExistenceWithTimeout:10]);
     XCTAssertTrue([blur waitForNonExistenceWithTimeout:10]);
-    [app.cells[@"app.com.tencent.xin"] tap];
+    [app.cells[@"app.com.example.social"] tap];
     XCUIElement *restore = app.buttons[@"app.action.restore"];
     XCTAssertTrue([restore waitForExistenceWithTimeout:10]);
     [restore tap];
@@ -1377,7 +1377,7 @@
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"2", @"WQM_UI_LENS": @"1",
-                      @"WQM_UI_LENS_APP": @"com.tencent.xin",
+                      @"WQM_UI_LENS_APP": @"com.example.social",
                       @"WQM_UI_LENS_DRILL": @"Documents/Export Fixture", @"WQM_UI_LENS_LIST": @"1"}];
     XCUIElement *cleaner = app.tables.firstMatch;
     NSPredicate *scanned = [NSPredicate predicateWithFormat:@"value BEGINSWITH %@", @"scan:"];
@@ -1434,7 +1434,7 @@
     if (!search.exists) search = app.searchFields.firstMatch;
     XCTAssertTrue([search waitForExistenceWithTimeout:10]);
     [search tap];
-    [search typeText:@"com.tencent.xin\n"];
+    [search typeText:@"com.example.social\n"];
     XCTAssertTrue([app.cells[@"backup.recovery.file.1"] waitForNonExistenceWithTimeout:10]);
     XCTAssertTrue([file.staticTexts[@"note.txt"] exists]);
     NSPredicate *closeSearch = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Cancel", @"Close", @"取消", @"关闭"]];
@@ -1475,7 +1475,7 @@
     XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
     XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
     XCTAssertTrue([app.staticTexts[@"group.com.example.family"] waitForExistenceWithTimeout:15]);
-    XCTAssertTrue([app.staticTexts[@"group.com.tencent.xin"] exists]);
+    XCTAssertTrue([app.staticTexts[@"group.com.example.social"] exists]);
     // A group named after a bundle id stays a clue: its own section, never a
     // verified owner.
     XCTAssertTrue([app.staticTexts[@"名称推断（未确认）"] waitForExistenceWithTimeout:10]);

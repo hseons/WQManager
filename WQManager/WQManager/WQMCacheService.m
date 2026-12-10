@@ -160,10 +160,10 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
 #if DEBUG
         if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
             NSArray<NSArray *> *fixtures = @[
-                @[@"微信", @"com.tencent.xin", @(1845493760ULL)],
+                @[@"社交", @"com.example.social", @(1845493760ULL)],
                 @[@"照片", @"com.apple.mobileslideshow", @(838860800ULL)],
-                @[@"剪映", @"com.lemon.lv", @(367001600ULL)],
-                @[@"抖音", @"com.ss.iphone.ugc.Aweme", @(125829120ULL)],
+                @[@"剪辑", @"com.example.editor", @(367001600ULL)],
+                @[@"短视频", @"com.example.video", @(125829120ULL)],
                 @[@"文件", @"com.apple.DocumentsApp", @(31457280ULL)],
             ];
             NSMutableArray<WQMCleanItem *> *items = [NSMutableArray new];
@@ -173,7 +173,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
                 target.bytesKnown = YES;
                 target.selected = YES;
                 unsigned long long total = [fixture[2] unsignedLongLongValue];
-                BOOL split = [fixture[1] isEqualToString:@"com.tencent.xin"];
+                BOOL split = [fixture[1] isEqualToString:@"com.example.social"];
                 target.bytes = split ? total * 4 / 5 : total;
                 WQMCleanItem *item = [WQMCleanItem new];
                 item.name = fixture[0];

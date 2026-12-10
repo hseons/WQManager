@@ -195,9 +195,9 @@ only in `DEBUG` builds.
 | `WQM_UI_ACTION_PANEL=1` | open the action sheet for the first app |
 | `WQM_UI_FEATURE=files` | open a new feature with fixture data: `files`, `history`, `trend`, `batch`, `selection`, `backup`, `compare`, `sqlite`, `plist`, `text`, `image`, or `diagnostics` |
 | `WQM_UI_RESEED_BACKUPS=1` | add backup fixtures for comparison screenshots (Debug only) |
-| `WQM_UI_LENS=1` | push the Space Lens for the first app (fixture app 微信 gets a synthetic 13.71 GB container) |
-| `WQM_UI_LENS_APP=com.tencent.xin` | pick which app the Space Lens opens |
-| `WQM_UI_LENS_DRILL=Library/WeChatMM` | drill straight into that folder path |
+| `WQM_UI_LENS=1` | push the Space Lens for the first app (fixture app 社交 gets a synthetic 13.71 GB container) |
+| `WQM_UI_LENS_APP=com.example.social` | pick which app the Space Lens opens |
+| `WQM_UI_LENS_DRILL=Library/WorkMedia` | drill straight into that folder path |
 | `WQM_UI_LENS_PREVIEW=settings.json` | open the file preview for that name in the current level |
 | `WQM_UI_LENS_LIST=1` | open the Space Lens in list mode |
 | `WQM_UI_LENS_PICK=2` | with list mode, select the first two rows (shows the action bar) |

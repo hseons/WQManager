@@ -51,7 +51,7 @@ int main(void)
         NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory()
             stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
         [NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil];
-        NSURL *file = [directory URLByAppendingPathComponent:@"微信备份.txt"];
+        NSURL *file = [directory URLByAppendingPathComponent:@"备份文件.txt"];
         NSMutableData *fixture = [NSMutableData dataWithLength:2 * 1024 * 1024 + 17];
         arc4random_buf(fixture.mutableBytes, fixture.length);
         Check([fixture writeToURL:file atomically:YES], @"create download fixture");
@@ -73,7 +73,7 @@ int main(void)
             for (NSString *name in headers) {
                 if ([name caseInsensitiveCompare:@"Content-Disposition"] == NSOrderedSame) disposition = headers[name];
             }
-            Check([disposition containsString:@"filename*=UTF-8''%E5%BE%AE"], @"download retains a Unicode filename");
+            Check([disposition containsString:@"filename*=UTF-8''%E5%A4%87"], @"download retains a Unicode filename");
             NSData *head = Request(link, @"HEAD", &status, NULL);
             Check(status == 200 && head && !head.length, @"HEAD returns download metadata without file bytes");
             NSURL *wrong = [[link URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"other.txt"];

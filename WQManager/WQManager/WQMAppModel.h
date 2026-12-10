@@ -36,8 +36,8 @@ typedef NS_ENUM(NSInteger, WQMAppSortOrder) {
 - (NSString *)formattedSize;
 - (NSString *)statusText;
 
-/// Lowercase pinyin initials of `displayName` so searching "wx" finds 微信.
-/// Latin names keep their first letter ("WeChat" → "w").
+/// Lowercase pinyin initials of `displayName` so searching "sj" finds 社交.
+/// Latin names keep their first letter ("Social" → "s").
 @property (nonatomic, copy, readonly) NSString *searchInitials;
 
 + (NSString *)searchInitialsForName:(NSString *)name;

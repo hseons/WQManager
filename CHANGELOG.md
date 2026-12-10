@@ -440,8 +440,7 @@ revision remains 0.4.2 for tags and update detection.
   third-party), sort by scan order, name, or size. Filters and sort survive a
   relaunch, every menu checks the active option, and a search or filter with no
   match gets its own empty state.
-- Apps and Backups: search also matches pinyin initials, so `wx` finds 微信 and
-  `zp` finds 照片.
+- Apps and Backups: search also matches pinyin initials, so `zp` finds 照片.
 - Backups: grouped per app (newest group first) with per-group totals and a
   search field. An optional retention policy (keep all / 1 / 3 / 5 / 10 per app
   and scope) runs at launch and on demand, never touches automatic safety

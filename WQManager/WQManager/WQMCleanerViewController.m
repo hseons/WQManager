@@ -504,7 +504,7 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
         self->_limited = [items filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"eligible == NO"]];
         [self->_expandedKeys removeAllObjects];
         if (self->_focusedBundleIdentifier.length) {
-            // Opened for one app: only it is selected and open. Otherwise "清理 · 微信"
+            // Opened for one app: only it is selected and open. Otherwise "清理 · 社交"
             // would clean every app's cache.
             for (WQMCleanItem *item in items) {
                 BOOL mine = [item.bundleIdentifier isEqualToString:self->_focusedBundleIdentifier];

@@ -16,7 +16,7 @@ root = Path(container) / 'tmp/WQMContainerFixture/Documents'
 root.mkdir(parents=True, exist_ok=True)
 identity_plist = root.parent / '.com.apple.mobile_container_manager.metadata.plist'
 with identity_plist.open('wb') as file:
-    plistlib.dump({'MCMMetadataIdentifier': 'com.tencent.xin'}, file)
+    plistlib.dump({'MCMMetadataIdentifier': 'com.example.social'}, file)
 # The directory snapshot UI test appends to this file between captures.
 cache = root.parent / 'Library/Caches/fixture-cache.bin'
 cache.parent.mkdir(parents=True, exist_ok=True)
@@ -33,7 +33,7 @@ if not history.exists():
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     rows = [{'Date': now - timedelta(hours=hours), 'Apps': apps} for hours, apps in (
         (3, {'com.apple.mobileslideshow': {'Bytes': 8_000_000_000, 'Device': 1, 'Inode': 1}}),
-        (2, {'com.tencent.xin': {'Bytes': 12_000_000_000, 'Device': identity.st_dev, 'Inode': identity.st_ino}}),
+        (2, {'com.example.social': {'Bytes': 12_000_000_000, 'Device': identity.st_dev, 'Inode': identity.st_ino}}),
     )]
     with history.open('xb') as file:
         plistlib.dump(rows, file, fmt=plistlib.FMT_BINARY)

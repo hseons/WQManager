@@ -51,7 +51,7 @@ int main(void)
         setenv("WQM_TRASH_ROOT", [scratch stringByAppendingPathComponent:@"Trash"].UTF8String, 1);
 
         NSString *container = [scratch stringByAppendingPathComponent:@"Container"];
-        NSString *level = [container stringByAppendingPathComponent:@"Documents/WeChat Files"];
+        NSString *level = [container stringByAppendingPathComponent:@"Documents/Work Files"];
         WQMWriteFile(level, @"chat.db", 4096);
 
         NSString *session = [WQMTrashStore createSessionForLevel:level];

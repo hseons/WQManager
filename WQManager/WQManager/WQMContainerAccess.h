@@ -3,13 +3,13 @@
 #import "WQAccessSafety.h"
 
 /// The Debug UI fixture: a synthetic container in our own tmp that stands in for
-/// 微信. It has no container-manager identifier and needs no grant. Always NO in
+/// 社交. It has no container-manager identifier and needs no grant. Always NO in
 /// Release builds.
 static inline BOOL WQMAppContainerIsUIFixture(WQMAppModel *app)
 {
 #if DEBUG
     return [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
-        [app.bundleIdentifier isEqual:@"com.tencent.xin"] &&
+        [app.bundleIdentifier isEqual:@"com.example.social"] &&
         [app.containerPath isEqual:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"]];
 #else
     (void)app;

@@ -25,8 +25,8 @@ int main(void)
         first.identifier = @"a";
         first.kind = WQMOperationKindBackup;
         first.status = WQMOperationStatusSuccess;
-        first.appName = @"微信,\"大\"";
-        first.bundleIdentifier = @"com.tencent.xin";
+        first.appName = @"社交,\"大\"";
+        first.bundleIdentifier = @"com.example.social";
         first.scope = @"快速备份";
         first.bytes = 1024;
         first.startedAt = day;
@@ -35,7 +35,7 @@ int main(void)
         second.identifier = @"b";
         second.kind = WQMOperationKindRestore;
         second.status = WQMOperationStatusFailure;
-        second.appName = @"剪映";
+        second.appName = @"剪辑";
         second.startedAt = [day dateByAddingTimeInterval:60];
         second.errorMessage = @"line one\nline two";
 
@@ -50,10 +50,10 @@ int main(void)
         WQMAssert(headerColumns.count == 9, @"header should have nine columns");
 
         NSString *firstRow = lines[1];
-        WQMAssert([firstRow containsString:@"\"微信,\"\"大\"\"\""], @"commas and quotes must be escaped");
+        WQMAssert([firstRow containsString:@"\"社交,\"\"大\"\"\""], @"commas and quotes must be escaped");
         WQMAssert([firstRow containsString:@"快速备份"], @"scope should be exported verbatim");
         WQMAssert([firstRow containsString:@"1024"], @"byte count should be exported");
-        WQMAssert([firstRow containsString:@"com.tencent.xin"], @"bundle id should be exported");
+        WQMAssert([firstRow containsString:@"com.example.social"], @"bundle id should be exported");
         WQMAssert([firstRow hasPrefix:@"2026-11-12 10:30:15,"],
                   @"start time should be formatted as a local second-precision stamp");
 
