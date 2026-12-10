@@ -19,6 +19,20 @@ NS_ASSUME_NONNULL_BEGIN
               confirmed:(void (^)(void))confirmed
           useEncryption:(void (^)(void))useEncryption;
 
+/// The same three confirmations for something other than a backup (an export): its own risks,
+/// hold button, alert title and button, and way back to encrypting.
++ (UIView *)pageInSheet:(WQMFlowSheetViewController *)sheet
+                  title:(NSString *)title
+               dataLine:(NSString *)dataLine
+                  risks:(NSArray<NSString *> *)risks
+              holdTitle:(NSString *)holdTitle
+             alertTitle:(NSString *)alertTitle
+           alertMessage:(NSString *)alertMessage
+            alertAction:(NSString *)alertAction
+              backTitle:(NSString *)backTitle
+              confirmed:(void (^)(void))confirmed
+          useEncryption:(void (^)(void))useEncryption;
+
 @end
 
 NS_ASSUME_NONNULL_END

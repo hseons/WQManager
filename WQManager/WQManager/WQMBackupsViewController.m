@@ -1,5 +1,6 @@
 #import "WQMBackupsViewController.h"
 #import "WQMEncryptedBackupReader.h"
+#import "WQMImportSheet.h"
 #import "WQMAppBackupsViewController.h"
 #import "WQMAppIconService.h"
 #import "WQMAppModel.h"
@@ -1297,6 +1298,20 @@ static void WQMRemoveSharedImportSource(NSURL *url)
     if (!url.isFileURL || _importing) return;
     [self loadViewIfNeeded];
     _importing = YES;
+    // Sealed with an export password (§8.2): its password first, in a sheet.
+    if ([WQMBackupArchiveService isSealedPackageAtURL:url]) {
+        void (^ask)(void) = ^{
+            [WQMImportSheet importPackageAtURL:url from:self completion:^(WQMBackupRecord *backup) {
+                WQMRemoveSharedImportSource(url);
+                self->_importing = NO;
+                [self reloadBackups];
+                if (backup) [self->_actions presentImportNextStepsForBackup:backup];
+            }];
+        };
+        if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:ask];
+        else ask();
+        return;
+    }
     void (^startImport)(void) = ^{
         if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"IMPORT_PROGRESS_TITLE", @"正在导入")
                                                       status:WQML(@"IMPORT_VERIFYING", @"校验备份包…")

@@ -5,6 +5,8 @@
 #import "WQMKeyChange.h"
 #import "WQMKeySetup.h"
 #import "WQMKeyStore.h"
+#import "WQMRecoveryPassword.h"
+#import "WQMRecoveryPasswordSheet.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMTheme.h"
@@ -15,6 +17,7 @@
     BOOL _lost;
     BOOL _running;
     BOOL _changed;
+    BOOL _hadRecovery;
     NSUInteger _count;
     NSUInteger _apps;
     unsigned long long _bytes;
@@ -31,6 +34,7 @@
     self = [super initWithNibName:nil bundle:nil];
     if (!self) return nil;
     _lost = WQMKeyStore.state == WQMKeyStoreStateLost;
+    _hadRecovery = !_lost && WQMRecoveryPassword.isSet;
     NSMutableSet<NSString *> *apps = [NSMutableSet new];
     for (WQMBackupRecord *backup in WQMBackupStore.allBackups) {
         if (!backup.encrypted) continue;
@@ -53,6 +57,7 @@
     if (!self) return nil;
     _debugPage = [page copy];
     _lost = [page hasPrefix:@"lost"];
+    _hadRecovery = !_lost;
     _count = _lost ? 3 : 5;
     _apps = 2;
     _bytes = 412ULL * 1000 * 1000;
@@ -260,12 +265,33 @@
             WQML(@"KEY_RESET_SKIPPED_DETAIL", @"它们原本就打不开（已损坏或不是这把密钥加密的），可以在备份列表里删除。"))];
     }
     __weak typeof(self) weakSelf = self;
-    UIButton *done = WQMFlowButton(WQML(@"DONE", @"完成"), YES, ^{ [weakSelf closeTapped]; });
-    done.accessibilityIdentifier = @"keyReset.done";
-    [views addObjectsFromArray:@[self.spacer, done]];
+    if (_hadRecovery) {
+        // The old recovery password opened the old key and went with it (§5.6).
+        [views addObject:WQMFlowChip(UIColor.systemOrangeColor, @"!", WQML(@"KEY_RESET_RECOVERY_GONE", @"旧的恢复密码已作废，请重新设置。"), @"")];
+        UIButton *set = WQMFlowButton(WQML(@"RECOVERY_SET", @"设置恢复密码"), YES, ^{ [weakSelf setRecoveryPassword]; });
+        set.accessibilityIdentifier = @"keyReset.setRecovery";
+        UIButton *later = WQMFlowButton(WQML(@"LATER", @"以后再说"), NO, ^{ [weakSelf closeTapped]; });
+        later.accessibilityIdentifier = @"keyReset.done";
+        [views addObjectsFromArray:@[self.spacer, set, later]];
+    } else {
+        UIButton *done = WQMFlowButton(WQML(@"DONE", @"完成"), YES, ^{ [weakSelf closeTapped]; });
+        done.accessibilityIdentifier = @"keyReset.done";
+        [views addObjectsFromArray:@[self.spacer, done]];
+    }
     UIStackView *page = [self column:views];
     page.accessibilityIdentifier = @"keyReset.finished";
     [self showPage:page];
+}
+
+- (void)setRecoveryPassword
+{
+    UIViewController *host = self.presentingViewController;
+    void (^finish)(void) = self.finishHandler;
+    self.finishHandler = nil;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (host) [WQMRecoveryPasswordSheet presentFrom:host finish:finish];
+        else if (finish) finish();
+    }];
 }
 
 - (void)showFailure:(NSString *)message

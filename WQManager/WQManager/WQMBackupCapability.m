@@ -44,11 +44,10 @@ NSString *WQMBackupCannotDoReason(WQMBackupRecord *backup, WQMBackupAction actio
             // Encrypted ones too (S4b-3): read through their file table, one file decrypted at a time.
             return nil;
         case WQMBackupActionMigrate:
-            // Sealed with a transfer key (S7); an encrypted backup is opened with this phone's key first.
-            return nil;
         case WQMBackupActionExport:
-            // Sending an encrypted backup elsewhere needs an export password (S6).
-            return backup.encrypted ? WQML(@"BACKUP_DETAIL_NEEDS_EXPORT_PASSWORD", @"需要导出密码，之后的版本支持") : nil;
+            // Leaving sealed: with an export password (S6) or a transfer key (S7); an encrypted
+            // backup is opened with this phone's key first.
+            return nil;
     }
     return nil;
 }

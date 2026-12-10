@@ -1,4 +1,5 @@
 #import "WQMBackupFlowViewController.h"
+#import "WQMRecoveryPasswordSheet.h"
 #import "WQMAppModel.h"
 #import "WQMBackupSelection.h"
 #import "WQMBackupService.h"
@@ -696,9 +697,16 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     void (^finish)(WQMBackupRecord *) = self.finishHandler;
     void (^viewBackup)(WQMBackupRecord *) = self.viewBackupHandler;
     WQMBackupRecord *made = backup ?: _result;
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:^{
+    UIViewController *host = self.presentingViewController;
+    [host dismissViewControllerAnimated:YES completion:^{
         if (finish) finish(made);
         if (view && made && viewBackup) viewBackup(made);
+        // The first encrypted backup: a recovery password is offered once (§5.7).
+        if (made.encrypted) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [WQMRecoveryPasswordSheet offerAfterFirstEncryptionFrom:host];
+            });
+        }
     }];
 }
 

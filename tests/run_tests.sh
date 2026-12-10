@@ -129,9 +129,9 @@ clang -fobjc-arc -fblocks -fmodules -I"$SOURCE_DIR" -I"$SWIFT_OUT" \
   "$ROOT/tests/WQMCryptoTests.m" "$SWIFT_OUT/WQManagerSwift.o" -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMCryptoTests"
 "$OUTPUT_DIR/WQMCryptoTests"
 
-# The rough estimate shown while a recovery or export password is typed (§8.4).
+# The one rule for a recovery or export password (§8.4).
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
-  "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMLanguageManager.m" \
+  "$SOURCE_DIR/WQMPasswordStrength.m" \
   "$ROOT/tests/WQMPasswordStrengthTests.m" -o "$OUTPUT_DIR/WQMPasswordStrengthTests"
 "$OUTPUT_DIR/WQMPasswordStrengthTests"
 

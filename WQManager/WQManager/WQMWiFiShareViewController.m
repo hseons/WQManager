@@ -19,6 +19,10 @@
     WQMWiFiShareSession *_session;
     BOOL _copied;
     BOOL _keepsScreenAwake;
+    // The screen is being recorded, mirrored or shared: the migration code (which holds the
+    // transfer key) is not shown (§10.4).
+    BOOL _captured;
+    UIView *_toast;
 }
 
 - (instancetype)initWithStagedFile:(NSURL *)file
@@ -63,6 +67,90 @@
     self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didEnterBackground:)
                                                name:UIApplicationDidEnterBackgroundNotification object:nil];
+    if (_migrationDigest) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didTakeScreenshot:)
+                                                   name:UIApplicationUserDidTakeScreenshotNotification object:nil];
+        __weak typeof(self) weakSelf = self;
+        [self registerForTraitChanges:@[UITraitSceneCaptureState.class]
+                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+            [weakSelf captureChanged];
+        }];
+    }
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    [self captureChanged];
+}
+
+- (void)captureChanged
+{
+    BOOL captured = _migrationDigest && self.traitCollection.sceneCaptureState == UISceneCaptureStateActive;
+#if DEBUG
+    if (_migrationDigest && getenv("WQM_UI_FORCE_CAPTURED")) captured = YES;
+#endif
+    if (captured == _captured) return;
+    _captured = captured;
+    [self.tableView reloadData];
+}
+
+/// A screenshot cannot be prevented: the person is told what it holds.
+- (void)didTakeScreenshot:(NSNotification *)notification
+{
+    if (!_link || !_migrationCode || !self.viewIfLoaded.window) return;
+    [self showToast:WQML(@"MIGRATION_SCREENSHOT_TITLE", @"截图里有迁移码")
+             detail:WQML(@"MIGRATION_SCREENSHOT_DETAIL", @"只用来给你的新手机识别，不要发给别人。")];
+}
+
+- (void)showToast:(NSString *)title detail:(NSString *)detail
+{
+    [_toast removeFromSuperview];
+    UIVisualEffectView *toast = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    toast.translatesAutoresizingMaskIntoConstraints = NO;
+    toast.layer.cornerRadius = 22;
+    toast.layer.cornerCurve = kCACornerCurveContinuous;
+    toast.clipsToBounds = YES;
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"exclamationmark.triangle.fill"]];
+    mark.tintColor = UIColor.systemOrangeColor;
+    [mark setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UILabel *titleLabel = [UILabel new];
+    titleLabel.text = title;
+    titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
+    UILabel *detailLabel = [UILabel new];
+    detailLabel.text = detail;
+    detailLabel.numberOfLines = 0;
+    detailLabel.font = [UIFont systemFontOfSize:13.5];
+    detailLabel.textColor = UIColor.secondaryLabelColor;
+    UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, detailLabel]];
+    texts.axis = UILayoutConstraintAxisVertical;
+    texts.spacing = 2;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[mark, texts]];
+    row.spacing = 10;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [toast.contentView addSubview:row];
+    toast.accessibilityIdentifier = @"migration.screenshot";
+    UIView *host = self.navigationController.view ?: self.view;
+    [host addSubview:toast];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:toast.contentView.leadingAnchor constant:14],
+        [row.trailingAnchor constraintEqualToAnchor:toast.contentView.trailingAnchor constant:-14],
+        [row.topAnchor constraintEqualToAnchor:toast.contentView.topAnchor constant:12],
+        [row.bottomAnchor constraintEqualToAnchor:toast.contentView.bottomAnchor constant:-12],
+        [toast.leadingAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [toast.trailingAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.trailingAnchor constant:-16],
+        [toast.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:8],
+    ]];
+    _toast = toast;
+    toast.alpha = 0;
+    toast.transform = CGAffineTransformMakeTranslation(0, -20);
+    [UIView animateWithDuration:0.3 animations:^{ toast.alpha = 1; toast.transform = CGAffineTransformIdentity; }];
+    [WQMTheme notifyHaptic:UINotificationFeedbackTypeWarning];
+    __weak UIView *weakToast = toast;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [UIView animateWithDuration:0.3 animations:^{ weakToast.alpha = 0; } completion:^(BOOL finished) { [weakToast removeFromSuperview]; }];
+    });
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -180,7 +268,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     if (section != 1 || !_file) return nil;
-    if (_migrationDigest) return WQML(@"MIGRATION_SEND_HINT", @"请保持本页打开。迁移码 15 分钟后失效，传输未加密，请使用信任的 Wi‑Fi。");
+    if (_migrationDigest) return WQML(@"MIGRATION_SEND_HINT_SEALED", @"内容加密后传输，只有扫了这个码的手机能解开。请保持本页打开，迁移码 15 分钟后失效。接收的手机需要 WQManager 0.7.1 或更高版本。");
     return WQML(@"WIFI_INSTRUCTIONS", @"接收设备连接同一 Wi‑Fi 后，可扫码或在浏览器打开链接。链接 15 分钟后失效，离开本页也会停止分享。HTTP 传输未加密，请在信任的网络使用。");
 }
 
@@ -189,6 +277,41 @@
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.backgroundColor = WQMTheme.surfaceColor;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    if (_captured) {
+        // Recorded or mirrored: the code holds the transfer key, so it is not shown.
+        UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"record.circle"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightRegular]]];
+        mark.tintColor = UIColor.secondaryLabelColor;
+        UILabel *why = [UILabel new];
+        why.text = WQML(@"MIGRATION_QR_HIDDEN", @"正在录屏或投屏，二维码已隐藏。\n停止后会自动显示。");
+        why.numberOfLines = 0;
+        why.textAlignment = NSTextAlignmentCenter;
+        why.font = [UIFont systemFontOfSize:13.5];
+        why.textColor = UIColor.secondaryLabelColor;
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[mark, why]];
+        stack.axis = UILayoutConstraintAxisVertical;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 10;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        UIView *paper = [UIView new];
+        paper.translatesAutoresizingMaskIntoConstraints = NO;
+        paper.backgroundColor = UIColor.tertiarySystemFillColor;
+        paper.layer.cornerRadius = WQMTheme.smallRadius;
+        [paper addSubview:stack];
+        [cell.contentView addSubview:paper];
+        [NSLayoutConstraint activateConstraints:@[
+            [paper.centerXAnchor constraintEqualToAnchor:cell.contentView.centerXAnchor],
+            [paper.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:18],
+            [paper.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-18],
+            [paper.widthAnchor constraintEqualToConstant:184],
+            [paper.heightAnchor constraintEqualToAnchor:paper.widthAnchor],
+            [stack.leadingAnchor constraintEqualToAnchor:paper.leadingAnchor constant:14],
+            [stack.trailingAnchor constraintEqualToAnchor:paper.trailingAnchor constant:-14],
+            [stack.centerYAnchor constraintEqualToAnchor:paper.centerYAnchor],
+        ]];
+        cell.accessibilityIdentifier = @"migration.qr.hidden";
+        return cell;
+    }
     UIImageView *code = [[UIImageView alloc] initWithImage:_qr];
     code.translatesAutoresizingMaskIntoConstraints = NO;
     code.contentMode = UIViewContentModeScaleAspectFit;

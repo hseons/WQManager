@@ -32,6 +32,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// A file to import that is sealed with a password (asks for it), rather than a plain backup.
 + (BOOL)isSealedPackageAtURL:(NSURL *)url;
 
+/// Whether `password` opens the package (about half a second; off the main thread): nil when it
+/// does, else a WQMSealedPackage error (WrongPassword, Invalid). Nothing is copied or kept.
++ (nullable NSError *)checkSealedPassword:(NSString *)password forURL:(NSURL *)url;
+
 /// Imports a password package (§8.2): its parameters are checked before any key is derived; a
 /// wrong password imports nothing (WQMSealedPackageErrorWrongPassword); every block is checked;
 /// it becomes an encrypted backup of this device (K wrapped with `deviceKey`), registered as

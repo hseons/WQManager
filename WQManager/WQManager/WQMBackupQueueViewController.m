@@ -3,6 +3,7 @@
 #import "WQMKeyAuthenticator.h"
 #import "WQMKeyStore.h"
 #import "WQMBackupQueueViewController.h"
+#import "WQMRecoveryPasswordSheet.h"
 #import "WQMBatchRunViews.h"
 #import "WQMBackupQueue.h"
 #import "WQMBackupService.h"
@@ -324,6 +325,10 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
             [self endBackgroundTask];
             if (self->_queue.persistenceError) [WQMAlertPresenter presentAlertWithTitle:WQML(@"BATCH_SAVE_FAILED", @"任务记录保存失败") message:self->_queue.persistenceError];
             [self updateQueue];
+            // The first encrypted backups: a recovery password is offered once (§5.7).
+            BOOL madeEncrypted = NO;
+            for (WQMBackupJob *job in self->_queue.jobs) madeEncrypted = madeEncrypted || (self->_queue.encrypt && job.status == WQMBackupJobSucceeded);
+            if (madeEncrypted) [WQMRecoveryPasswordSheet offerAfterFirstEncryptionFrom:self];
         };
     }
     return self;

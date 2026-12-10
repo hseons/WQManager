@@ -8,6 +8,9 @@
 #import "SceneDelegate.h"
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
+#import "WQMRecoveryPasswordSheet.h"
+#import "WQMExportSheet.h"
+#import "WQMImportSheet.h"
 #import "WQMBackupQueueViewController.h"
 #import "WQMBatchBackupSheet.h"
 #import "WQMBackupStorageViewController.h"
@@ -240,6 +243,25 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             } else {
                 [root presentViewController:[[WQMKeyResetViewController alloc] initForDebugPage:page] animated:YES completion:nil];
             }
+        });
+    }
+    if (getenv("WQM_UI_S6_SHEET")) {
+        // UI checks of the recovery password, export and import sheets (S6):
+        // WQM_UI_S6_SHEET=recovery-set|recovery-manage|recovery-offer|recovery-done|recover-enter|recover-wrong|
+        // recover-running|recover-done|export-choice|export-password|export-risk|export-running|import-enter|
+        // import-wrong|import-running.
+        NSString *which = @(getenv("WQM_UI_S6_SHEET"));
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSRange dash = [which rangeOfString:@"-"];
+            NSString *kind = dash.location == NSNotFound ? which : [which substringToIndex:dash.location];
+            NSString *page = dash.location == NSNotFound ? @"" : [which substringFromIndex:dash.location + 1];
+            UIViewController *sheet = [kind isEqualToString:@"recovery"] ? [[WQMRecoveryPasswordSheet alloc] initForDebugPage:page]
+                : [kind isEqualToString:@"recover"] ? [[WQMKeyRecoverSheet alloc] initForDebugPage:page]
+                : [kind isEqualToString:@"export"] ? [[WQMExportSheet alloc] initForDebugPage:page]
+                : [[WQMImportSheet alloc] initForDebugPage:page];
+            UIViewController *root = self.window.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:sheet animated:YES completion:nil];
         });
     }
     if (getenv("WQM_UI_RESTORE_FLOW")) {

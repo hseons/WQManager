@@ -1,4 +1,5 @@
 #import "WQMNextSteps.h"
+#import "WQMExportSheet.h"
 
 #import "WQMAlertPresenter.h"
 #import "WQMBackupArchiveService.h"
@@ -42,34 +43,7 @@
                  from:(UIViewController *)presenter
            sourceView:(nullable UIView *)sourceView
 {
-    if (!backup || !presenter) return;
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"EXPORT_PROGRESS_TITLE", @"正在准备导出")
-                                                  status:WQML(@"EXPORT_PROGRESS_MESSAGE", @"校验并复制备份包…")
-                                           cancelHandler:nil]) return;
-    WQMBackupArchiveService *service = [WQMBackupArchiveService new];
-    __weak typeof(presenter) weakPresenter = presenter;
-    [service prepareExportForBackup:backup completion:^(NSURL *exportURL, NSError *error) {
-        [WQMLongOperationBanner.shared hideWithCompletion:^{
-            __strong typeof(weakPresenter) presenter = weakPresenter;
-            if (!presenter) return;
-            if (!exportURL) {
-                [WQMAlertPresenter presentAlertWithTitle:WQML(@"EXPORT_FAILED_TITLE", @"导出失败")
-                                                 message:error.localizedDescription];
-                return;
-            }
-            UIActivityViewController *share = [[UIActivityViewController alloc]
-                initWithActivityItems:@[exportURL] applicationActivities:nil];
-            UIView *anchor = sourceView ?: presenter.view;
-            share.popoverPresentationController.sourceView = anchor;
-            share.popoverPresentationController.sourceRect = anchor.bounds;
-            share.completionWithItemsHandler = ^(UIActivityType __unused type, BOOL __unused completed,
-                                                 NSArray *__unused items, NSError *__unused activityError) {
-                [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent
-                                                        error:nil];
-            };
-            [WQMAlertPresenter presentViewController:share animated:YES completion:nil];
-        }];
-    }];
+    [WQMExportSheet exportBackup:backup from:presenter sourceView:sourceView];
 }
 
 @end

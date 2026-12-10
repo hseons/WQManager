@@ -158,6 +158,33 @@ static NSData *WQMRecoveryContext(NSData *keyID)
     }
 }
 
+/// Old keys the password opens, by KeyID. A file that does not open (another password, edited,
+/// parameters this app would never write) is skipped.
++ (NSMutableDictionary<NSData *, NSMutableData *> *)keysOpenedByPassword:(NSString *)password
+                                                                  files:(NSDictionary<NSString *, NSDictionary *> *)files
+{
+    NSMutableDictionary<NSData *, NSMutableData *> *keys = [NSMutableDictionary new];
+    for (NSDictionary *file in files.allValues) {
+        @autoreleasepool {
+            NSMutableData *passwordKey = [WQMPasswordKey keyFromPassword:password parameters:file error:NULL];
+            if (!passwordKey) continue;
+            NSData *opened = [WQMCrypto open:file[@"Wrapped"] key:passwordKey authenticating:WQMRecoveryContext(file[@"KeyID"]) error:NULL];
+            [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
+            if (opened.length == 32 && [[WQMKeyStore keyIDForDeviceKey:opened] isEqual:file[@"KeyID"]]) {
+                keys[file[@"KeyID"]] = [opened mutableCopy];
+            }
+        }
+    }
+    return keys;
+}
+
++ (BOOL)passwordOpensAnyFile:(NSString *)password
+{
+    NSMutableDictionary<NSData *, NSMutableData *> *keys = [self keysOpenedByPassword:password files:self.files];
+    for (NSMutableData *key in keys.allValues) [key resetBytesInRange:NSMakeRange(0, key.length)];
+    return keys.count > 0;
+}
+
 + (WQMRecoveryResult *)recoverWithPassword:(NSString *)password deviceKey:(NSData *)deviceKey keyVersion:(NSUInteger)keyVersion
                                   progress:(void (^)(NSUInteger, NSUInteger))progress error:(NSError **)error
 {
@@ -166,20 +193,7 @@ static NSData *WQMRecoveryContext(NSData *keyID)
         if (error) *error = WQMRecoveryError(WQMRecoveryPasswordErrorNone, nil);
         return nil;
     }
-    // Old keys the password opens, by KeyID. A file that does not open (another password,
-    // edited, parameters this app would never write) is skipped; none opening changes nothing.
-    NSMutableDictionary<NSData *, NSMutableData *> *oldKeys = [NSMutableDictionary new];
-    for (NSDictionary *file in files.allValues) {
-        @autoreleasepool {
-            NSMutableData *passwordKey = [WQMPasswordKey keyFromPassword:password parameters:file error:NULL];
-            if (!passwordKey) continue;
-            NSData *opened = [WQMCrypto open:file[@"Wrapped"] key:passwordKey authenticating:WQMRecoveryContext(file[@"KeyID"]) error:NULL];
-            [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
-            if (opened.length == 32 && [[WQMKeyStore keyIDForDeviceKey:opened] isEqual:file[@"KeyID"]]) {
-                oldKeys[file[@"KeyID"]] = [opened mutableCopy];
-            }
-        }
-    }
+    NSMutableDictionary<NSData *, NSMutableData *> *oldKeys = [self keysOpenedByPassword:password files:files];
     if (!oldKeys.count) {
         if (error) *error = WQMRecoveryError(WQMRecoveryPasswordErrorWrongPassword, nil);
         return nil;

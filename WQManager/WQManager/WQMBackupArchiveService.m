@@ -328,6 +328,21 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
     return sealed;
 }
 
++ (NSError *)checkSealedPassword:(NSString *)password forURL:(NSURL *)url
+{
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSDictionary *parameters = [WQMSealedPackage passwordParametersAtPath:url.path];
+    NSError *error = parameters ? nil : [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorInvalid userInfo:nil];
+    NSMutableData *passwordKey = parameters ? [WQMPasswordKey keyFromPassword:password parameters:parameters error:NULL] : nil;
+    if (parameters && !passwordKey) error = [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorInvalid userInfo:nil];
+    if (passwordKey && ![WQMSealedPackage openPackageAtPath:url.path kind:@"password" wrappingKey:passwordKey error:&error] && !error) {
+        error = [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorWrongPassword userInfo:nil];
+    }
+    if (passwordKey) [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    return error;
+}
+
 - (void)importSealedBackupAtURL:(NSURL *)sourceURL password:(NSString *)password deviceKey:(NSData *)deviceKey
                      keyVersion:(NSUInteger)keyVersion progress:(void (^)(double))progress
                      completion:(void (^)(WQMBackupRecord *, NSError *))completion

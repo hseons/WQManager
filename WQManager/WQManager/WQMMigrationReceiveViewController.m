@@ -500,9 +500,9 @@ static const unsigned long long WQMMigrationPhotoLimit = 40ULL * 1024 * 1024;
             WQMFormatBytes((uint64_t)received);
         [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
     } verifying:^{
-        [weakSelf setStatus:WQML(@"MIGRATION_VERIFYING", @"正在核对并解包…") importing:NO];
+        [weakSelf setStatus:WQML(@"MIGRATION_UNPACKING", @"正在核对下载的内容…") importing:NO];
     } importing:^{
-        [weakSelf setStatus:WQML(@"IMPORT_VERIFYING", @"校验备份包…") importing:YES];
+        [weakSelf setStatus:WQML(@"MIGRATION_SAVING", @"正在解开、校验全部内容并存入备份列表…") importing:YES];
     } deviceKey:^(void (^reply)(NSData *, NSUInteger, NSError *)) {
         // An encrypted backup stays encrypted here, with this phone's key (made the first time).
         __strong typeof(weakSelf) self = weakSelf;

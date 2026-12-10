@@ -56,6 +56,10 @@ typedef NS_ENUM(NSInteger, WQMRecoveryPasswordError) {
 /// seals anything (§5.6).
 + (void)removeFilesExceptKeyID:(NSData *)keyID;
 
+/// Whether the password opens a recovery file (about half a second per file; off the main thread).
+/// Asked before a lost key is replaced, so a wrong password changes nothing at all.
++ (BOOL)passwordOpensAnyFile:(NSString *)password;
+
 /// The password opens recovery files; every encrypted backup sealed with one of the keys they
 /// hold gets a wrap for `deviceKey` (this device's current M, version `keyVersion`), the old
 /// wraps go, the registry follows, unregistered ones this opens are listed as imported, and the

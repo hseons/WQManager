@@ -27,6 +27,7 @@
 #import "WQMTwoStepConfirmation.h"
 #import "WQMWiFiShareViewController.h"
 #import "WQMSealedPackage.h"
+#import "WQMExportSheet.h"
 
 @implementation WQMBackupActionsPresenter {
     __weak UIViewController *_host;
@@ -456,34 +457,7 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
 
 - (void)exportBackup:(WQMBackupRecord *)backup
 {
-    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"EXPORT_PROGRESS_TITLE", @"正在准备导出")
-                                                  status:WQML(@"EXPORT_PROGRESS_MESSAGE", @"校验并复制备份包…")
-                                           cancelHandler:nil]) return;
-    WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
-    __weak UIViewController *weakHost = _host;
-    [_archiveService prepareExportForBackup:backup completion:^(NSURL *exportURL, NSError *error) {
-        [banner hideWithCompletion:^{
-            if (!exportURL) {
-                UIAlertController *alert = [UIAlertController
-                    alertControllerWithTitle:WQML(@"EXPORT_FAILED_TITLE", @"导出失败")
-                                     message:error.localizedDescription
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleDefault handler:nil]];
-                [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
-                return;
-            }
-            UIActivityViewController *share = [[UIActivityViewController alloc]
-                initWithActivityItems:@[exportURL] applicationActivities:nil];
-            UIView *anchor = weakHost.view;
-            share.popoverPresentationController.sourceView = anchor;
-            share.popoverPresentationController.sourceRect = anchor.bounds;
-            share.completionWithItemsHandler = ^(UIActivityType __unused type, BOOL __unused completed,
-                                                 NSArray *__unused items, NSError *__unused activityError) {
-                [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
-            };
-            [WQMAlertPresenter presentViewController:share animated:YES completion:nil];
-        }];
-    }];
+    [WQMExportSheet exportBackup:backup from:_host sourceView:nil];
 }
 
 #pragma mark Delete

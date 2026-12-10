@@ -19,11 +19,8 @@ int main(void) { @autoreleasepool {
 
     backup.encrypted = YES;
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
-        // Everything but exporting, which needs the export password page (S6); a Wi‑Fi migration
-        // seals it with a transfer key (S7).
-        BOOL allowed = all[i] != WQMBackupActionExport;
-        Check(WQMBackupCanDo(backup, all[i]) == allowed, @"an encrypted backup can do everything but be exported yet");
-        Check(allowed || WQMBackupCannotDoReason(backup, all[i]).length > 0, @"every greyed action says why");
+        // Everything: it leaves sealed with an export password (S6) or a transfer key (S7).
+        Check(WQMBackupCanDo(backup, all[i]) && !WQMBackupCannotDoReason(backup, all[i]), @"an encrypted backup can do everything");
     }
 
     backup.encrypted = NO;

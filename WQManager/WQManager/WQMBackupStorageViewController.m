@@ -11,6 +11,8 @@
 #import "WQMFlowKit.h"
 #import "WQMKeyAuthenticator.h"
 #import "WQMKeyResetViewController.h"
+#import "WQMRecoveryPassword.h"
+#import "WQMRecoveryPasswordSheet.h"
 #import "WQMKeySetup.h"
 #import "WQMKeyStore.h"
 #import <LocalAuthentication/LocalAuthentication.h>
@@ -47,6 +49,9 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
 @property (nonatomic) BOOL passcodeMissing;
 @property (nonatomic) NSUInteger encryptedCount;
 @property (nonatomic, copy) NSArray<NSNumber *> *encryptionRows;
+// The recovery password (§5.7): set for the current key; any in the library (for a lost key).
+@property (nonatomic) BOOL recoverySet;
+@property (nonatomic) BOOL recoveryFound;
 @end
 
 @implementation WQMBackupStorageViewController
@@ -124,6 +129,14 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
         self.keyVerification = [state isEqual:@"ok"] || [state isEqual:@"pending"];
         self.keyChangePending = [state isEqual:@"pending"];
         self.encryptedCount = [state isEqual:@"lost"] ? 3 : 5;
+    }
+#endif
+    self.recoverySet = ready && WQMRecoveryPassword.isSet;
+    self.recoveryFound = WQMRecoveryPassword.hasAnyFile;
+#if DEBUG
+    if (debug) {
+        self.recoverySet = [@(debug) isEqual:@"ok"];
+        self.recoveryFound = [@(debug) isEqual:@"lost"];
     }
 #endif
     NSMutableArray<NSNumber *> *rows = [NSMutableArray arrayWithObject:@(WQMEncryptionRowKey)];
@@ -217,7 +230,7 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
         case WQMBackupStorageSectionSwitches: return 2;
         case WQMBackupStorageSectionLibrary: return 1;
         case WQMBackupStorageSectionEncryption: return (NSInteger)self.encryptionRows.count;
-        case WQMBackupStorageSectionKeyAction: return self.showsKeyAction ? 1 : 0;
+        case WQMBackupStorageSectionKeyAction: return self.showsKeyAction ? (self.offersRecovery ? 2 : 1) : 0;
     }
     return 0;
 }
@@ -241,7 +254,9 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
     if (indexPath.section == WQMBackupStorageSectionEncryption) {
         return [self encryptionCellForRow:(WQMEncryptionRow)self.encryptionRows[(NSUInteger)indexPath.row].integerValue];
     }
-    if (indexPath.section == WQMBackupStorageSectionKeyAction) return [self keyActionCell];
+    if (indexPath.section == WQMBackupStorageSectionKeyAction) {
+        return self.offersRecovery && indexPath.row == 0 ? [self recoverActionCell] : [self keyActionCell];
+    }
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.backgroundColor = WQMTheme.surfaceColor;
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
@@ -435,20 +450,68 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
         if (why) content.textProperties.color = WQMTheme.textSecondaryColor;
         cell.accessoryView = toggle;
     } else {
-        // Recovery passwords come with S6.
+        // The recovery password (§5.7): set, changed or removed with the key here; offered to
+        // recover with when the key is lost and the library holds one.
         content.image = [UIImage systemImageNamed:@"key.horizontal"];
-        content.imageProperties.tintColor = UIColor.systemGrayColor;
+        content.imageProperties.tintColor = UIColor.systemOrangeColor;
         content.text = WQML(@"KEY_PASSWORD_TITLE", @"恢复密码");
-        content.secondaryText = WQML(@"KEY_PASSWORD_DETAIL", @"换手机后用它打开加密备份 · 即将推出");
-        content.textProperties.color = WQMTheme.textSecondaryColor;
-        UILabel *value = [UILabel new];
-        value.text = WQML(@"KEY_PASSWORD_UNSET", @"未设置");
-        value.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        value.textColor = UIColor.tertiaryLabelColor;
-        [value sizeToFit];
-        cell.accessoryView = value;
+        NSString *why = nil;
+        if (self.keyState == WQMKeyStoreStateNone) why = WQML(@"KEY_PASSWORD_NONE", @"第一次做加密备份后可以设置");
+        else if (self.keyState == WQMKeyStoreStateUnavailable) why = WQML(@"KEY_VERIFY_LOCKED", @"解锁后可以更改");
+        else if (self.keyState == WQMKeyStoreStateLost && !self.recoveryFound) why = WQML(@"KEY_VERIFY_LOST", @"先生成新的加密密钥");
+        if (why) {
+            content.secondaryText = why;
+            content.textProperties.color = WQMTheme.textSecondaryColor;
+            content.imageProperties.tintColor = UIColor.systemGrayColor;
+        } else if (self.keyState == WQMKeyStoreStateLost) {
+            content.secondaryText = WQML(@"KEY_PASSWORD_FOUND", @"在备份库里找到恢复密码，可以用它找回");
+        } else {
+            content.secondaryText = WQML(@"KEY_PASSWORD_DETAIL", @"密钥丢失时用它打开加密备份");
+        }
+        UILabel *value = [self pill:self.recoverySet ? WQML(@"KEY_PASSWORD_SET", @"已设置") : WQML(@"KEY_PASSWORD_UNSET", @"未设置")
+                               tint:self.recoverySet ? UIColor.systemGreenColor : UIColor.secondaryLabelColor];
+        if (!why) {
+            UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"
+                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
+            chevron.tintColor = UIColor.tertiaryLabelColor;
+            UIStackView *accessory = [[UIStackView alloc] initWithArrangedSubviews:@[value, chevron]];
+            accessory.spacing = 8;
+            accessory.alignment = UIStackViewAlignmentCenter;
+            accessory.frame = (CGRect){CGPointZero, [accessory systemLayoutSizeFittingSize:UILayoutFittingCompressedSize]};
+            cell.accessoryView = accessory;
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        } else {
+            value.frame = (CGRect){CGPointZero, [value systemLayoutSizeFittingSize:UILayoutFittingCompressedSize]};
+            cell.accessoryView = value;
+        }
+        cell.accessibilityIdentifier = @"backupStorage.recovery";
     }
     cell.contentConfiguration = content;
+    return cell;
+}
+
+/// The key is lost and the library holds a recovery password: recovering comes first.
+- (BOOL)offersRecovery
+{
+    return self.keyState == WQMKeyStoreStateLost && self.recoveryFound;
+}
+
+- (UITableViewCell *)recoverActionCell
+{
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.backgroundColor = WQMTheme.surfaceColor;
+    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
+    content.image = [UIImage systemImageNamed:@"key.horizontal.fill"];
+    content.imageProperties.tintColor = UIColor.systemBlueColor;
+    content.text = WQML(@"KEY_ACTION_RECOVER", @"用恢复密码找回");
+    content.textProperties.color = UIColor.systemBlueColor;
+    content.secondaryText = self.encryptedCount
+        ? [NSString stringWithFormat:WQML(@"KEY_ACTION_RECOVER_DETAIL", @"%lu 份加密备份重新能打开"), (unsigned long)self.encryptedCount]
+        : WQML(@"KEY_ACTION_RECOVER_NONE", @"已有的加密备份重新能打开");
+    content.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
+    content.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    cell.contentConfiguration = content;
+    cell.accessibilityIdentifier = @"backupStorage.recover";
     return cell;
 }
 
@@ -483,17 +546,61 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
 
 - (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    return indexPath.section == WQMBackupStorageSectionKeyAction ? indexPath : nil;
+    if (indexPath.section == WQMBackupStorageSectionKeyAction) return indexPath;
+    if (indexPath.section == WQMBackupStorageSectionEncryption &&
+        self.encryptionRows[indexPath.row].integerValue == WQMEncryptionRowPassword &&
+        (self.keyState == WQMKeyStoreStateReady || self.offersRecovery)) return indexPath;
+    return nil;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != WQMBackupStorageSectionKeyAction) return;
-    WQMKeyResetViewController *sheet = [WQMKeyResetViewController new];
     __weak typeof(self) weakSelf = self;
+    if (indexPath.section == WQMBackupStorageSectionEncryption) {
+        [self recoveryRowTapped];
+        return;
+    }
+    if (indexPath.section != WQMBackupStorageSectionKeyAction) return;
+    if (self.offersRecovery && indexPath.row == 0) {
+        [WQMKeyRecoverSheet presentFrom:self finish:^{ [weakSelf refresh]; }];
+        return;
+    }
+    WQMKeyResetViewController *sheet = [WQMKeyResetViewController new];
     sheet.finishHandler = ^{ [weakSelf refresh]; };
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+/// The recovery password row: with the key here, set it or change it; with it lost, recover. A key
+/// that was replaced while an old key's recovery password is still in the library can do either.
+- (void)recoveryRowTapped
+{
+    __weak typeof(self) weakSelf = self;
+    if (self.offersRecovery) {
+        [WQMKeyRecoverSheet presentFrom:self finish:^{ [weakSelf refresh]; }];
+        return;
+    }
+    if (self.recoverySet || !self.recoveryFound) {
+        [WQMRecoveryPasswordSheet presentFrom:self finish:^{ [weakSelf refresh]; }];
+        return;
+    }
+    UIAlertController *choice = [UIAlertController alertControllerWithTitle:WQML(@"KEY_PASSWORD_TITLE", @"恢复密码")
+        message:WQML(@"KEY_PASSWORD_OLD_FOUND", @"备份库里有一个旧密钥的恢复密码，可以用它找回旧的加密备份。")
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [choice addAction:[UIAlertAction actionWithTitle:WQML(@"KEY_ACTION_RECOVER", @"用恢复密码找回") style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction *action) {
+        [WQMKeyRecoverSheet presentFrom:weakSelf finish:^{ [weakSelf refresh]; }];
+    }]];
+    [choice addAction:[UIAlertAction actionWithTitle:WQML(@"RECOVERY_SET_NEW", @"设置新的恢复密码") style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction *action) {
+        [WQMRecoveryPasswordSheet presentFrom:weakSelf finish:^{ [weakSelf refresh]; }];
+    }]];
+    [choice addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
+    NSUInteger row = [self.encryptionRows indexOfObject:@(WQMEncryptionRowPassword)];
+    UITableViewCell *cell = row == NSNotFound ? nil : [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:WQMBackupStorageSectionEncryption]];
+    choice.popoverPresentationController.sourceView = cell ?: self.view;
+    choice.popoverPresentationController.sourceRect = cell ? cell.bounds : self.view.bounds;
+    [self presentViewController:choice animated:YES completion:nil];
 }
 
 /// On or off, the owner verifies first; off is confirmed once more (§5.4).
