@@ -235,6 +235,46 @@ your GitHub theme: light or dark.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
 
+## New in 0.7.1
+
+0.7.1 adds backup encryption, makes scanning, Large Files and Find Files much faster, and reorganizes Settings.
+
+**Backup encryption**
+
+- Before a backup, choose to encrypt it (the default) or not. Encrypted backups open only on this iPhone. Not encrypting asks you to acknowledge the risk, hold for 3 seconds and confirm once more; Batch Backup asks once and remembers your choice.
+- Turn on **Verify Before Opening Encrypted Backups** to use Face ID, Touch ID or the passcode before viewing, restoring or exporting an encrypted backup. One operation asks only once, and you are reminded if the iPhone has no passcode.
+- Encrypted backups can still be verified, browsed, previewed, compared, annotated and marked important, and single files can be recovered from them.
+- An existing unencrypted backup can be encrypted. The original is deleted only after the encrypted copy has been read back and checked.
+- A **Recovery Password** reopens your encrypted backups if the key on the phone is lost, for example after reinstalling with another signing certificate, clearing the keychain, or moving to a new iPhone from a device backup. You are offered to set one after your first encrypted backup.
+- Exported encrypted backups carry an export password that the recipient enters to import; exporting an unencrypted backup offers to add one. A wrong password leaves nothing behind, and the wait doubles after repeated mistakes.
+- Wi‑Fi Migration is now encrypted: the code carries a one-time key that only the phone that scans it can use, and it is hidden while the screen is recorded or mirrored. The receiving phone needs 0.7.1 or later.
+- Encrypted backups are restored in two steps: decrypted to a staging area and checked item by item, then written to the app.
+
+**Backup storage**
+
+- Backups now live in the app's own support folder. By default they are hidden from the Files app and left out of iCloud and computer backups; you can change both in Settings › Backup Storage. Upgrading from 0.7.0 moves existing backups, the recycle bin and history automatically.
+- A deleted backup is first moved out of the library as a whole, so a half-deleted backup is never left behind.
+
+**Speed**
+
+- File lists are built with batched reads, 5–40 times faster on device. Large Files opens in about 1.5 seconds the first time instead of about 26; Find Files and reopening Large Files reuse apps that have not changed and take about 0.3–0.6 seconds.
+- Scanning the Apps screen takes about 2.2 seconds instead of about 5.4, with up to 4 apps processed at once.
+- Apps are no longer reported as restricted by mistake.
+
+**Settings**
+
+- Settings is grouped into Backup, Security, Application, Storage & Cleanup and About. Only rows whose names do not explain themselves carry a one-line description, and rows no longer show their current state.
+- The new **Backup Encryption** page holds the key, verification, the recovery password and key reset; **Backup Storage** now covers only where backups are kept.
+- App Index and clearing it are one row, and Check for Updates is a small button next to the version.
+
+**Other improvements**
+
+- An app's backups appear as a timeline with a new backup detail page; restoring uses a single panel, and an interrupted restore states what happened.
+- The Batch Backup progress and results screens are redesigned, and scrolling the app picker no longer drops frames.
+- App icons look the same on every screen and are fetched again only after an app updates.
+- Sockets, pipes and other special files are skipped when backing up; file names with Korean, Japanese voiced marks or accented letters keep their exact form after backup and restore.
+- Opening the app no longer wrongly says that an operation is in progress.
+
 ## New in 0.7.0
 
 0.7.0 is a full redesign of the interface. It also connects the backup and history workflows, and makes restore, the recycle bin and backups safer and more reliable.
@@ -418,7 +458,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.7.0, build 9; release revisions remain
+marked. The displayed version is 0.7.1, build 10; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
