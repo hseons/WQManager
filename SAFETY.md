@@ -18,8 +18,21 @@ Wi-Fi Share and Wi-Fi Transfer stay on the local network. While a session is
 open, the app listens on the Wi-Fi interface and anyone who has the link can
 download the item you chose, so start one only on a network you trust, and stop
 it when you are done. Sessions end by themselves after 15 minutes, or as soon as
-you leave the screen, background the app, or the Wi-Fi connection changes. The
-transfer is not encrypted.
+you leave the screen, background the app, or the Wi-Fi connection changes. Wi-Fi
+Share (a single file to a browser) is not encrypted. Wi-Fi Transfer (a whole
+backup) is encrypted with a one-time key carried in the transfer code: the QR code
+is hidden while the screen is recorded or shared, and a screenshot of it should not
+be sent to anyone.
+
+## Encrypted backups
+
+Backups are encrypted by default. Keep in mind:
+
+- If the encryption key is lost and no recovery password was set, encrypted
+  backups cannot be opened. Set a recovery password in Settings › Backup Storage.
+- The recovery password and export passwords have no attempt limit once someone
+  has the files: use a long one. Forgotten passwords cannot be recovered.
+- Deleting WQManager deletes its backups. Do not downgrade to 0.7.0.
 
 ## Destructive operations
 

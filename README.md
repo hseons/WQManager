@@ -100,13 +100,33 @@ your GitHub theme: light or dark.
 - Every part is content-hashed; the manifest records the app name, bundle ID,
   scope, iOS version, timestamps and per-part hashes.
 - Backups can be exported as a `.wqbackup` package and imported again through
-  the share sheet or Files.
+  the share sheet or Files. An encrypted backup is exported with an export
+  password; an unencrypted one is asked first whether to use one.
 - The list is grouped per app with per-group totals and a search field;
   optional retention (keep all / 1 / 3 / 5 / 10) trims old backups and never
   touches automatic safety backups.
 - Load profiles: Standard, Automatic (backs off when the device gets hot) or
   Low-load, chosen in Settings. SHA-256, safety backups and rollback are kept
   in every profile.
+
+### Backup encryption (0.7.1)
+
+- Each backup is encrypted by default (AES-256-GCM). Only this iPhone can open
+  it: the key is put together from a keychain half and a file half in the app's
+  own folder, and wrapped by the Secure Enclave where there is one. Choosing
+  not to encrypt takes a checkbox, a 3-second hold and a final confirmation.
+- Optional verification: Face ID, Touch ID or the passcode once per operation
+  before an encrypted backup is opened.
+- Encrypted backups can be checked, browsed, previewed, compared and have single
+  files taken back; only what is needed is decrypted, and it is deleted after use.
+  An existing unencrypted backup can be encrypted in place.
+- Recovery password: if this iPhone's key is lost (reinstalled with another
+  signature, keychain cleared, device backup restored to a new phone), it opens
+  the encrypted backups again. It is kept with the backups; deleting WQManager
+  deletes both.
+- Settings › Backup Storage: whether backups show in the Files app and go into
+  iCloud or computer backups (both off by default), the key, verification, the
+  recovery password and a key reset.
 
 ### Restore
 
@@ -133,6 +153,10 @@ your GitHub theme: light or dark.
 - For a whole backup, choose Wi-Fi Transfer from the backup's action menu.
   On the receiving device, open Backups → Import Backup → Receive Backup and
   scan, read from a photo, or paste the transfer code in WQManager.
+- A Wi-Fi transfer is encrypted: the code carries a one-time key, so only the
+  phone that scans it can open what is sent. An encrypted backup stays encrypted
+  on the new phone. The QR code is hidden while the screen is recorded or
+  shared. The receiving phone needs WQManager 0.7.1 or later.
 - The receiver checks the transfer SHA-256, then verifies the backup manifest
   and contents before opening Restore Preview. Restoring still requires user
   confirmation. Transfers support regular files and folders.
@@ -523,8 +547,12 @@ package format, the restore state machine and the threat model.
   apps' bundles and SpringBoard caches are out of scope.
 - Restore writes back to the same app (same Bundle ID). Copying data from one
   app into another is not supported.
-- Backups are plain directories and are not encrypted. For sensitive data, rely
-  on iOS file protection or encrypt the archive yourself.
+- Backups are encrypted by default. An unencrypted backup (chosen explicitly) is a
+  plain directory that anyone with the files can read.
+- If this iPhone's key is lost and no recovery password was set, its encrypted
+  backups cannot be opened. Deleting WQManager deletes its backups.
+- Do not downgrade to 0.7.0: it cannot read encrypted backups and does not see
+  the new storage location.
 - Third-party icons depend on system policy; see
   [Icons on stock iOS](#icons-on-stock-ios).
 - The interface is designed for iOS 26; later releases may behave differently.
