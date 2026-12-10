@@ -92,6 +92,11 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 /// 16 bytes derived from M: tells "made with another device key" from "damaged"
 /// without revealing M (§5.7).
 + (NSData *)keyIDForDeviceKey:(NSData *)deviceKey;
+/// 16 bytes naming the current key without opening it: derived from the file half, which is
+/// read without verification. Tells whether something kept for "the key" (a recovery
+/// password) belongs to this one; reveals nothing of M or of the file half. Nil when there
+/// is no key or the phone is locked.
++ (nullable NSData *)currentKeyMarker;
 
 #pragma mark Verification (docs/BACKUP_ENCRYPTION_PLAN.md §5.4)
 

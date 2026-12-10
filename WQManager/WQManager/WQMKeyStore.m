@@ -231,6 +231,14 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 }
 
 /// The file half and its key version, or nil when the file is missing or unreadable.
++ (NSData *)currentKeyMarker
+{
+    NSData *half = self.fileHalf[kWQMBlobHalf];
+    if (!half) return nil;
+    return [WQMCrypto hkdfWithKey:half salt:[NSData data]
+                             info:[@"WQManager key marker" dataUsingEncoding:NSUTF8StringEncoding] length:16];
+}
+
 + (NSDictionary *)fileHalf
 {
     return [self fileHalfLocked:NULL];

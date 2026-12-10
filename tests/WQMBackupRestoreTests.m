@@ -16,6 +16,8 @@
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
 #import "WQMKeyChange.h"
+#import "WQMRecoveryPassword.h"
+#import "WQMPasswordKey.h"
 #import "WQMHousekeeping.h"
 #import "WQMEncryptedCatalog.h"
 #import "WQMFileCopy.h"
@@ -1266,6 +1268,15 @@ int main(int argc, char **argv) { @autoreleasepool {
               @"a next key that cannot be read right now stops the reset");
         Check(WQMKeyStore.pendingKeyVersion == pendingVersion && WQMKeyStore.keyVersion == versionBefore && [opening() isEqualToArray:openedBefore],
               @"and is kept, with every backup still opening");
+        // A recovery password set now belongs to the key in use (§5.7).
+        [WQMPasswordKey setIterationsForTesting:600000];
+        NSError *recoveryError = nil;
+        Check(![WQMRecoveryPassword setPassword:@"short" deviceKey:[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil]
+                                     keyVersion:WQMKeyStore.keyVersion error:&recoveryError] &&
+              recoveryError.code == WQMRecoveryPasswordErrorTooShort && !WQMRecoveryPassword.isSet, @"a recovery password needs 8 characters");
+        Check([WQMRecoveryPassword setPassword:@"before the reset" deviceKey:[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil]
+                                    keyVersion:WQMKeyStore.keyVersion error:&recoveryError] && WQMRecoveryPassword.isSet &&
+              WQMRecoveryPassword.setDate, [NSString stringWithFormat:@"a recovery password is set for the key in use (%@)", recoveryError]);
         // Now the reset itself: every encrypted backup is handed over to the new key.
         NSData *oldKeyID = [WQMEncryptedBackup deviceKeyIDAtPath:listed.path];
         Check([WQMEncryptedBackup deviceKeyIDsAtPath:listed.path].count == 1, @"the backup that could not be rewritten still holds only its old wrap");
@@ -1299,9 +1310,50 @@ int main(int argc, char **argv) { @autoreleasepool {
         BOOL oneWrapEach = YES;
         for (NSString *path in openedBefore) oneWrapEach = oneWrapEach && [WQMEncryptedBackup deviceKeyIDsAtPath:path].count == 1;
         Check(oneWrapEach, @"with the old key's wraps gone from every backup");
+        Check(!WQMRecoveryPassword.isSet && !WQMRecoveryPassword.hasAnyFile,
+              @"the reset removes the recovery password of the old key, which seals nothing any more");
         WQMBackupRecord *afterReset = [WQMBackupRecord encryptedRecordAtPath:listed.path];
         Check(afterReset.origin == WQMBackupOriginLocal && [WQMEncryptedBackupReader readerForBackup:afterReset error:nil] &&
               !WQMKeyStore.hasPendingKeyChange, @"after the reset it still opens and is still registered as made here");
+        // The recovery password (§5.7): set with the key in use, typed later in another Unicode
+        // form, after the key was lost and replaced; every backup the old key sealed opens again.
+        NSString *composed = @"caf\u00e9 recovery", *decomposed = @"cafe\u0301 recovery";
+        Check([WQMRecoveryPassword setPassword:composed deviceKey:[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil]
+                                    keyVersion:WQMKeyStore.keyVersion error:&recoveryError] && WQMRecoveryPassword.isSet,
+              [NSString stringWithFormat:@"a recovery password is set again (%@)", recoveryError]);
+        NSArray<NSString *> *sealedBefore = opening();
+        NSMutableData *replaced = [WQMKeyStore replaceLostDeviceKeyWithVerification:NO context:nil error:nil];
+        Check(replaced && opening().count == 0 && !WQMRecoveryPassword.isSet && WQMRecoveryPassword.hasAnyFile,
+              @"with a new key nothing opens, and the old key's recovery file waits in the library");
+        NSString *fingerprintBefore = [WQMBackupStore encryptedFingerprintAtPath:listed.path];
+        WQMRecoveryResult *recovery = [WQMRecoveryPassword recoverWithPassword:@"not the password" deviceKey:replaced
+                                                                    keyVersion:WQMKeyStore.keyVersion progress:nil error:&recoveryError];
+        Check(!recovery && recoveryError.code == WQMRecoveryPasswordErrorWrongPassword &&
+              [[WQMBackupStore encryptedFingerprintAtPath:listed.path] isEqual:fingerprintBefore] &&
+              [[WQMBackupRegistry entryForPath:listed.path].fingerprint isEqual:fingerprintBefore],
+              @"a wrong recovery password changes no backup and no registry entry");
+        __block NSUInteger recoveryProgress = 0;
+        recovery = [WQMRecoveryPassword recoverWithPassword:decomposed deviceKey:replaced keyVersion:WQMKeyStore.keyVersion
+                                                   progress:^(NSUInteger done, NSUInteger total) { recoveryProgress = done; } error:&recoveryError];
+        Check(recovery.recovered == sealedBefore.count && recovery.failed == 0 && recoveryProgress >= sealedBefore.count &&
+              [opening() isEqualToArray:sealedBefore],
+              [NSString stringWithFormat:@"the recovery password (typed decomposed) hands every backup to the new key (%lu of %lu, %@)",
+               (unsigned long)recovery.recovered, (unsigned long)sealedBefore.count, recoveryError]);
+        BOOL newWrapOnly = YES;
+        NSData *replacedID = [WQMKeyStore keyIDForDeviceKey:replaced];
+        for (NSString *path in sealedBefore) newWrapOnly = newWrapOnly && [[WQMEncryptedBackup deviceKeyIDsAtPath:path] isEqualToArray:@[replacedID]];
+        listed = [WQMBackupRecord encryptedRecordAtPath:listed.path];
+        Check(newWrapOnly && listed.origin == WQMBackupOriginLocal && [WQMEncryptedBackupReader readerForBackup:listed error:nil],
+              @"each holds only the new key's wrap and stays registered as made here");
+        Check(WQMRecoveryPassword.isSet && [[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMRecoveryPassword.folderPath error:nil] count] == 1,
+              @"the recovery password is kept for the new key, and the old key's file is gone");
+        [replaced resetBytesInRange:NSMakeRange(0, replaced.length)];
+        Check(![WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:16], @"Iterations": @100}] &&
+              ![WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:16], @"Iterations": @30000000}] &&
+              ![WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:8], @"Iterations": @600000}] &&
+              [WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:16], @"Iterations": @600000}],
+              @"password parameters out of range are refused before any work");
+        Check([WQMRecoveryPassword removeWithError:nil] && !WQMRecoveryPassword.hasAnyFile, @"the recovery password can be removed");
         __block BOOL deleted = NO;
         finished = NO;
         [[WQMBackupArchiveService new] deleteBackup:listed completion:^(BOOL success, NSError *error) { deleted = success; finished = YES; }];
