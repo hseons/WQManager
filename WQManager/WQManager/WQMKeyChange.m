@@ -119,8 +119,9 @@ static void WQMKeyChangeDropWraps(BOOL (^superseded)(NSDictionary *wrap))
             // Only now, with the new key the key, do the wraps of the old one go.
             if (committed) WQMKeyChangeDropWraps(^BOOL(NSDictionary *wrap) { return ![wrap[@"KeyID"] isEqual:nextID]; });
             // A recovery password opens the old key, which seals nothing any more (§5.6): it goes, and
-            // the person is asked to set one again.
-            if (committed) [WQMRecoveryPassword removeFilesExceptKeyID:nextID];
+            // the person is asked to set one again. (That of a key lost earlier, whose backups this
+            // reset could not hand over, stays: it is the only way left into them.)
+            if (committed) [WQMRecoveryPassword removeUnneededFilesExceptKeyID:nextID];
             [next resetBytesInRange:NSMakeRange(0, next.length)];
             // On the main queue and outside the lock: observers refresh the interface, and some
             // ask the store or the key store, which this lock or the key store's would block.

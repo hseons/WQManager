@@ -845,6 +845,80 @@ int main(int argc, char **argv) { @autoreleasepool {
           [NSString stringWithFormat:@"an encrypted backup exports with a password in place of this device's key (%@)", sealedError]);
     Check(![WQMSealedPackage passwordParametersAtPath:[base stringByAppendingPathComponent:@"nothing-here"]], @"no parameters from nothing");
     if (imported) [WQMBackupStore removeBackupAtPath:imported.path error:NULL];
+    // A package from elsewhere does not say where it goes or what comes with it (§8.2): one that
+    // names itself "../Escaped" is not moved out of the encrypted library, and one carrying files
+    // of its own, or a link in place of a folder of blocks, is not kept.
+    if (exportURL) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *libraryFolder = [WQMBackupStore.backupRoot stringByAppendingPathComponent:WQMEncryptedBackup.libraryFolderName];
+        NSArray<NSString *> *(^library)(void) = ^NSArray<NSString *> *{
+            return [[fm contentsOfDirectoryAtPath:libraryFolder error:nil] ?: @[] sortedArrayUsingSelector:@selector(compare:)];
+        };
+        NSArray<NSString *> *libraryBefore = library();
+        WQMBackupRecord *(^take)(NSString *) = ^WQMBackupRecord *(NSString *path) {
+            __block WQMBackupRecord *record = nil;
+            __block BOOL answered = NO;
+            sealedError = nil;
+            [archive importSealedBackupAtURL:[NSURL fileURLWithPath:path isDirectory:YES] password:@"export password" deviceKey:importKey
+                                  keyVersion:WQMKeyStore.keyVersion progress:nil
+                                  completion:^(WQMBackupRecord *taken, NSError *error) { record = taken; sealedError = error; answered = YES; }];
+            Wait(^BOOL{ return answered; });
+            return record;
+        };
+        // The same content and password, its header naming another place; K is wrapped again for
+        // that name, as whoever made the package could do.
+        NSString *escaping = [base stringByAppendingPathComponent:@"Escaping.wqbackup"];
+        [fm copyItemAtPath:exportURL.path toPath:escaping error:nil];
+        NSDictionary *honestHeader = [WQMEncryptedBackup headerAtPath:escaping];
+        NSDictionary *honestWrap = [honestHeader[@"KeyWraps"] firstObject];
+        NSMutableData *exportKey = honestWrap ? [WQMPasswordKey keyFromPassword:@"export password" parameters:honestWrap error:nil] : nil;
+        WQMEncryptedBackup *honest = exportKey ? [WQMSealedPackage openPackageAtPath:escaping kind:@"password" wrappingKey:exportKey error:nil] : nil;
+        NSDictionary *escapingWrap = honest ? [WQMEncryptedBackup wrapContentKey:honest.contentKey backupID:@"../Escaped" kind:@"password"
+            wrappingKey:exportKey fields:@{@"KDF": honestWrap[@"KDF"], @"Normalization": honestWrap[@"Normalization"],
+                                           @"Salt": honestWrap[@"Salt"], @"Iterations": honestWrap[@"Iterations"]} error:nil] : nil;
+        NSMutableDictionary *escapingHeader = [honestHeader mutableCopy] ?: [NSMutableDictionary new];
+        escapingHeader[@"BackupID"] = @"../Escaped";
+        if (escapingWrap) escapingHeader[@"KeyWraps"] = @[escapingWrap];
+        [[NSPropertyListSerialization dataWithPropertyList:escapingHeader format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil]
+            writeToFile:[escaping stringByAppendingPathComponent:@"header.plist"] atomically:YES];
+        NSString *outside = [WQMBackupStore.backupRoot stringByAppendingPathComponent:@"Escaped"];
+        WQMBackupRecord *escaped = take(escaping);
+        Check(escapingWrap && !escaped && sealedError.code == WQMSealedPackageErrorInvalid && ![fm fileExistsAtPath:outside] &&
+              [library() isEqualToArray:libraryBefore] && ![WQMEncryptedBackup isContainerAtPath:escaping],
+              [NSString stringWithFormat:@"a package whose BackupID is not one this app gives is refused, and nothing lands outside the encrypted library (%@)", sealedError]);
+        [fm removeItemAtPath:outside error:nil];
+        // Files of its own beside the container's.
+        NSString *carrying = [base stringByAppendingPathComponent:@"Carrying.wqbackup"];
+        [fm copyItemAtPath:exportURL.path toPath:carrying error:nil];
+        Write([carrying stringByAppendingPathComponent:@"manifest.plist"], @"not the container's");
+        WQMBackupRecord *carried = take(carrying);
+        Check(!carried && sealedError.code == WQMSealedPackageErrorInvalid && [library() isEqualToArray:libraryBefore],
+              [NSString stringWithFormat:@"a package carrying files that are not the container's is refused (%@)", sealedError]);
+        if (carried) [WQMBackupStore removeBackupAtPath:carried.path error:NULL];
+        // A link where a folder of blocks should be, to that folder kept elsewhere: every byte still
+        // checks out, and the link would move into the library with the rest.
+        NSString *linking = [base stringByAppendingPathComponent:@"Linking.wqbackup"];
+        [fm copyItemAtPath:exportURL.path toPath:linking error:nil];
+        NSString *dataFolder = [linking stringByAppendingPathComponent:@"data"];
+        NSString *blocks = nil;
+        for (NSString *folder in [fm contentsOfDirectoryAtPath:dataFolder error:nil] ?: @[]) {
+            NSString *path = [dataFolder stringByAppendingPathComponent:folder];
+            if ([[fm contentsOfDirectoryAtPath:path error:nil] count]) { blocks = path; break; }
+        }
+        NSString *elsewhere = [base stringByAppendingPathComponent:@"blocks-kept-elsewhere"];
+        BOOL linked = blocks && [fm moveItemAtPath:blocks toPath:elsewhere error:nil] && [fm createSymbolicLinkAtPath:blocks withDestinationPath:elsewhere error:nil];
+        WQMBackupRecord *linkedIn = take(linking);
+        Check(linked && !linkedIn && sealedError.code == WQMSealedPackageErrorInvalid && [library() isEqualToArray:libraryBefore],
+              [NSString stringWithFormat:@"a package with a link in place of a folder of blocks is refused (linked %d, taken %d, %@)", linked, linkedIn != nil, sealedError]);
+        if (linkedIn) [WQMBackupStore removeBackupAtPath:linkedIn.path error:NULL];
+        // And the package as it was exported still comes in.
+        WQMBackupRecord *untouched = take(exportURL.path);
+        Check(untouched.encrypted && [WQMEncryptedBackupReader readerForBackup:untouched error:nil],
+              [NSString stringWithFormat:@"the package as exported is still taken in (%@)", sealedError]);
+        if (untouched) [WQMBackupStore removeBackupAtPath:untouched.path error:NULL];
+        if (exportKey) [exportKey resetBytesInRange:NSMakeRange(0, exportKey.length)];
+        for (NSString *path in @[escaping, carrying, linking, elsewhere]) [fm removeItemAtPath:path error:nil];
+    }
     if (exportURL) [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
     if (again) [NSFileManager.defaultManager removeItemAtURL:again.URLByDeletingLastPathComponent error:nil];
     [importKey resetBytesInRange:NSMakeRange(0, importKey.length)];
@@ -1443,6 +1517,60 @@ int main(int argc, char **argv) { @autoreleasepool {
               ![WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:8], @"Iterations": @600000}] &&
               [WQMPasswordKey acceptsParameters:@{@"KDF": @"PBKDF2-SHA256", @"Normalization": @"NFC", @"Salt": [NSMutableData dataWithLength:16], @"Iterations": @600000}],
               @"password parameters out of range are refused before any work");
+        // A recovery file goes only once no backup needs its key (§5.7). The key is lost again:
+        // until the backups are recovered the old key's file is what opens them, whatever else is
+        // done with recovery passwords and keys meanwhile.
+        NSUInteger (^recoveryFiles)(void) = ^NSUInteger{
+            return [[NSFileManager.defaultManager contentsOfDirectoryAtPath:WQMRecoveryPassword.folderPath error:nil] count];
+        };
+        Check(recovery.passwordKept && !WQMRecoveryPassword.hasFileForOtherKey,
+              @"the password typed to recover became the new key's recovery password, and no other key's file is left to recover with");
+        NSMutableData *second = [WQMKeyStore replaceLostDeviceKeyWithVerification:NO context:nil error:nil];
+        Check(second && opening().count == 0 && recoveryFiles() == 1 && !WQMRecoveryPassword.isSet && WQMRecoveryPassword.hasFileForOtherKey,
+              @"the key is lost a second time, and the recovery file of the key before waits in the library");
+        Check([WQMRecoveryPassword setPassword:@"for the second key" deviceKey:second keyVersion:WQMKeyStore.keyVersion error:&recoveryError] &&
+              WQMRecoveryPassword.isSet && recoveryFiles() == 2 && [WQMRecoveryPassword passwordOpensAnyFile:decomposed] &&
+              WQMRecoveryPassword.hasFileForOtherKey,
+              @"a recovery password set for the new key leaves the one the backups still need, and recovering is still offered");
+        Check([WQMRecoveryPassword removeWithError:nil] && !WQMRecoveryPassword.isSet && recoveryFiles() == 1 &&
+              [WQMRecoveryPassword passwordOpensAnyFile:decomposed],
+              @"removing the recovery password removes the current key's, not the one the backups still need");
+        Check([WQMRecoveryPassword setPassword:@"for the second key" deviceKey:second keyVersion:WQMKeyStore.keyVersion error:&recoveryError] &&
+              recoveryFiles() == 2, @"set again for the second key");
+        [second resetBytesInRange:NSMakeRange(0, second.length)];
+        // A key reset now hands nothing over (no backup opens with the key in use): the replaced
+        // key's recovery file goes, the one the backups need stays.
+        finished = NO; keyChanged = NO;
+        [WQMKeyChange changeKeyWithContext:nil progress:nil completion:^(BOOL changed, NSUInteger skipped, NSError *error) {
+            keyChanged = changed; finished = YES;
+        }];
+        Check(Wait(^BOOL{ return finished; }) && keyChanged && !WQMRecoveryPassword.isSet && recoveryFiles() == 1 &&
+              [WQMRecoveryPassword passwordOpensAnyFile:decomposed] && ![WQMRecoveryPassword passwordOpensAnyFile:@"for the second key"],
+              @"a key reset removes the replaced key's recovery file and keeps the one of a key that backups still need");
+        NSMutableData *third = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:nil];
+        Check(third && [WQMRecoveryPassword setPassword:@"for the third key" deviceKey:third keyVersion:WQMKeyStore.keyVersion error:&recoveryError] &&
+              WQMRecoveryPassword.isSet && recoveryFiles() == 2, @"a recovery password for the key after the reset");
+        // One backup cannot be rewritten just now (a full disk): the others come back, the old key's
+        // file stays for the one left behind, and the current key's own recovery password is not
+        // replaced by the one typed to recover.
+        chmod(listed.path.fileSystemRepresentation, 0555);
+        recovery = [WQMRecoveryPassword recoverWithPassword:decomposed deviceKey:third keyVersion:WQMKeyStore.keyVersion progress:nil error:&recoveryError];
+        chmod(listed.path.fileSystemRepresentation, 0755);
+        Check(recovery.failed == 1 && recovery.recovered == sealedBefore.count - 1 && opening().count == sealedBefore.count - 1 &&
+              recoveryFiles() == 2 && [WQMRecoveryPassword passwordOpensAnyFile:decomposed],
+              [NSString stringWithFormat:@"a recovery that leaves one backup behind keeps the old key's recovery file (recovered %lu, failed %lu, files %lu)",
+               (unsigned long)recovery.recovered, (unsigned long)recovery.failed, (unsigned long)recoveryFiles()]);
+        Check(WQMRecoveryPassword.isSet && [WQMRecoveryPassword passwordOpensAnyFile:@"for the third key"] && !recovery.passwordKept &&
+              WQMRecoveryPassword.hasFileForOtherKey,
+              @"and the recovery password already set for the key in use stays as it was set, with recovering still offered");
+        recovery = [WQMRecoveryPassword recoverWithPassword:decomposed deviceKey:third keyVersion:WQMKeyStore.keyVersion progress:nil error:&recoveryError];
+        Check(recovery.recovered == 1 && recovery.failed == 0 && [opening() isEqualToArray:sealedBefore] && recoveryFiles() == 1 &&
+              WQMRecoveryPassword.isSet && [WQMRecoveryPassword passwordOpensAnyFile:@"for the third key"] &&
+              ![WQMRecoveryPassword passwordOpensAnyFile:decomposed] && !WQMRecoveryPassword.hasFileForOtherKey,
+              [NSString stringWithFormat:@"recovering again brings the last one back, and only then does the old key's file go (recovered %lu, failed %lu, files %lu)",
+               (unsigned long)recovery.recovered, (unsigned long)recovery.failed, (unsigned long)recoveryFiles()]);
+        [third resetBytesInRange:NSMakeRange(0, third.length)];
+        listed = [WQMBackupRecord encryptedRecordAtPath:listed.path];
         Check([WQMRecoveryPassword removeWithError:nil] && !WQMRecoveryPassword.hasAnyFile, @"the recovery password can be removed");
         __block BOOL deleted = NO;
         finished = NO;

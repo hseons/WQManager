@@ -1940,6 +1940,7 @@
 "RECOVERY_DONE_LINE" = "If the key is lost, recover your encrypted backups with it in Settings › Backup Storage.";
 "RECOVERY_DONE_TITLE" = "Recovery Password Set";
 "RECOVERY_IS_SET" = "Recovery Password Set";
+"RECOVERY_MANAGE" = "Change or Remove Recovery Password";
 "RECOVERY_MANAGE_NOTE" = "Changing it doesn't need the old one, which stops working at once. After resetting the key, set it again.";
 "RECOVERY_NOT_NOW" = "Not Now";
 "RECOVERY_OFFER_1" = "Open your earlier encrypted backups after reinstalling with another signature";

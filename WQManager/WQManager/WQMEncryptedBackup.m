@@ -397,6 +397,10 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
     if (![header isKindOfClass:NSDictionary.class] || ![header[@"Container"] isEqual:@1] ||
         ![header[@"Cipher"] isEqual:kWQMCipher] || ![header[@"BackupID"] isKindOfClass:NSString.class] ||
         ![header[@"KeyWraps"] isKindOfClass:NSArray.class]) return nil;
+    // The BackupID becomes a folder name in the library: only the UUID this app writes, so a
+    // header from elsewhere cannot name another place ("../…").
+    NSString *backupID = header[@"BackupID"];
+    if (![[[NSUUID alloc] initWithUUIDString:backupID].UUIDString isEqualToString:backupID]) return nil;
     return header;
 }
 
@@ -1044,6 +1048,42 @@ static double WQMSeconds(uint64_t start)
         if (![self decryptEntry:entry to:-1 progress:progress error:error]) return NO;
     }
     return YES;
+}
+
+/// `path` itself (a link is not followed) is a plain file, or a plain folder.
+static BOOL WQMIsPlain(NSString *path, BOOL folder)
+{
+    struct stat status;
+    return lstat(path.fileSystemRepresentation, &status) == 0 && (folder ? S_ISDIR(status.st_mode) : S_ISREG(status.st_mode));
+}
+
+- (BOOL)holdsOnlyItsOwnFilesWithError:(NSError **)error
+{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSString *foreign = nil;
+    NSArray<NSString *> *top = [manager contentsOfDirectoryAtPath:self.path error:NULL];
+    if (!top || !WQMIsPlain(self.path, YES)) foreign = @"";
+    for (NSString *name in top) {
+        NSString *path = [self.path stringByAppendingPathComponent:name];
+        BOOL own = [name isEqualToString:kWQMDataFolder] ? WQMIsPlain(path, YES)
+            : [@[kWQMHeaderFile, kWQMSummaryFile, kWQMIndexFile] containsObject:name] && WQMIsPlain(path, NO);
+        if (!own) { foreign = name; break; }
+    }
+    // Under data: folders of blocks, and nothing else. (Which blocks belong is -verifyWithProgress:'s.)
+    NSString *data = [self.path stringByAppendingPathComponent:kWQMDataFolder];
+    for (NSString *folder in foreign ? @[] : [manager contentsOfDirectoryAtPath:data error:NULL] ?: @[]) {
+        NSString *folderPath = [data stringByAppendingPathComponent:folder];
+        if (!WQMIsPlain(folderPath, YES)) { foreign = [kWQMDataFolder stringByAppendingPathComponent:folder]; break; }
+        for (NSString *name in [manager contentsOfDirectoryAtPath:folderPath error:NULL] ?: @[]) {
+            if (!WQMIsPlain([folderPath stringByAppendingPathComponent:name], NO)) {
+                foreign = [[kWQMDataFolder stringByAppendingPathComponent:folder] stringByAppendingPathComponent:name];
+                break;
+            }
+        }
+        if (foreign) break;
+    }
+    if (foreign && error) *error = WQMEBError(WQMEncryptedBackupErrorDamaged, foreign, nil);
+    return foreign == nil;
 }
 
 #pragma mark Changing

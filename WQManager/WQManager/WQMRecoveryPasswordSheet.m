@@ -405,6 +405,7 @@ static void WQMKeyForOffer(void (^completion)(NSMutableData *key, NSUInteger ver
         WQMRecoveryResult *result = [WQMRecoveryResult new];
         result.recovered = 11;
         result.otherKey = 1;
+        result.passwordKept = YES;
         [self showResult:result];
         return;
     }
@@ -588,8 +589,11 @@ static void WQMKeyForOffer(void (^completion)(NSMutableData *key, NSUInteger ver
         WQMCentered(back ? [NSString stringWithFormat:WQML(@"RECOVER_DONE_TITLE", @"已找回 %lu 份加密备份"), (unsigned long)back]
                          : WQML(@"RECOVER_NONE_TITLE", @"没有可以找回的备份"),
                     20, UIFontWeightBold, UIColor.labelColor),
-        WQMCentered(WQML(@"RECOVER_DONE_LINE", @"恢复密码继续有效，已改为保护这台手机现在的密钥。"), 14.5, UIFontWeightRegular, UIColor.secondaryLabelColor),
         nil];
+    // Only when it is so: the current key may have a recovery password of its own, left as it was.
+    if (result.passwordKept) {
+        [views addObject:WQMCentered(WQML(@"RECOVER_DONE_LINE", @"恢复密码继续有效，已改为保护这台手机现在的密钥。"), 14.5, UIFontWeightRegular, UIColor.secondaryLabelColor)];
+    }
     if (result.otherKey) {
         [views addObject:WQMFlowChip(UIColor.systemOrangeColor, @"!",
             [NSString stringWithFormat:WQML(@"RECOVER_OTHER", @"%lu 份仍然打不开"), (unsigned long)result.otherKey],

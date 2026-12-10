@@ -1940,6 +1940,7 @@
 "RECOVERY_DONE_LINE" = "密钥丢失时，在「设置 › 备份存储」里用它找回加密备份。";
 "RECOVERY_DONE_TITLE" = "已设置恢复密码";
 "RECOVERY_IS_SET" = "已设置恢复密码";
+"RECOVERY_MANAGE" = "修改或移除恢复密码";
 "RECOVERY_MANAGE_NOTE" = "修改不需要旧密码，修改后旧密码立即失效。重置加密密钥后需要重新设置。";
 "RECOVERY_NOT_NOW" = "暂不设置";
 "RECOVERY_OFFER_1" = "换签名证书重装后，用它打开以前的加密备份";

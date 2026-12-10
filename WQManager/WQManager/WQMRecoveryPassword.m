@@ -78,6 +78,45 @@ static NSData *WQMRecoveryContext(NSData *keyID)
 
 + (BOOL)hasAnyFile { return self.files.count > 0; }
 
+/// The keys backups still depend on: the KeyIDs of the device wraps of every encrypted backup in
+/// the library that holds no wrap of `currentID` (one the current key opens needs no other key).
+/// With no `currentID`, those of every backup. Nil when the library cannot be listed: then no
+/// recovery file is taken for unneeded. Headers are replaced whole (one rename), so they are
+/// read here without the store lock; a wrap being added or dropped meanwhile only keeps a file
+/// that could have gone.
++ (NSSet<NSData *> *)keyIDsNeededBesides:(NSData *)currentID
+{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSString *folder = [WQMBackupStore.backupRoot stringByAppendingPathComponent:WQMEncryptedBackup.libraryFolderName];
+    NSArray<NSString *> *names = [manager contentsOfDirectoryAtPath:folder error:NULL];
+    if (!names) return [manager fileExistsAtPath:folder] ? nil : [NSSet set];
+    NSMutableSet<NSData *> *needed = [NSMutableSet new];
+    for (NSString *name in names) {
+        if ([name hasPrefix:@"."]) continue;
+        NSArray<NSData *> *keyIDs = [WQMEncryptedBackup deviceKeyIDsAtPath:[folder stringByAppendingPathComponent:name]];
+        if (currentID && [keyIDs containsObject:currentID]) continue;
+        [needed addObjectsFromArray:keyIDs];
+    }
+    return needed;
+}
+
++ (BOOL)hasFileForOtherKey
+{
+    NSDictionary<NSString *, NSDictionary *> *files = self.files;
+    if (!files.count) return NO;
+    NSData *marker = WQMKeyStore.currentKeyMarker;
+    NSData *currentID = nil;
+    for (NSDictionary *file in files.allValues) {
+        if (marker && [file[@"Marker"] isEqual:marker]) currentID = file[@"KeyID"];
+    }
+    NSSet<NSData *> *needed = [self keyIDsNeededBesides:currentID];
+    for (NSDictionary *file in files.allValues) {
+        if (marker && [file[@"Marker"] isEqual:marker]) continue;
+        if (!needed || [needed containsObject:file[@"KeyID"]]) return YES;
+    }
+    return NO;
+}
+
 /// Writes the recovery file for `deviceKey`, sealed with `password`, and checks it opens.
 + (BOOL)writePassword:(NSString *)password deviceKey:(NSData *)deviceKey keyVersion:(NSUInteger)keyVersion
               created:(NSDate *)created error:(NSError **)error
@@ -131,7 +170,7 @@ static NSData *WQMRecoveryContext(NSData *keyID)
     }
     @synchronized (self) {
         if (![self writePassword:password deviceKey:deviceKey keyVersion:keyVersion created:NSDate.date error:error]) return NO;
-        [self removeFilesExceptKeyID:[WQMKeyStore keyIDForDeviceKey:deviceKey]];
+        [self removeUnneededFilesExceptKeyID:[WQMKeyStore keyIDForDeviceKey:deviceKey]];
         return YES;
     }
 }
@@ -139,21 +178,39 @@ static NSData *WQMRecoveryContext(NSData *keyID)
 + (BOOL)removeWithError:(NSError **)error
 {
     @synchronized (self) {
-        BOOL ok = YES;
-        NSError *failure = nil;
-        for (NSString *path in self.files.allKeys) {
+        // The current key's: the one the person set and sees as "set". The file of a key lost
+        // earlier is the only way left into the backups that key sealed, and is not theirs to
+        // lose by removing this one; it goes with the rest once nothing needs it.
+        NSData *marker = WQMKeyStore.currentKeyMarker;
+        NSData *currentID = nil;
+        __block BOOL ok = YES;
+        __block NSError *failure = nil;
+        NSDictionary<NSString *, NSDictionary *> *files = self.files;
+        for (NSString *path in files) {
+            if (!marker || ![files[path][@"Marker"] isEqual:marker]) continue;
+            currentID = files[path][@"KeyID"];
             if (![NSFileManager.defaultManager removeItemAtPath:path error:&failure]) ok = NO;
+        }
+        NSSet<NSData *> *needed = [self keyIDsNeededBesides:currentID];
+        if (needed) {
+            [self.files enumerateKeysAndObjectsUsingBlock:^(NSString *path, NSDictionary *file, BOOL *stop) {
+                if ([needed containsObject:file[@"KeyID"]]) return;
+                if (![NSFileManager.defaultManager removeItemAtPath:path error:&failure]) ok = NO;
+            }];
         }
         if (!ok && error) *error = WQMRecoveryError(WQMRecoveryPasswordErrorWriteFailed, failure);
         return ok;
     }
 }
 
-+ (void)removeFilesExceptKeyID:(NSData *)keyID
++ (void)removeUnneededFilesExceptKeyID:(NSData *)keyID
 {
+    NSSet<NSData *> *needed = [self keyIDsNeededBesides:keyID];
+    if (!needed) return;
     @synchronized (self) {
         [self.files enumerateKeysAndObjectsUsingBlock:^(NSString *path, NSDictionary *file, BOOL *stop) {
-            if (![file[@"KeyID"] isEqual:keyID]) [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+            if ([file[@"KeyID"] isEqual:keyID] || [needed containsObject:file[@"KeyID"]]) return;
+            [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
         }];
     }
 }
@@ -248,14 +305,19 @@ static NSData *WQMRecoveryContext(NSData *keyID)
         // Those the registry did not know (or lost) are listed again with their app.
         [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:deviceKey];
     }
-    // The recovery password stays, now for the current key; the files of the old keys go
-    // once nothing still needs them (a backup that could not be rewritten keeps its old one).
-    NSError *writeError = nil;
+    // The recovery password stays, now for the current key, unless that key has one already
+    // (set since the old key was lost): that one is left as the person set it. The files of the
+    // old keys go once no backup needs them (one that could not be rewritten keeps its key's).
     @synchronized (self) {
+        BOOL currentHasOne = NO;
         NSDate *created = nil;
-        for (NSDictionary *file in files.allValues) if (oldKeys[file[@"KeyID"]] && [file[@"Created"] isKindOfClass:NSDate.class]) created = file[@"Created"];
-        BOOL kept = [self writePassword:password deviceKey:deviceKey keyVersion:keyVersion created:created error:&writeError];
-        if (kept && !result.failed) [self removeFilesExceptKeyID:currentID];
+        for (NSDictionary *file in files.allValues) {
+            if ([file[@"KeyID"] isEqual:currentID]) currentHasOne = YES;
+            else if (oldKeys[file[@"KeyID"]] && [file[@"Created"] isKindOfClass:NSDate.class]) created = file[@"Created"];
+        }
+        result.passwordKept = currentHasOne ? oldKeys[currentID] != nil
+            : [self writePassword:password deviceKey:deviceKey keyVersion:keyVersion created:created error:NULL];
+        if (currentHasOne || result.passwordKept) [self removeUnneededFilesExceptKeyID:currentID];
     }
     for (NSMutableData *key in oldKeys.allValues) [key resetBytesInRange:NSMakeRange(0, key.length)];
     if (result.recovered) {

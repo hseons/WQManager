@@ -49,9 +49,12 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
 @property (nonatomic) BOOL passcodeMissing;
 @property (nonatomic) NSUInteger encryptedCount;
 @property (nonatomic, copy) NSArray<NSNumber *> *encryptionRows;
-// The recovery password (§5.7): set for the current key; any in the library (for a lost key).
+// The recovery password (§5.7): set for the current key; any in the library (for a lost key);
+// one of another key that backups still need, with the key here (it was replaced, or a recovery
+// left some behind).
 @property (nonatomic) BOOL recoverySet;
 @property (nonatomic) BOOL recoveryFound;
+@property (nonatomic) BOOL recoveryOfOtherKey;
 @end
 
 @implementation WQMBackupStorageViewController
@@ -133,10 +136,12 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
 #endif
     self.recoverySet = ready && WQMRecoveryPassword.isSet;
     self.recoveryFound = WQMRecoveryPassword.hasAnyFile;
+    self.recoveryOfOtherKey = ready && self.recoveryFound && WQMRecoveryPassword.hasFileForOtherKey;
 #if DEBUG
     if (debug) {
         self.recoverySet = [@(debug) isEqual:@"ok"];
         self.recoveryFound = [@(debug) isEqual:@"lost"];
+        self.recoveryOfOtherKey = NO;
     }
 #endif
     NSMutableArray<NSNumber *> *rows = [NSMutableArray arrayWithObject:@(WQMEncryptionRowKey)];
@@ -571,8 +576,10 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
-/// The recovery password row: with the key here, set it or change it; with it lost, recover. A key
-/// that was replaced while an old key's recovery password is still in the library can do either.
+/// The recovery password row: with the key here, set it or change it; with it lost, recover. While
+/// the library holds the recovery password of another key that backups still need (the key was
+/// replaced, or a recovery left some behind), both are offered, whether or not the current key
+/// has one of its own.
 - (void)recoveryRowTapped
 {
     __weak typeof(self) weakSelf = self;
@@ -580,7 +587,7 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
         [WQMKeyRecoverSheet presentFrom:self finish:^{ [weakSelf refresh]; }];
         return;
     }
-    if (self.recoverySet || !self.recoveryFound) {
+    if (!self.recoveryOfOtherKey) {
         [WQMRecoveryPasswordSheet presentFrom:self finish:^{ [weakSelf refresh]; }];
         return;
     }
@@ -591,7 +598,9 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
                                              handler:^(__unused UIAlertAction *action) {
         [WQMKeyRecoverSheet presentFrom:weakSelf finish:^{ [weakSelf refresh]; }];
     }]];
-    [choice addAction:[UIAlertAction actionWithTitle:WQML(@"RECOVERY_SET_NEW", @"设置新的恢复密码") style:UIAlertActionStyleDefault
+    [choice addAction:[UIAlertAction actionWithTitle:self.recoverySet ? WQML(@"RECOVERY_MANAGE", @"修改或移除恢复密码")
+                                                                      : WQML(@"RECOVERY_SET_NEW", @"设置新的恢复密码")
+                                               style:UIAlertActionStyleDefault
                                              handler:^(__unused UIAlertAction *action) {
         [WQMRecoveryPasswordSheet presentFrom:weakSelf finish:^{ [weakSelf refresh]; }];
     }]];

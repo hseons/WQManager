@@ -100,10 +100,12 @@ typedef NS_ENUM(NSInteger, WQMKeyHandover) {
 @property (class, nonatomic, readonly) NSString *libraryFolderName;
 
 + (BOOL)isContainerAtPath:(NSString *)path;
+/// header.plist when it reads as a container's (no key needed: it is in the clear). Its
+/// BackupID is the UUID this app gave the backup, written as NSUUID writes it: the BackupID
+/// names the backup's folder in the library, so a header naming anything else is not one.
++ (nullable NSDictionary *)headerAtPath:(NSString *)path;
 /// The KeyID of the device wrap, read without any key; nil without one. While the key is
 /// being switched a backup holds two (-handOverContainerAtPath:…): this is the newer one.
-/// header.plist when it reads as a container's (no key needed: it is in the clear).
-+ (nullable NSDictionary *)headerAtPath:(NSString *)path;
 + (nullable NSData *)deviceKeyIDAtPath:(NSString *)path;
 /// The KeyIDs of every device wrap, newest first.
 + (NSArray<NSData *> *)deviceKeyIDsAtPath:(NSString *)path;
@@ -187,6 +189,10 @@ typedef NS_ENUM(NSInteger, WQMKeyHandover) {
 /// Decrypts every block without writing it out and checks size and SHA-256 against
 /// the file table; refuses blocks that are missing or not listed (§6.5).
 - (BOOL)verifyWithProgress:(nullable BOOL (^)(int64_t bytes))progress error:(NSError *_Nullable *_Nullable)error;
+/// Nothing in the folder but the container's own header, summary, file table and blocks, each
+/// a plain file in a plain folder (no links, nothing else beside them). Asked of a package from
+/// elsewhere before it is kept: the whole folder moves into the library.
+- (BOOL)holdsOnlyItsOwnFilesWithError:(NSError *_Nullable *_Nullable)error;
 
 /// New summary (note, protected flag), under a new random identifier (§6.3).
 - (BOOL)replaceSummary:(NSDictionary *)summary error:(NSError *_Nullable *_Nullable)error;

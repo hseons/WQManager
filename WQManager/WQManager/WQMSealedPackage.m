@@ -175,10 +175,16 @@ static BOOL WQMSealedPlainIntact(WQMBackupRecord *backup, BOOL (^progress)(doubl
         if (error) *error = WQMSealedError(WQMSealedPackageErrorInvalid, nil);
         return nil;
     }
+    // The whole folder moves into the library: nothing may come with it that is not the
+    // container's own, and nothing in it may be a link.
+    NSError *failure = nil;
+    if (![package holdsOnlyItsOwnFilesWithError:&failure]) {
+        if (error) *error = WQMSealedError(WQMSealedPackageErrorInvalid, failure);
+        return nil;
+    }
     // Every block, before it is kept.
     unsigned long long total = MAX(described.totalBytes, 1ULL);
     __block unsigned long long checked = 0;
-    NSError *failure = nil;
     if (![package verifyWithProgress:^BOOL(int64_t bytes) {
             checked += (unsigned long long)bytes;
             return progress ? progress(0.95 * MIN(1.0, (double)checked / total)) : YES;
