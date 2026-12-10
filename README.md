@@ -48,7 +48,7 @@ Everything is local. No account, no analytics, no cloud.
 
 ## Screenshots
 
-The 0.7.0 interface on the iPhone simulator with sample data. The images follow
+The 0.7.1 interface on the iPhone simulator with sample data. The images follow
 your GitHub theme: light or dark.
 
 <table>
@@ -237,44 +237,76 @@ your GitHub theme: light or dark.
 
 ## New in 0.7.1
 
-0.7.1 adds backup encryption, makes scanning, Large Files and Find Files much faster, and reorganizes Settings.
+Faster. Safer. Smoother.
+
+0.7.1 adds backup encryption, makes scanning much faster, and regroups Settings.
 
 **Backup encryption**
 
-- Before a backup, choose to encrypt it (the default) or not. Encrypted backups open only on this iPhone. Not encrypting asks you to acknowledge the risk, hold for 3 seconds and confirm once more; Batch Backup asks once and remembers your choice.
-- Turn on **Verify Before Opening Encrypted Backups** to use Face ID, Touch ID or the passcode before viewing, restoring or exporting an encrypted backup. One operation asks only once, and you are reminded if the iPhone has no passcode.
-- Encrypted backups can still be verified, browsed, previewed, compared, annotated and marked important, and single files can be recovered from them.
-- An existing unencrypted backup can be encrypted. The original is deleted only after the encrypted copy has been read back and checked.
-- A **Recovery Password** reopens your encrypted backups if the key on the phone is lost, for example after reinstalling with another signing certificate, clearing the keychain, or moving to a new iPhone from a device backup. You are offered to set one after your first encrypted backup.
-- Exported encrypted backups carry an export password that the recipient enters to import; exporting an unencrypted backup offers to add one. A wrong password leaves nothing behind, and the wait doubles after repeated mistakes.
-- Wi‑Fi Migration is now encrypted: the code carries a one-time key that only the phone that scans it can use, and it is hidden while the screen is recorded or mirrored. The receiving phone needs 0.7.1 or later.
-- Encrypted backups are restored in two steps: decrypted to a staging area and checked item by item, then written to the app.
+- Backups are encrypted by default and open only on this iPhone; choosing not to encrypt takes a few extra confirmations.
+- One more layer of protection: optional **Verify Before Opening Encrypted Backups** with Face ID, Touch ID or the passcode.
+- Encrypted backups can be browsed, previewed, compared and verified, and single files recovered.
+- Older unencrypted backups can be encrypted.
+- Batch Backup asks once whether to encrypt.
+
+**Recovery Password**
+
+- Recovers encrypted backups after the key is lost (reinstall with another signature, cleared keychain, new iPhone).
+- Offered after the first encrypted backup; change or remove it in Settings › Backup Encryption.
+
+**Export and Wi‑Fi Migration**
+
+- Exports can carry a password, entered on import; a wrong password imports nothing.
+- Wi‑Fi Migration is encrypted all the way; the key is in the QR code and only the phone that scans it can open the transfer.
+- The QR code is hidden during screen recording or mirroring, and a screenshot shows a reminder not to share it.
 
 **Backup storage**
 
-- Backups now live in the app's own support folder. By default they are hidden from the Files app and left out of iCloud and computer backups; you can change both in Settings › Backup Storage. Upgrading from 0.7.0 moves existing backups, the recycle bin and history automatically.
-- A deleted backup is first moved out of the library as a whole, so a half-deleted backup is never left behind.
+- Backups moved into the app's own folder; by default they are hidden from the Files app and left out of iCloud and computer backups. Both can be turned on in Settings › Backup Storage.
+- Upgrading from 0.7.0 migrates existing backups, the recycle bin and history automatically.
 
-**Speed**
+**Backup and restore**
 
-- File lists are built with batched reads, 5–40 times faster on device. Large Files opens in about 1.5 seconds the first time instead of about 26; Find Files and reopening Large Files reuse apps that have not changed and take about 0.3–0.6 seconds.
-- Scanning the Apps screen takes about 2.2 seconds instead of about 5.4, with up to 4 apps processed at once.
-- Apps are no longer reported as restricted by mistake.
+- Backup and restore each use a single flow panel with step-by-step progress.
+- An app's backups are shown on a timeline, with a new backup detail page.
+- Backups are checked in full before a restore; a failed restore returns to the data from before.
+- Redesigned Batch Backup progress and results screens.
+- If data keeps changing during a backup, you are asked to check whether the app is still running.
+
+**Performance**
+
+- Apps screen scan: much faster.
+- Large Files, first open: much faster.
+- Reopening Large Files and Find Files: much faster.
 
 **Settings**
 
-- Settings is grouped into Backup, Security, Application, Storage & Cleanup and About. Only rows whose names do not explain themselves carry a one-line description, and rows no longer show their current state.
-- The new **Backup Encryption** page holds the key, verification, the recovery password and key reset; **Backup Storage** now covers only where backups are kept.
-- App Index and clearing it are one row, and Check for Updates is a small button next to the version.
+- Settings is grouped into Backup, Security, Application, Storage & Cleanup and About.
+- New **Backup Encryption** page: key status, verification before opening, recovery password, key reset.
+- App Index and clearing it are one row; Check for Updates is a button next to the version.
 
-**Other improvements**
+**Other**
 
-- An app's backups appear as a timeline with a new backup detail page; restoring uses a single panel, and an interrupted restore states what happened.
-- The Batch Backup progress and results screens are redesigned, and scrolling the app picker no longer drops frames.
-- App icons look the same on every screen and are fetched again only after an app updates.
-- Sockets, pipes and other special files are skipped when backing up; file names with Korean, Japanese voiced marks or accented letters keep their exact form after backup and restore.
-- Opening the app no longer wrongly says that an operation is in progress.
+- Select All and Clear Selection in Cleaner are one switch.
+- App icons look the same on every screen.
 
+**Fixes**
+
+- Fixed half-deleted backups being left behind when deleting a backup was interrupted.
+- Fixed stuttering when scrolling the app picker.
+- Fixed a few special files making a whole backup fail.
+- Fixed backups missing files, and restores being refused, when file names contain Korean, Japanese or accented letters.
+- Fixed a false "the target Library changed after the safety backup" when restoring a quick backup.
+- Fixed apps being reported as restricted by mistake.
+- Fixed the red dot on the tools button staying on after the tools menu was opened.
+- Fixed a false "an operation is in progress" message when opening the app.
+
+**Upgrade notes**
+
+- Wi‑Fi Migration needs 0.7.1 or later on both phones.
+- Do not go back to 0.7.0 after upgrading: it cannot open encrypted backups or find the new backup location.
+- Deleting WQManager deletes its backups; to change phones, use Wi‑Fi Migration or export with a password.
+- Recovery and export passwords cannot be recovered.
 ## New in 0.7.0
 
 0.7.0 is a full redesign of the interface. It also connects the backup and history workflows, and makes restore, the recycle bin and backups safer and more reliable.
