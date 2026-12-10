@@ -1873,3 +1873,13 @@
 "ENCRYPT_EXISTING_DONE_LINE" = "Only this iPhone can open it. The unencrypted copy was deleted, freeing %@.";
 "ENCRYPT_EXISTING_FAILED" = "Not Encrypted";
 "ENCRYPT_EXISTING_KEPT" = "%@ The original backup was not touched.";
+
+/* Password strength (§8.4) */
+"PASSWORD_TIER_INSTANT" = "Instantly";
+"PASSWORD_TIER_MINUTES" = "Minutes";
+"PASSWORD_TIER_HOURS" = "Hours";
+"PASSWORD_TIER_DAYS" = "Days";
+"PASSWORD_TIER_MONTHS" = "Months";
+"PASSWORD_TIER_YEARS" = "Years";
+"PASSWORD_TIER_CENTURIES" = "Centuries";
+"PASSWORD_TIER_MILLENNIA" = "10,000+ years";

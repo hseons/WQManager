@@ -1873,3 +1873,13 @@
 "ENCRYPT_EXISTING_DONE_LINE" = "只有这台手机能打开。原来未加密的那份已删除，释放了 %@。";
 "ENCRYPT_EXISTING_FAILED" = "没有改为加密";
 "ENCRYPT_EXISTING_KEPT" = "%@ 原来的备份没有动。";
+
+/* Password strength (§8.4) */
+"PASSWORD_TIER_INSTANT" = "瞬间";
+"PASSWORD_TIER_MINUTES" = "几分钟";
+"PASSWORD_TIER_HOURS" = "几小时";
+"PASSWORD_TIER_DAYS" = "几天";
+"PASSWORD_TIER_MONTHS" = "几个月";
+"PASSWORD_TIER_YEARS" = "几年";
+"PASSWORD_TIER_CENTURIES" = "几百年";
+"PASSWORD_TIER_MILLENNIA" = "上万年以上";
