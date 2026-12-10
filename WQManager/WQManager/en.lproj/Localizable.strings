@@ -1369,9 +1369,9 @@
 "BACKUP_STORAGE_ERROR_EXISTS" = "WQManager in Files already has a folder named WQManager Backups. Move or rename it first.";
 "BACKUP_STORAGE_ERROR_FAILED" = "The switch did not take effect: %@";
 "BACKUP_STORAGE_ERROR_TITLE" = "Cannot Switch";
-"STORAGE_MIGRATION_MOVED" = "Moved %lu";
+"STORAGE_MIGRATION_MOVED" = "Moved %lu%@";
 "STORAGE_MIGRATION_MOVING" = "Moving %lu of %lu";
-"STORAGE_MIGRATION_WAITING" = "Waiting · %lu";
+"STORAGE_MIGRATION_WAITING" = "Waiting · %lu%@";
 "STORAGE_MIGRATION_TITLE" = "Organizing Backup Storage";
 "STORAGE_MIGRATION_SUBTITLE" = "Backups move inside the app.";
 "STORAGE_MIGRATION_BACKUPS" = "Backups";
