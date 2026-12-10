@@ -15,6 +15,14 @@ static NSString *const kWQMSummaryShownKey = @"SummaryShown";
 /// recycle bin are never read again: Documents is open to the Files app and the App
 /// Group to same-certificate apps, so anything there later is not ours to take in.
 static NSString *const kWQMLegacyClosedKey = @"LegacyClosed";
+/// Journals and bin sessions a run could not move ("RestoreRecovery/<name>",
+/// "SpaceLensTrash/<name>"), and how many runs have left some behind. Those very names are
+/// tried again by the next runs, a few times, so a full disk at the first move does not strand
+/// an interrupted restore's journal or what is in the bin; nothing else found there later is
+/// taken in.
+static NSString *const kWQMLegacyLeftKey = @"LegacyLeft";
+static NSString *const kWQMLegacyRunsKey = @"LegacyRuns";
+static const NSUInteger kWQMLegacyRunLimit = 3;
 static NSString *const kWQMVerificationFolder = @".verification";
 static NSString *const kWQMRestoreFormat = @"WQMRestoreJournal";
 
@@ -84,6 +92,25 @@ static BOOL WQMIsLink(NSString *path)
     return [state[kWQMLegacyClosedKey] boolValue] || state[kWQMFinishedKey] != nil;
 }
 
+/// Names a run left behind under `prefix`, as plain names in that folder.
++ (NSArray<NSString *> *)legacyLeft:(NSDictionary *)state under:(NSString *)prefix
+{
+    NSMutableArray<NSString *> *names = [NSMutableArray new];
+    NSArray *left = state[kWQMLegacyLeftKey];
+    for (NSString *item in [left isKindOfClass:NSArray.class] ? left : @[]) {
+        if (![item isKindOfClass:NSString.class] || ![item hasPrefix:prefix]) continue;
+        NSString *name = [item substringFromIndex:prefix.length];
+        if (name.length && ![name containsString:@"/"] && ![name isEqualToString:@".."] && ![name isEqualToString:@"."]) [names addObject:name];
+    }
+    return names;
+}
+
+static BOOL WQMIsThere(NSString *path)
+{
+    struct stat info;
+    return lstat(path.fileSystemRepresentation, &info) == 0;
+}
+
 + (NSArray<NSString *> *)visibleNamesIn:(NSString *)directory
 {
     NSMutableArray<NSString *> *names = [NSMutableArray new];
@@ -114,9 +141,13 @@ static BOOL WQMIsLink(NSString *path)
 {
     NSMutableArray<NSString *> *journals = [NSMutableArray new];
     NSString *root = WQMBackupStorage.legacyRecoveryPath;
-    if ([self legacyClosed:self.loadState] || !WQMIsRealDirectory(root)) return journals;
-    for (NSString *name in [self visibleNamesIn:root]) {
-        if ([name.pathExtension isEqualToString:@"plist"] && !WQMIsLink([root stringByAppendingPathComponent:name])) {
+    NSDictionary *state = self.loadState;
+    if (!WQMIsRealDirectory(root)) return journals;
+    // Once closed, only what an earlier run could not move.
+    NSArray<NSString *> *names = [self legacyClosed:state] ? [self legacyLeft:state under:@"RestoreRecovery/"] : [self visibleNamesIn:root];
+    for (NSString *name in names) {
+        NSString *path = [root stringByAppendingPathComponent:name];
+        if (![name hasPrefix:@"."] && [name.pathExtension isEqualToString:@"plist"] && WQMIsThere(path) && !WQMIsLink(path)) {
             [journals addObject:name];
         }
     }
@@ -126,13 +157,17 @@ static BOOL WQMIsLink(NSString *path)
 + (NSArray<NSString *> *)legacyTrashSessions
 {
     NSMutableArray<NSString *> *sessions = [NSMutableArray new];
-    if ([self legacyClosed:self.loadState]) return sessions;
+    NSDictionary *state = self.loadState;
+    // Once closed, only what an earlier run could not move.
+    BOOL closed = [self legacyClosed:state];
+    NSArray<NSString *> *left = closed ? [self legacyLeft:state under:@"SpaceLensTrash/"] : nil;
+    if (closed && !left.count) return sessions;
     for (NSString *root in self.legacyTrashRoots) {
         if ([root.stringByStandardizingPath isEqualToString:WQMBackupStorage.trashPath.stringByStandardizingPath] ||
             !WQMIsRealDirectory(root)) continue;
-        for (NSString *name in [self visibleNamesIn:root]) {
+        for (NSString *name in closed ? left : [self visibleNamesIn:root]) {
             NSString *session = [root stringByAppendingPathComponent:name];
-            if (!WQMIsLink(session)) [sessions addObject:session];
+            if (WQMIsThere(session) && !WQMIsLink(session)) [sessions addObject:session];
         }
     }
     return sessions;
@@ -275,10 +310,14 @@ static BOOL WQMIsLink(NSString *path)
     NSString *legacy = WQMBackupStorage.legacyRecoveryPath;
     NSString *recovery = WQMBackupStorage.recoveryPath;
     NSDictionary *renamed = state[kWQMRenamedKey] ?: @{};
-    if ([self legacyClosed:state] || !WQMIsRealDirectory(legacy)) return;
-    for (NSString *name in [manager contentsOfDirectoryAtPath:legacy error:NULL] ?: @[]) {
+    if (!WQMIsRealDirectory(legacy)) return;
+    // Once closed, only what an earlier run could not move.
+    NSArray<NSString *> *names = [self legacyClosed:state] ? [self legacyLeft:state under:@"RestoreRecovery/"]
+                                                           : [manager contentsOfDirectoryAtPath:legacy error:NULL] ?: @[];
+    if (!names.count) return;
+    for (NSString *name in names) {
         NSString *source = [legacy stringByAppendingPathComponent:name];
-        if (WQMIsLink(source)) continue;
+        if (!WQMIsThere(source) || WQMIsLink(source)) continue;
         NSString *target = [recovery stringByAppendingPathComponent:[self freeNameFor:name inDirectory:recovery]];
         BOOL journal = ![name hasPrefix:@"."] && [name.pathExtension isEqualToString:@"plist"];
         NSDictionary *contents = journal ? [NSDictionary dictionaryWithContentsOfFile:source] : nil;
@@ -374,6 +413,20 @@ static BOOL WQMIsLink(NSString *path)
     [self moveJournalsWithState:state progress:progress report:report failures:failures];
     [self moveTrashWithProgress:progress report:report failures:failures];
     progress.failures = failures;
+    // Journals and bin sessions that could not be moved are tried again by name, a few runs;
+    // then, as before, the old places are not read again.
+    NSMutableArray<NSString *> *left = [NSMutableArray new];
+    for (NSString *failure in failures) {
+        if ([failure hasPrefix:@"RestoreRecovery/"] || [failure hasPrefix:@"SpaceLensTrash/"]) [left addObject:failure];
+    }
+    NSUInteger runs = [state[kWQMLegacyRunsKey] unsignedIntegerValue] + 1;
+    if (left.count && runs < kWQMLegacyRunLimit) {
+        state[kWQMLegacyLeftKey] = left;
+        state[kWQMLegacyRunsKey] = @(runs);
+    } else {
+        [state removeObjectForKey:kWQMLegacyLeftKey];
+        [state removeObjectForKey:kWQMLegacyRunsKey];
+    }
     state[kWQMFinishedKey] = NSDate.date;
     state[kWQMLegacyClosedKey] = @YES;
     [self saveState:state];

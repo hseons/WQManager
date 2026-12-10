@@ -289,6 +289,11 @@ static NSString *const kWQMEntryCreatedNanoseconds = @"BTimeNs";
 {
     if (![row isKindOfClass:NSDictionary.class] || ![row[kWQMEntryPath] isKindOfClass:NSString.class] ||
         ![row[kWQMEntryType] isKindOfClass:NSNumber.class]) return nil;
+    // A package from elsewhere may hold anything here: a value that is not a number would be
+    // sent a number's message below.
+    for (NSString *key in @[kWQMEntrySize, kWQMEntrySeconds, kWQMEntryNanoseconds, kWQMEntryMode, kWQMEntryProtection]) {
+        if (row[key] && ![row[key] isKindOfClass:NSNumber.class]) return nil;
+    }
     WQMEncryptedEntry *entry = [WQMEncryptedEntry new];
     entry.path = row[kWQMEntryPath];
     entry.type = [row[kWQMEntryType] integerValue];

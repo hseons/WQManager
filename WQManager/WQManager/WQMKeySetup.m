@@ -135,11 +135,14 @@ static UIView *WQMProtectionRow(NSString *symbol, UIColor *tint, NSString *title
 + (void)obtainKeyFrom:(UIViewController *)host reason:(NSString *)reason
            completion:(void (^)(NSMutableData *, NSUInteger, NSError *))completion
 {
+    // An operation already under way (a backup, a restore) keeps its verification: only one
+    // begun here, or with the key made here, is ended here.
+    BOOL alreadyActive = WQMKeyAuthenticator.operationActive;
     void (^fetch)(void) = ^{
         NSError *error = nil;
         NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&error];
         NSUInteger version = WQMKeyStore.keyVersion;
-        [WQMKeyAuthenticator endOperation];
+        if (!alreadyActive) [WQMKeyAuthenticator endOperation];
         completion(key, version, key ? nil : error);
     };
     if (self.keyLostWithBackups) {

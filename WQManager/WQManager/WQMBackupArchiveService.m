@@ -483,6 +483,11 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         NSError *error = nil;
         WQMEncryptedBackup *package = [WQMSealedPackage openPackageAtPath:url.path kind:@"transfer" wrappingKey:tKey error:&error];
         if (!package) {
+            // There is no password in a migration: a key from the code that does not open what
+            // was downloaded means the two do not belong together.
+            if ([error.domain isEqualToString:WQMSealedPackageErrorDomain] && error.code == WQMSealedPackageErrorWrongPassword) {
+                error = [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorInvalid userInfo:nil];
+            }
             finish(nil, error);
             return;
         }

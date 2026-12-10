@@ -28,6 +28,7 @@
 #import "WQMWiFiShareViewController.h"
 #import "WQMSealedPackage.h"
 #import "WQMExportSheet.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 @implementation WQMBackupActionsPresenter {
     __weak UIViewController *_host;
@@ -307,15 +308,20 @@ NSDictionary<NSString *, NSArray *> *WQMBackupVerificationStates(NSArray<WQMBack
     }
     // An encrypted backup leaves with its key wrapped for the transfer key: opened here first,
     // verified once when verification is on.
+    // An operation already under way keeps its verification: only one begun here is ended here.
+    BOOL alreadyActive = WQMKeyAuthenticator.operationActive;
     [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_SEND", @"发送加密的备份")
                                        completion:^(BOOL allowed, NSError *error) {
         if (!allowed) {
-            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+            // Cancelled by the person: nothing to tell them.
+            BOOL cancelled = [error.domain isEqualToString:LAErrorDomain] &&
+                (error.code == LAErrorUserCancel || error.code == LAErrorSystemCancel || error.code == LAErrorAppCancel);
+            if (!cancelled) [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
             return;
         }
         NSError *keyError = nil;
         NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
-        [WQMKeyAuthenticator endOperation];
+        if (!alreadyActive) [WQMKeyAuthenticator endOperation];
         if (!key) {
             [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:[WQMEncryptedBackupReader messageForError:keyError]];
             return;

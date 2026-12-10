@@ -113,7 +113,9 @@ static UITextField *WQMPasswordField(NSString *placeholder)
 
 - (void)edited
 {
-    _rejection = nil;
+    // While a wait is counting down its line stays (and keeps counting); it goes with the
+    // first change after the wait is over.
+    if (!_waitLeft) _rejection = nil;
     if (_newPassword) {
         NSString *password = self.password;
         NSString *message = nil;

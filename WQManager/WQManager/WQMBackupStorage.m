@@ -1,4 +1,5 @@
 #import "WQMBackupStorage.h"
+#include <TargetConditionals.h>
 #include <stdio.h>
 #include <sys/stat.h>
 
@@ -56,8 +57,12 @@ static NSString *WQMStandardized(NSString *path)
 + (NSString *)home
 {
     if (gWQMStorageHome.length) return gWQMStorageHome;
+#if !TARGET_OS_IPHONE || TARGET_OS_SIMULATOR
+    // For tests run on a Mac or in the simulator; an app on a device keeps to its own home
+    // whatever environment it is launched with.
     NSString *environment = NSProcessInfo.processInfo.environment[@"WQM_STORAGE_HOME"];
     if (environment.length) return environment;
+#endif
     return NSHomeDirectory();
 }
 

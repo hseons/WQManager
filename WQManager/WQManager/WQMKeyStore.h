@@ -53,6 +53,12 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 - (nullable NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError *_Nullable *_Nullable)error;
 - (nullable NSData *)enclaveDecrypt:(NSData *)sealed key:(id)key error:(NSError *_Nullable *_Nullable)error;
 @optional
+/// Which install the keychain halves and enclave keys are named for; nil for the names used
+/// before installs were told apart. Apps signed with the same shared certificate have one
+/// App ID and see each other's keychain items by name (docs/BACKUP_ENCRYPTION_PLAN.md §12.3):
+/// under one name, a second WQManager took the first one's key for its own leftovers and
+/// removed it. The key store sets this before every use.
+@property (nonatomic, copy, nullable) NSString *scope;
 /// As -enclaveKeyForVersion:context:, telling "there is none" (nil, no error) from "it could
 /// not be looked up now" (nil with an error: a locked phone, a keychain that does not
 /// answer). Without this method every nil means there is none.
@@ -64,6 +70,7 @@ typedef NS_ENUM(NSInteger, WQMKeyStoreState) {
 @interface WQMKeychainKeyStoreBackend : NSObject <WQMKeyStoreBackend>
 /// nil: the app's default keychain access group.
 @property (nonatomic, copy, nullable) NSString *accessGroup;
+@property (nonatomic, copy, nullable) NSString *scope;
 @end
 
 /// The device key M (docs/BACKUP_ENCRYPTION_PLAN.md §5.1–§5.3):

@@ -1728,7 +1728,7 @@ int main(int argc, char **argv) { @autoreleasepool {
                 deviceKey:travelKey keyVersion:WQMKeyStore.keyVersion completion:^(WQMBackupRecord *record, NSError *error) {
                     received = record; receiveError = error; finished = YES;
                 }];
-            Check(Wait(^BOOL{ return finished; }) && !received && receiveError.code == WQMSealedPackageErrorWrongPassword,
+            Check(Wait(^BOOL{ return finished; }) && !received && receiveError.code == WQMSealedPackageErrorInvalid,
                   @"another transfer key does not open it");
             finished = NO;
             [[WQMBackupArchiveService new] importStagedSealedMigrationAtURL:arrived transferKey:travelT

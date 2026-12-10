@@ -11,6 +11,7 @@
 #import "WQMPlainBackupRisk.h"
 #import "WQMSealedPackage.h"
 #import "WQMTheme.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 /// The system share sheet for a prepared package; the package goes when sharing ends.
 static void WQMShareExport(NSURL *url, UIViewController *host, UIView *sourceView)
@@ -206,16 +207,21 @@ static void WQMShareExport(NSURL *url, UIViewController *host, UIView *sourceVie
     if (!_backup.encrypted) { [self runSealedWithPassword:password key:nil]; return; }
     // An encrypted backup is opened with this phone's key: verified once when verification is on.
     __weak typeof(self) weakSelf = self;
+    // An operation already under way keeps its verification: only one begun here is ended here.
+    BOOL alreadyActive = WQMKeyAuthenticator.operationActive;
     [WQMKeyAuthenticator beginOperationWithReason:WQML(@"VERIFY_REASON_EXPORT", @"导出加密的备份") completion:^(BOOL allowed, NSError *error) {
         typeof(self) self = weakSelf;
-        if (!self) { if (allowed) [WQMKeyAuthenticator endOperation]; return; }
+        if (!self) { if (allowed && !alreadyActive) [WQMKeyAuthenticator endOperation]; return; }
         if (!allowed) {
-            [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
+            // Cancelled by the person: nothing to tell them.
+            BOOL cancelled = [error.domain isEqualToString:LAErrorDomain] &&
+                (error.code == LAErrorUserCancel || error.code == LAErrorSystemCancel || error.code == LAErrorAppCancel);
+            if (!cancelled) [WQMAlertPresenter presentAlertWithTitle:WQML(@"VERIFY_TITLE", @"没有通过验证") message:[WQMKeyAuthenticator messageForError:error]];
             return;
         }
         NSError *keyError = nil;
         NSMutableData *key = [WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:&keyError];
-        [WQMKeyAuthenticator endOperation];
+        if (!alreadyActive) [WQMKeyAuthenticator endOperation];
         if (!key) {
             [WQMAlertPresenter presentAlertWithTitle:WQML(@"EXPORT_FAILED_TITLE", @"导出失败") message:[WQMEncryptedBackupReader messageForError:keyError]];
             return;

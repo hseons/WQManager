@@ -10,6 +10,10 @@
 
 static NSUInteger gFailures = 0;
 
+@interface WQMEncryptedEntry (FileTableRows)
++ (nullable instancetype)entryWithDictionary:(NSDictionary *)row;
+@end
+
 static void WQMAssert(BOOL condition, NSString *message)
 {
     if (condition) return;
@@ -488,6 +492,21 @@ int main(void)
                 WQMAssert(handed.length == 32 && handed != held.contentKey && [handed isEqualToData:held.contentKey], @"K is handed out as a copy");
             }
             WQMAssert([WQMEncryptedBackup openAtPath:any contentKey:handed error:NULL] != nil, @"a copy handed out still opens the backup after it is gone");
+        }
+
+        // File-table rows of a package from elsewhere: a value of another kind where a number
+        // belongs makes the row unusable, it does not stop the app.
+        NSDictionary *folderRow = @{@"Path": @"folder", @"Type": @(WQMEncryptedEntryTypeDirectory), @"Mode": @0755, @"MTime": @1, @"MTimeNs": @2};
+        WQMAssert([WQMEncryptedEntry entryWithDictionary:folderRow] != nil, @"a row with numbers where numbers belong is read");
+        for (NSString *key in @[@"Size", @"MTime", @"MTimeNs", @"Mode", @"Protection"]) {
+            for (id wrong in @[@"12", [NSData dataWithBytes:"x" length:1], @[@1]]) {
+                NSMutableDictionary *row = [folderRow mutableCopy];
+                row[key] = wrong;
+                BOOL threw = NO;
+                id made = nil;
+                @try { made = [WQMEncryptedEntry entryWithDictionary:row]; } @catch (NSException *exception) { threw = YES; }
+                WQMAssert(!threw && !made, [NSString stringWithFormat:@"a row whose %@ is a %@ is refused, not acted on", key, [wrong class]]);
+            }
         }
 
         [fm removeItemAtPath:scratch error:NULL];

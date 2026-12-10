@@ -25,10 +25,18 @@ static void WQMAssert(BOOL condition, NSString *message)
 @property (nonatomic) BOOL enclaveLookupFails;
 /// The phone is locked: the keychain answers errSecInteractionNotAllowed.
 @property (nonatomic) BOOL locked;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *halves;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *enclaveKeys;
+/// The next listing of versions fails (a keychain that does not answer just then).
+@property (nonatomic) BOOL failNextListing;
+/// Which install the key store names its items for (nil: the names from before installs were
+/// told apart). Everything below is what is stored under that name: one keychain, as apps
+/// signed with the same shared certificate have.
+@property (nonatomic, copy) NSString *scope;
+@property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSData *> *halves;
+@property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSData *> *enclaveKeys;
 /// Which enclave keys were made needing user presence.
-@property (nonatomic, strong) NSMutableSet<NSNumber *> *presence;
+@property (nonatomic, readonly) NSMutableSet<NSNumber *> *presence;
+/// Every name's items: [halves, enclave keys, presence] by scope ("" for the old names).
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSArray *> *stores;
 @end
 
 @implementation WQMMemoryBackend
@@ -36,12 +44,20 @@ static void WQMAssert(BOOL condition, NSString *message)
 - (instancetype)init
 {
     self = [super init];
-    _halves = [NSMutableDictionary new];
-    _enclaveKeys = [NSMutableDictionary new];
-    _presence = [NSMutableSet new];
+    _stores = [NSMutableDictionary new];
     _enclaveAvailable = YES;
     return self;
 }
+
+- (NSArray *)store
+{
+    NSString *name = self.scope ?: @"";
+    if (!self.stores[name]) self.stores[name] = @[[NSMutableDictionary new], [NSMutableDictionary new], [NSMutableSet new]];
+    return self.stores[name];
+}
+- (NSMutableDictionary<NSNumber *, NSData *> *)halves { return self.store[0]; }
+- (NSMutableDictionary<NSNumber *, NSData *> *)enclaveKeys { return self.store[1]; }
+- (NSMutableSet<NSNumber *> *)presence { return self.store[2]; }
 
 - (NSData *)keychainHalfForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
 {
@@ -75,7 +91,11 @@ static void WQMAssert(BOOL condition, NSString *message)
 }
 
 - (void)deleteKeychainHalfForVersion:(NSUInteger)version { [self.halves removeObjectForKey:@(version)]; }
-- (NSArray<NSNumber *> *)keychainHalfVersions { return self.locked ? nil : self.halves.allKeys; }
+- (NSArray<NSNumber *> *)keychainHalfVersions
+{
+    if (self.failNextListing) { self.failNextListing = NO; return nil; }
+    return self.locked ? nil : self.halves.allKeys;
+}
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context { return self.enclaveKeys[@(version)]; }
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(id)context error:(NSError **)error
 {
@@ -347,6 +367,80 @@ int main(void)
         WQMAssert(plainKey.length == 32 && !WQMKeyStore.enclaveProtected && !backend.enclaveKeys.count,
                   @"without an enclave the key still works, unsealed");
         WQMAssert(![plainKey isEqualToData:first], @"a new key is a different key");
+
+        // A keychain that does not answer once while the next key of a reset is being made: the
+        // key in use is not touched (taken for "no versions", the next key would be version 1
+        // again, and making it removes that enclave key and replaces that half in place).
+        [fm removeItemAtPath:home error:NULL];
+        WQMMemoryBackend *flaky = [WQMMemoryBackend new];
+        [WQMKeyStore setBackendForTesting:flaky];
+        NSMutableData *inUseKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        NSUInteger inUseVersion = WQMKeyStore.keyVersion;
+        flaky.failNextListing = YES;
+        error = nil;
+        WQMAssert(inUseKey && ![WQMKeyStore nextDeviceKeyWithContext:nil error:&error] && error.code == WQMKeyStoreErrorUnavailable &&
+                  !WQMKeyStore.hasPendingKeyChange, @"with the versions unlistable no next key is made");
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady && WQMKeyStore.keyVersion == inUseVersion &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:inUseKey],
+                  @"and the key in use is still the key");
+        NSMutableData *afterwards = [WQMKeyStore nextDeviceKeyWithContext:nil error:NULL];
+        WQMAssert(afterwards && WQMKeyStore.pendingKeyVersion == inUseVersion + 1 &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:inUseKey],
+                  @"once it answers, the next key gets the next version, beside the key in use");
+        [fm removeItemAtPath:home error:NULL];
+
+        // Two WQManagers signed with the same shared certificate see one keychain (§12.3): each
+        // names its items for itself, so the second neither takes the first one's half for its
+        // own lost key nor removes it, whatever it does with its own.
+        WQMMemoryBackend *shared = [WQMMemoryBackend new];
+        [WQMKeyStore setBackendForTesting:shared];
+        NSString *firstHome = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSString *secondHome = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [WQMBackupStorage setHomeForTesting:firstHome];
+        NSMutableData *firstKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        WQMAssert(firstKey.length == 32 && WQMKeyStore.state == WQMKeyStoreStateReady, @"the first install has its key");
+        [WQMBackupStorage setHomeForTesting:secondHome];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateNone, @"a second install sees no key of its own, not a lost one");
+        NSMutableData *secondKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        WQMAssert(secondKey.length == 32 && ![secondKey isEqualToData:firstKey] && WQMKeyStore.state == WQMKeyStoreStateReady,
+                  @"and makes its own");
+        // It loses its file half and replaces the key, then resets it: all within its own name.
+        [fm removeItemAtPath:WQMKeyFile() error:NULL];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateLost, @"its own lost key is still told as lost");
+        WQMAssert([WQMKeyStore replaceLostDeviceKeyWithVerification:NO context:nil error:NULL] != nil, @"and replaced");
+        WQMAssert([WQMKeyStore nextDeviceKeyWithContext:nil error:NULL] != nil && [WQMKeyStore commitKeyChangeWithError:NULL],
+                  @"and reset");
+        [WQMBackupStorage setHomeForTesting:firstHome];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:firstKey],
+                  @"the first install's key is untouched by all of it");
+
+        // An install whose key was made before installs were told apart keeps the old names: its
+        // key still opens, and a new install beside it leaves it alone.
+        NSString *oldHome = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        WQMMemoryBackend *oldAndNew = [WQMMemoryBackend new];
+        [WQMKeyStore setBackendForTesting:oldAndNew];
+        [WQMBackupStorage setHomeForTesting:oldHome];
+        NSMutableData *oldKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL];
+        NSString *madeUnder = oldAndNew.stores.allKeys.firstObject;
+        WQMAssert(oldKey && oldAndNew.stores.count == 1 && madeUnder.length == 32, @"a new key is stored under the install's own name");
+        // As an earlier build left it: no name of its own, the items under the old shared name.
+        oldAndNew.stores[@""] = oldAndNew.stores[madeUnder];
+        [oldAndNew.stores removeObjectForKey:madeUnder];
+        [fm removeItemAtPath:[WQMBackupStorage.keysPath stringByAppendingPathComponent:@"install"] error:NULL];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:oldKey],
+                  @"a key under the old names is still found and opens");
+        NSString *newHome = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [WQMBackupStorage setHomeForTesting:newHome];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateNone, @"a new install beside it does not take the old-named half for its own lost key");
+        WQMAssert([WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:NULL] != nil, @"and makes a key of its own");
+        [WQMBackupStorage setHomeForTesting:oldHome];
+        WQMAssert(WQMKeyStore.state == WQMKeyStoreStateReady &&
+                  [[WQMKeyStore deviceKeyCreatingIfNeeded:NO context:nil error:NULL] isEqualToData:oldKey],
+                  @"which leaves the old-named key as it was");
+        for (NSString *path in @[firstHome, secondHome, oldHome, newHome]) [fm removeItemAtPath:path error:NULL];
+        [WQMBackupStorage setHomeForTesting:home];
 
         [fm removeItemAtPath:home error:NULL];
         if (gFailures == 0) fprintf(stdout, "WQMKeyStoreTests: all checks passed\n");

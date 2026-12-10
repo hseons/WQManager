@@ -32,6 +32,7 @@ static NSString *const kWQMBlobPresence = @"Presence";
 /// Which enclave key seals it: turning verification on or off makes a new one (§5.4).
 static NSString *const kWQMBlobGeneration = @"Gen";
 static NSString *const kWQMNextKeyFile = @"device.next.key";
+static NSString *const kWQMScopeFile = @"install";
 static LAContext *gWQMOperationContext;
 
 /// The backend names enclave keys by a number: the key version for the first one (as
@@ -75,9 +76,16 @@ static NSError *WQMKeyError(WQMKeyStoreError code, NSError *underlying)
                            userInfo:underlying ? @{NSUnderlyingErrorKey: underlying} : nil];
 }
 
-static NSData *WQMEnclaveTag(NSUInteger version)
+/// With no scope these are the names used before installs were told apart, to the byte: keys
+/// made then are still found.
+static NSString *WQMScopedService(NSString *scope)
 {
-    return [[NSString stringWithFormat:@"mumu.wqmanager.device-key.se.v%lu", (unsigned long)version]
+    return scope.length ? [NSString stringWithFormat:@"%@.%@", kWQMKeyService, scope] : kWQMKeyService;
+}
+
+static NSData *WQMEnclaveTag(NSString *scope, NSUInteger version)
+{
+    return [[NSString stringWithFormat:@"%@.se.v%lu", WQMScopedService(scope), (unsigned long)version]
             dataUsingEncoding:NSUTF8StringEncoding];
 }
 
@@ -93,7 +101,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 - (NSMutableDictionary *)queryForVersion:(NSUInteger)version
 {
     NSMutableDictionary *query = [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-                                    (__bridge id)kSecAttrService: kWQMKeyService,
+                                    (__bridge id)kSecAttrService: WQMScopedService(self.scope),
                                     (__bridge id)kSecAttrAccount: WQMKeychainAccount(version)} mutableCopy];
     if (self.accessGroup.length) query[(__bridge id)kSecAttrAccessGroup] = self.accessGroup;
     return query;
@@ -144,7 +152,7 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 - (NSArray<NSNumber *> *)keychainHalfVersions
 {
     NSMutableDictionary *query = [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-                                    (__bridge id)kSecAttrService: kWQMKeyService,
+                                    (__bridge id)kSecAttrService: WQMScopedService(self.scope),
                                     (__bridge id)kSecReturnAttributes: @YES,
                                     (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll} mutableCopy];
     if (self.accessGroup.length) query[(__bridge id)kSecAttrAccessGroup] = self.accessGroup;
@@ -170,13 +178,13 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(LAContext *)context
 {
-    return (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(version) context:context];
+    return (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(self.scope, version) context:context];
 }
 
 - (id)enclaveKeyForVersion:(NSUInteger)version context:(LAContext *)context error:(NSError **)error
 {
     OSStatus status = errSecSuccess;
-    id key = (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(version) context:context status:&status];
+    id key = (__bridge id)[WQMCrypto enclaveKeyWithTag:WQMEnclaveTag(self.scope, version) context:context status:&status];
     // Not found is "there is none"; anything else is "could not ask".
     if (!key && status != errSecItemNotFound && status != errSecSuccess && error) {
         *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
@@ -186,14 +194,14 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 
 - (id)createEnclaveKeyForVersion:(NSUInteger)version userPresence:(BOOL)userPresence error:(NSError **)error
 {
-    SecKeyRef key = [WQMCrypto createEnclaveKeyWithTag:WQMEnclaveTag(version) userPresence:userPresence
+    SecKeyRef key = [WQMCrypto createEnclaveKeyWithTag:WQMEnclaveTag(self.scope, version) userPresence:userPresence
                                            accessGroup:self.accessGroup error:error];
     return (__bridge id)key;
 }
 
 - (void)deleteEnclaveKeyForVersion:(NSUInteger)version
 {
-    [WQMCrypto deleteEnclaveKeyWithTag:WQMEnclaveTag(version)];
+    [WQMCrypto deleteEnclaveKeyWithTag:WQMEnclaveTag(self.scope, version)];
 }
 
 - (NSData *)enclaveEncrypt:(NSData *)plaintext key:(id)key error:(NSError **)error
@@ -221,8 +229,75 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 {
     @synchronized (self) {
         if (!gWQMKeyStoreBackend) gWQMKeyStoreBackend = [WQMKeychainKeyStoreBackend new];
+        // Named for this install at every use: the file that says which one is read each time
+        // (it is tiny), so nothing is ever looked up or removed under another install's name.
+        if ([gWQMKeyStoreBackend respondsToSelector:@selector(setScope:)]) gWQMKeyStoreBackend.scope = [self scopeUnreadable:NULL];
         return gWQMKeyStoreBackend;
     }
+}
+
+#pragma mark This install (§12.3)
+
++ (NSString *)scopePath
+{
+    return [WQMBackupStorage.keysPath stringByAppendingPathComponent:kWQMScopeFile];
+}
+
+/// The install's own name for its keychain items: 32 hex characters in Keys/install, made
+/// with the first key. nil when there is none. `unreadable`: the file is there but did not
+/// read as one, which is not "none" (a second name would orphan the key under the first).
++ (NSString *)scopeUnreadable:(BOOL *)unreadable
+{
+    if (unreadable) *unreadable = NO;
+    NSString *path = self.scopePath;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSString *scope = data ? [[NSString alloc] initWithData:data encoding:NSASCIIStringEncoding] : nil;
+    NSCharacterSet *notHex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet;
+    if (scope.length == 32 && [scope rangeOfCharacterFromSet:notHex].location == NSNotFound) return scope;
+    if (unreadable && [NSFileManager.defaultManager fileExistsAtPath:path]) *unreadable = YES;
+    return nil;
+}
+
+/// A key file is there. With no name of its own beside it, it is from before installs were
+/// told apart, and its halves keep the old names.
++ (BOOL)hasKeyFiles
+{
+    NSFileManager *manager = NSFileManager.defaultManager;
+    return [manager fileExistsAtPath:self.filePath] || [manager fileExistsAtPath:self.nextFilePath];
+}
+
+/// Before a key is made: this install has a name of its own, unless a key from before is in
+/// use (the next key of a reset then keeps its names). Written and read back before anything
+/// goes into the keychain under it.
++ (BOOL)ensureScopeWithError:(NSError **)error
+{
+    BOOL unreadable = NO;
+    if ([self scopeUnreadable:&unreadable]) return YES;
+    if (unreadable) {
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+        return NO;
+    }
+    if (self.hasKeyFiles) return YES;
+    NSString *directory = WQMBackupStorage.keysPath;
+    NSError *failure = nil;
+    NSData *random = [WQMCrypto randomBytes:16 error:&failure];
+    BOOL made = random && [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES
+                                                                    attributes:@{NSFilePosixPermissions: @0700} error:&failure];
+    if (made) {
+        [[NSURL fileURLWithPath:directory isDirectory:YES] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        NSMutableString *scope = [NSMutableString stringWithCapacity:32];
+        const uint8_t *bytes = random.bytes;
+        for (NSUInteger index = 0; index < random.length; index++) [scope appendFormat:@"%02x", bytes[index]];
+        // Not a secret (it only names items), and read to tell the key's state while the
+        // phone is locked too: readable after the first unlock.
+        made = [[scope dataUsingEncoding:NSASCIIStringEncoding] writeToFile:self.scopePath
+            options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:&failure] &&
+            [[self scopeUnreadable:NULL] isEqualToString:scope];
+        int folder = open(directory.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+        if (folder >= 0) { (void)fsync(folder); close(folder); }
+    }
+    if (!made && error) *error = WQMKeyError(WQMKeyStoreErrorStoreFailed, failure);
+    return made;
 }
 
 + (NSString *)filePath
@@ -291,6 +366,13 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 + (WQMKeyStoreState)state
 {
     @synchronized (self) {
+        // No name of its own and no key file: this install never made a key. Halves under the
+        // old shared name, if any, are another install's (or of one deleted before); they are
+        // not looked at, so never taken for a lost key's leftovers and removed (§12.3).
+        BOOL scopeUnreadable = NO;
+        NSString *scope = [self scopeUnreadable:&scopeUnreadable];
+        if (scopeUnreadable) return WQMKeyStoreStateUnavailable;
+        if (!scope && !self.hasKeyFiles) return WQMKeyStoreStateNone;
         // Locked: neither half can be read, which says nothing about whether they exist.
         BOOL locked = NO;
         NSDictionary *file = [self fileHalfLocked:&locked];
@@ -456,9 +538,18 @@ static NSString *WQMKeychainAccount(NSUInteger version)
 + (NSMutableData *)createDeviceKeyWithPresence:(BOOL)presence filePath:(NSString *)filePath
                                        context:(LAContext *)context error:(NSError **)error
 {
+    if (![self ensureScopeWithError:error]) return nil;
     id<WQMKeyStoreBackend> backend = self.backend;
+    // The versions there are, or nothing is made: taken for none, a listing that failed would
+    // give this key version 1 again, and the steps below (the enclave key of that number
+    // removed, its keychain half replaced in place) would then destroy the key in use.
+    NSArray<NSNumber *> *existingVersions = backend.keychainHalfVersions;
+    if (!existingVersions) {
+        if (error) *error = WQMKeyError(WQMKeyStoreErrorUnavailable, nil);
+        return nil;
+    }
     NSUInteger version = 1;
-    for (NSNumber *existing in backend.keychainHalfVersions ?: @[]) version = MAX(version, existing.unsignedIntegerValue + 1);
+    for (NSNumber *existing in existingVersions) version = MAX(version, existing.unsignedIntegerValue + 1);
     NSError *failure = nil;
     NSData *keychainHalf = [WQMCrypto randomBytes:kWQMHalfLength error:&failure];
     NSData *fileHalf = keychainHalf ? [WQMCrypto randomBytes:kWQMHalfLength error:&failure] : nil;

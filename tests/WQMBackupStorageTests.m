@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <sys/stat.h>
 #import "WQMBackupStorage.h"
 #import "WQMStorageMigration.h"
 
@@ -255,6 +256,59 @@ static void WQMMigrationHardeningChecks(NSString *home)
     WQMAssert(!WQMStorageMigration.isNeeded, @"an earlier finished move counts as closed for journals and the bin");
 }
 
+/// A bin session and a journal the first move could not move are moved by a later run, by
+/// name; what appears in the old places meanwhile is still not taken in.
+static void WQMMigrationLeftBehindChecks(NSString *home)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [WQMBackupStorage setHomeForTesting:home];
+    NSString *legacyTrash = [home stringByAppendingPathComponent:@"AppGroup/SpaceLensTrash"];
+    [WQMStorageMigration setLegacyTrashRootsForTesting:@[legacyTrash]];
+    WQMWrite([legacyTrash stringByAppendingPathComponent:@"s1/manifest.plist"], @"old-bin");
+    NSDictionary *journal = @{@"Format": @"WQMRestoreJournal", @"State": @"Active", @"BundleID": @"com.example.a"};
+    [fm createDirectoryAtPath:WQMBackupStorage.legacyRecoveryPath withIntermediateDirectories:YES attributes:nil error:NULL];
+    [journal writeToFile:[WQMBackupStorage.legacyRecoveryPath stringByAppendingPathComponent:@"restore.plist"] atomically:YES];
+    // Nothing can be written into the new bin or the new journal folder just now.
+    [WQMBackupStorage prepareDirectories];
+    chmod(WQMBackupStorage.trashPath.fileSystemRepresentation, 0555);
+    chmod(WQMBackupStorage.recoveryPath.fileSystemRepresentation, 0555);
+    WQMStorageMigrationProgress *first = [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    chmod(WQMBackupStorage.trashPath.fileSystemRepresentation, 0755);
+    chmod(WQMBackupStorage.recoveryPath.fileSystemRepresentation, 0755);
+    WQMAssert([first.failures containsObject:@"SpaceLensTrash/s1"] && [first.failures containsObject:@"RestoreRecovery/restore.plist"] &&
+              WQMExists([legacyTrash stringByAppendingPathComponent:@"s1/manifest.plist"]) &&
+              WQMExists([WQMBackupStorage.legacyRecoveryPath stringByAppendingPathComponent:@"restore.plist"]),
+              @"a bin session and a journal that cannot be moved stay where they were and are reported");
+    WQMAssert(WQMStorageMigration.isNeeded, @"what was left behind asks for another run");
+    // Dropped into the old places after the first run: not ours to take in.
+    WQMWrite([legacyTrash stringByAppendingPathComponent:@"planted/manifest.plist"], @"planted-bin");
+    [journal writeToFile:[WQMBackupStorage.legacyRecoveryPath stringByAppendingPathComponent:@"planted.plist"] atomically:YES];
+    WQMStorageMigrationProgress *second = [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    WQMAssert(!second.failures.count && [WQMRead([WQMBackupStorage.trashPath stringByAppendingPathComponent:@"s1/manifest.plist"]) isEqualToString:@"old-bin"] &&
+              WQMExists([WQMBackupStorage.recoveryPath stringByAppendingPathComponent:@"restore.plist"]),
+              @"the next run moves what the first could not");
+    WQMAssert(!WQMExists([WQMBackupStorage.trashPath stringByAppendingPathComponent:@"planted"]) &&
+              !WQMExists([WQMBackupStorage.recoveryPath stringByAppendingPathComponent:@"planted.plist"]),
+              @"and takes in nothing that appeared in the old places since");
+    WQMAssert(!WQMStorageMigration.isNeeded, @"after which the old places are closed for good");
+    // Left behind three runs in a row: given up, so the move is not asked for at every launch.
+    NSString *stuckHome = [home stringByAppendingString:@"-stuck"];
+    [WQMBackupStorage setHomeForTesting:stuckHome];
+    NSString *stuckTrash = [stuckHome stringByAppendingPathComponent:@"AppGroup/SpaceLensTrash"];
+    [WQMStorageMigration setLegacyTrashRootsForTesting:@[stuckTrash]];
+    WQMWrite([stuckTrash stringByAppendingPathComponent:@"s1/manifest.plist"], @"old-bin");
+    [WQMBackupStorage prepareDirectories];
+    chmod(WQMBackupStorage.trashPath.fileSystemRepresentation, 0555);
+    for (NSUInteger run = 0; run < 2; run++) {
+        [WQMStorageMigration runSynchronouslyWithProgress:nil];
+        WQMAssert(WQMStorageMigration.isNeeded, @"still asked for while tries are left");
+    }
+    [WQMStorageMigration runSynchronouslyWithProgress:nil];
+    WQMAssert(!WQMStorageMigration.isNeeded, @"after three runs that left it behind the move is not asked for again");
+    chmod(WQMBackupStorage.trashPath.fileSystemRepresentation, 0755);
+    [fm removeItemAtPath:stuckHome error:NULL];
+}
+
 /// During the first move, links among journals and bin sessions are skipped too.
 static void WQMMigrationFirstRunLinkChecks(NSString *home)
 {
@@ -292,6 +346,8 @@ int main(void)
         WQMMigrationHardeningChecks([scratch stringByAppendingPathComponent:@"hardening"]);
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
         WQMMigrationFirstRunLinkChecks([scratch stringByAppendingPathComponent:@"first-run-links"]);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
+        WQMMigrationLeftBehindChecks([scratch stringByAppendingPathComponent:@"left-behind"]);
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsShowInFiles"];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WQMBackupsInSystemBackup"];
         [NSFileManager.defaultManager removeItemAtPath:scratch error:NULL];
