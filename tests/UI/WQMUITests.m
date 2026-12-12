@@ -49,6 +49,13 @@
         initWithPredicate:[NSPredicate predicateWithFormat:@"exists == YES AND enabled == YES"] object:element];
     return [XCTWaiter waitForExpectations:@[enabled] timeout:timeout] == XCTWaiterResultCompleted;
 }
+/// Waits until an element is on screen and can receive a tap.
+- (BOOL)waitUntilHittable:(XCUIElement *)element timeout:(NSTimeInterval)timeout
+{
+    XCTNSPredicateExpectation *ready = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"exists == YES AND hittable == YES"] object:element];
+    return [XCTWaiter waitForExpectations:@[ready] timeout:timeout] == XCTWaiterResultCompleted;
+}
 /// From the backup list: the newest backup's detail page, then the check before restoring it.
 - (XCUIElement *)openInspectionFromBackupsIn:(XCUIApplication *)app
 {
@@ -77,11 +84,14 @@
     XCUIApplication *app = [self launchFeature:@"" language:@"en"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
     XCUIElement *backups = app.tables[@"backups.table"];
-    XCUIElement *clean = [[app descendantsMatchingType:XCUIElementTypeAny]
-        matchingPredicate:[NSPredicate predicateWithFormat:@"label == %@", @"Clean"]].firstMatch;
+    XCUIElement *clean = app.tabBars.buttons[@"Clean"];
+    if (![clean waitForExistenceWithTimeout:5]) {
+        clean = [[app descendantsMatchingType:XCUIElementTypeAny]
+            matchingPredicate:[NSPredicate predicateWithFormat:@"label == %@", @"Clean"]].firstMatch;
+    }
     XCTAssertTrue([backups.cells.firstMatch waitForExistenceWithTimeout:15]);
     [self attachScreenshot:app name:@"tab-bar-expanded"];
-    XCTAssertTrue(clean.hittable, @"%@", app.debugDescription);
+    XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"%@", app.debugDescription);
     CGRect window = app.frame;
     BOOL bottomTabBar = clean.frame.origin.y > window.origin.y + window.size.height / 2;
 
@@ -1079,7 +1089,10 @@
     // The search in the bar narrows both views to the matching apps.
     // A lone system search button in the bar does not carry its identifier; find it by its label.
     XCUIElement *searchButton = app.navigationBars.buttons[@"搜索"];
-    XCTAssertTrue([searchButton waitForExistenceWithTimeout:10]);
+    for (NSInteger attempt = 0; attempt < 3 && ![searchButton waitForExistenceWithTimeout:5]; attempt++) {
+        [table swipeDown];
+    }
+    XCTAssertTrue([searchButton waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [searchButton tap];
     XCUIElement *field = app.searchFields.firstMatch;
     XCTAssertTrue([field waitForExistenceWithTimeout:10]);
