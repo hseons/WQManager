@@ -26,6 +26,19 @@ complete GPL v3 text is included in `LICENSE`. No warranty is provided.
 - Role: sandbox-extension technique used by WQFiles and adapted by WQManager's
   container-access layer.
 
+### hotd0g
+
+- Project: hotd0g
+- Repository: https://github.com/lostfnm/hotd0g
+- Author: Simon Münch (lostfnm)
+- License: GPL-3.0
+- Included/adapted: `Hotd0gShim.h` and `Hotd0gShim.m` are adapted from the
+  upstream hotd0g client. They implement the `siriactionsd` XPC connection and
+  the PhotosFileProvider bookmark route used by the HD Manager target.
+- Upstream copyright notices are preserved in the source files.
+- The full upstream copy and its `UPSTREAM-LICENSE` are kept locally under
+  `research/hotd0g-probe/`, which is not part of the published repository.
+
 ## Design and workflow references
 
 ### KAMUI

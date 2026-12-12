@@ -658,7 +658,9 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
     UIEdgeInsets base = [WQMTheme tabContentInset];
     CGFloat bottom = base.bottom;
     UITabBar *tabBar = self.tabBarController.tabBar;
-    if (tabBar && !tabBar.isHidden && !self.tabBarController.tabBarHidden) {
+    BOOL controllerTabBarHidden = NO;
+    if (@available(iOS 18.0, *)) controllerTabBarHidden = self.tabBarController.tabBarHidden;
+    if (tabBar && !tabBar.isHidden && !controllerTabBarHidden) {
         CGRect barFrame = [tabBar convertRect:tabBar.bounds toView:self.tableView];
         CGFloat overlap = CGRectGetMaxY(self.tableView.bounds) - CGRectGetMinY(barFrame);
         if (overlap > 0 && overlap < 240) {

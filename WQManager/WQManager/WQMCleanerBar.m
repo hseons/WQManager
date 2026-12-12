@@ -53,11 +53,13 @@ static const NSTimeInterval kWQMSweepDuration = 0.3;
         _icon.contentMode = UIViewContentModeScaleAspectFit;
         [_disc addSubview:_icon];
         self.isAccessibilityElement = YES;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitPreferredContentSizeCategory.class]
-                          withHandler:^(WQMCleanSweepButton *view, __unused UITraitCollection *previous) {
-            [view applyTitle];
-            [view applyColors];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitPreferredContentSizeCategory.class]
+                                      withHandler:^(WQMCleanSweepButton *view, __unused UITraitCollection *previous) {
+                        [view applyTitle];
+                        [view applyColors];
+                    }];
+        }
         [self applyColors];
     }
     return self;

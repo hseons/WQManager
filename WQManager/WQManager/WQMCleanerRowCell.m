@@ -472,10 +472,12 @@
             [row.trailingAnchor constraintEqualToAnchor:_box.trailingAnchor constant:-14],
             [row.bottomAnchor constraintEqualToAnchor:_box.bottomAnchor constant:-12],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMCleanerLimitedCell *cell, __unused UITraitCollection *previous) {
-            cell->_box.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMCleanerLimitedCell *cell, __unused UITraitCollection *previous) {
+                        cell->_box.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
+                    }];
+        }
         _box.layer.borderColor = [WQMHairlineColor() resolvedColorWithTraitCollection:self.traitCollection].CGColor;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;

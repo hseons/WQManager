@@ -413,6 +413,7 @@
 "CREDITS_MAINTENANCE_SECTION" = "界面与维护";
 "CREDITS_REFERENCE_SECTION" = "设计与流程参考";
 "CREDITS_ROLE_GESTALTX" = "关于页、许可展示与双语文档的参考";
+"CREDITS_ROLE_HOTD0G" = "siriactionsd XPC 与 PhotosFileProvider 沙盒逃逸";
 "CREDITS_ROLE_JOIHOUSE" = "界面重做与日常维护";
 "CREDITS_ROLE_KAMUI" = "使用 fsgetpath 枚举容器的实现参考";
 "CREDITS_ROLE_WORSE_QUERY" = "沙盒扩展技术，WQManager 容器访问层的基础";

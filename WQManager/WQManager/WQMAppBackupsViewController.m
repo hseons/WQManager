@@ -93,7 +93,9 @@
     // A key found lost turns encrypted backups into "cannot be opened".
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadBackups)
                                                name:WQMKeyStoreDidChangeNotification object:nil];
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+    }
     [self rebuild];
     [self reloadBackups];
 }

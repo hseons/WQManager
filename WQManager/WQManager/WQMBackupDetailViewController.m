@@ -129,7 +129,9 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
     // A key reset or a key found lost changes what an encrypted backup can do.
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reload)
                                                name:WQMKeyStoreDidChangeNotification object:nil];
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+    }
     [self rebuild];
     [self reload];
     [self locateApp];

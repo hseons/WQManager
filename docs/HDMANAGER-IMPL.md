@@ -1,0 +1,103 @@
+# HDManager
+
+只走 hotd0g 的独立 App。原 `WQManager/` 保持不动，本项目不复用 worse_query。
+
+## 访问层
+
+```text
+wq_grant(path)
+  -> hd_photos_grant(path)   /Containers、/Media 走 PhotosFileProvider 路径穿越
+  -> hd_grant(path)          其他路径走普通 bookmark
+```
+
+`WQManager/WQAccess.m` 里没有 worse_query 分派，也没有回落。拿不到 token 就是失败。
+
+## 覆盖范围
+
+```text
+/private/var/mobile/Containers/Data/Application   读 + 写
+/private/var/mobile/Media                         读 + 写
+/private/var/mobile/Library/Mobile Documents      读
+```
+
+MCM 容器查询（container_query）只用于枚举路径，不再用于拿 token。
+
+## 签名
+
+hotd0g 只要求签名合法，bundle id 与 profile 的 App ID 一致：
+
+```text
+CFBundleIdentifier        = <profile 的 App ID>
+application-identifier    = <TEAM_ID>.<profile 的 App ID>
+```
+
+不需要 `com.apple.siri.VoiceShortcuts.xpc`。
+
+## 已验证（iOS 27.0.1 / iPhone18,1 / 24A446）
+
+```text
+/Data/Application   read-write   listed 372 entries
+/Media              read-write   listed 15 entries
+/Mobile Documents   read         listed 178 entries
+write probe         attempted=3 written=3 readback=3 removed=3 -> PASS
+```
+
+## 构建
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project WQManager/WQManager.xcodeproj \
+  -target HDManager -configuration Release -sdk iphoneos -arch arm64 \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+```
+
+产物：`WQManager/build/Release-iphoneos/HDManager.app`
+
+## 签名后确认
+
+启动后日志里应出现：
+
+```text
+grant: hotd0g opened /private/var/mobile/Containers/Data/Application
+```
+
+没有这行，或者容器列表只有自己，说明 hotd0g 没连上，先检查 bundle id 是否匹配 profile。
+
+
+## 最低系统
+
+`IPHONEOS_DEPLOYMENT_TARGET = 16.0`。改这一项不够：源码用了 60+ 处 iOS 17/18/26
+的 API，逐个加了 `@available` 保护，低版本走降级实现。
+
+```text
+iOS 17   UITraitUserInterfaceStyle / UITraitPreferredContentSizeCategory
+         registerForTraitChanges -> 17 以下不注册
+         UITextItem               -> 方法标注 API_AVAILABLE(ios(17.0))
+         sceneCaptureState        -> 17 以下按未录制处理
+
+iOS 18   listCellConfiguration   -> clearConfiguration
+         headerConfiguration     -> groupedHeaderConfiguration
+         isTabBarHidden          -> 18 以下按未隐藏处理
+
+iOS 26   glassButtonConfiguration / prominentGlassButtonConfiguration
+                                 -> filledButtonConfiguration
+         UIGlassEffect           -> UIBlurEffectStyleSystemThinMaterial
+         hidesSharedBackground   -> 26 以下跳过
+         UIBarButtonItemBadge    -> 26 以下跳过
+         searchBarPlacement*     -> 26 以下跳过
+         UIScrollEdge*           -> 26 以下跳过
+         tabBarMinimizeBehavior  -> 26 以下跳过
+         UIBarButtonItemStyleProminent -> Plain
+```
+
+编译后 `clean build` 零 `-Wunguarded-availability-new` 警告。16/17 真机未验证，
+27.0.1 已验证。
+
+## 与原 WQManager 的区别
+
+```text
+WQManager/       保留，worse_query，只覆盖 App Group
+HDManager/       独立工程，hotd0g，覆盖 App 数据容器 + Media
+```
+
+两者代码不共享，备份格式一致。

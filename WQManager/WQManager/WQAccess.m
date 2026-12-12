@@ -13,6 +13,9 @@
 //
 
 #import "WQAccess.h"
+#ifdef HD_MANAGER
+#import "Hotd0gShim.h"
+#endif
 #import <UIKit/UIKit.h>
 #import "WQMBackupStorage.h"
 #import "WQMFileCopy.h"
@@ -340,6 +343,29 @@ BOOL wq_grant(NSString *path)
     return wq_grant_with_diagnostics(path, NULL, NULL);
 }
 
+#ifdef HD_MANAGER
+// hotd0g is the only backend in the HD Manager target. Every grant is one
+// bookmark resolve against siriactionsd.
+static int64_t wq_hotd0g_grant(NSString *path, BOOL *tried) {
+    if (tried) *tried = NO;
+    static BOOL unavailable = NO;
+    if (unavailable) return -20;
+    NSDictionary *r;
+    if ([path hasPrefix:@"/private/var/mobile/Containers"] ||
+        [path hasPrefix:@"/private/var/mobile/Media"]) {
+        r = hd_photos_grant(path);
+    } else {
+        r = hd_grant(path);
+    }
+    if (tried) *tried = YES;
+    if (![r[@"ok"] boolValue]) {
+        if ([r[@"stage"] isEqualToString:@"connect"]) unavailable = YES;
+        return -21;
+    }
+    return [r[@"handle"] longLongValue];
+}
+#endif
+
 BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *systemError)
 {
     if (failureCode) *failureCode = 0;
@@ -364,6 +390,9 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
         [gGrantLock unlock];
         return NO;  // worse_query needs an existing target
     }
+#ifdef HD_MANAGER
+    int64_t handle = wq_hotd0g_grant(key, NULL);
+#else
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
@@ -405,6 +434,7 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
         if (usedAlt != !wq_system_areas_reachable())
             wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
     }
+#endif
     if (handle >= 0) [gGrantTable store:handle forKey:key];  // failures are retried next time
     if (handle < 0 && failureCode) *failureCode = (NSInteger)handle;
     if (handle == -10 && systemError) *systemError = EPERM;

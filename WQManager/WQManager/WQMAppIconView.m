@@ -35,7 +35,9 @@
     }
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(iconResolved:)
                                                name:WQMAppIconDidResolveNotification object:nil];
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateBorderColor)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateBorderColor)];
+    }
     self.isAccessibilityElement = NO;
     return self;
 }
@@ -158,7 +160,9 @@
             [_skeleton.bottomAnchor constraintEqualToAnchor:_imageView.bottomAnchor],
         ]];
         // Gradient colours do not follow light and dark by themselves.
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateSkeletonColors)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateSkeletonColors)];
+        }
     }
     [_skeleton.layer removeAllAnimations];
     _skeleton.hidden = NO;

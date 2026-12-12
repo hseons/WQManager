@@ -150,6 +150,42 @@ way, so crash logs still symbolicate.
 `WQMReleaseVersion` in `Info.plist` follows `MARKETING_VERSION`, so a build that
 only bumps the build number still reports the same release revision.
 
+## HD Manager builds
+
+`HDManager` is the second target, built from the same sources with
+`HD_MANAGER=1`. It links `Hotd0gShim.m` and uses
+`WQManager/WQManager/HDManager.entitlements`; the WQManager target excludes
+that file and keeps the worse_query path.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project WQManager/WQManager.xcodeproj -target HDManager \
+    -configuration Release -sdk iphoneos -arch arm64 \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+    clean build
+```
+
+Sign and package:
+
+```sh
+scripts/sign_hdmanager_ldid.sh <TEAM_ID>
+```
+
+The script writes the three release assets next to the WQManager ones:
+
+```text
+dist/HDManager-<marketing-version>.ipa
+dist/HDManager-<marketing-version>.ipa.sha256
+dist/HDManager-<marketing-version>-dSYM.zip
+```
+
+It refuses to continue when the built app is missing, and it signs the app and
+the share extension with the same entitlements template. The
+`application-identifier` must have the shape `<TEAM>.<bundle id>`; a plain
+`ldid -S` without that key produces `CONNECTION_INTERRUPTED` at runtime.
+Details and diagnostics: [../README-HDMANAGER.md](../README-HDMANAGER.md).
+
+
 ## Tests
 
 ```sh

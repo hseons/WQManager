@@ -17,17 +17,26 @@
       "path": "WQManager",
       "target-membership": [
         "WQManager",
+        "HDManager",
       ],
       "membership-exceptions": [
         {
           "target": "WQManager",
           "exclusions": [
             "Info.plist",
+            "Hotd0gShim.m",
+            "Hotd0gShim.h",
           ],
         }, {
           "target": "WQManagerShare",
           "inclusions": [
             "WQMSharedInbox.m",
+          ],
+        }, {
+          "target": "HDManager",
+          "exclusions": [
+            "Info.plist",
+            "Info-HDManager.plist",
           ],
         },
       ],
@@ -36,6 +45,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/WQManager.app", "id": "B4BE636B30A369D90083FF09", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/HDManager.app", "id": "A1B2C3D40000000000000001", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/WQManagerShare.appex", "id": "B4826F0630A4114E00C89945", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "WQManager/copy/Embed App Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     }, {
@@ -96,6 +106,58 @@
         "PRODUCT_BUNDLE_IDENTIFIER": "mumu.pduola.WQManager",
         "OTHER_LDFLAGS": ["$(inherited)", "-lsqlite3", "-lAppleArchive"],
         "PRODUCT_NAME": "$(TARGET_NAME)",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+      },
+    }, {
+      "name": "HDManager",
+      "id": "A1B2C3D40000000000000001",
+      "product": "Products/HDManager.app",
+      "product-type": "application",
+      "dependencies": [
+        "WQManagerShare",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+        {
+          "kind": "copy",
+          "name": "Embed App Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
+      ],
+      "build-settings": {
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+        "ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS": "NO",
+        "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS": "WQManager/HDManager.entitlements",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "10",
+        "DEVELOPMENT_TEAM": "CV5JBJWP3N",
+        "GCC_PREPROCESSOR_DEFINITIONS": [
+          "$(inherited)",
+          "HD_MANAGER=1",
+        ],
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "WQManager/Info-HDManager.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "HD Manager",
+        "INFOPLIST_KEY_CFBundleName": "HDManager",
+        "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
+        "INFOPLIST_KEY_UILaunchStoryboardName": "LaunchScreen",
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
+        "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+        ],
+        "MARKETING_VERSION": "0.7.1",
+        "PRODUCT_BUNDLE_IDENTIFIER": "mumu.pduola.HDManager",
+        "PRODUCT_MODULE_NAME": "WQManager",
+        "PRODUCT_NAME": "HDManager",
+        "OTHER_LDFLAGS": ["$(inherited)", "-lsqlite3", "-lAppleArchive"],
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "TARGETED_DEVICE_FAMILY": "1,2",

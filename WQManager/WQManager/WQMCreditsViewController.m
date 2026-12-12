@@ -130,10 +130,12 @@
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
     // A CGColor is fixed when it is read: take it again when the appearance changes.
-    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
-        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
-    }];
+    if (@available(iOS 17.0, *)) {
+        [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                  withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+                view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+            }];
+    }
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -170,12 +172,21 @@
     wqfiles.urlString = @"https://github.com/kolbicz/WQFiles";
     wqfiles.avatarName = @"AvatarKolbicz";
 
+#ifdef HD_MANAGER
+    WQMCredit *hotd0g = [WQMCredit new];
+    hotd0g.name = @"Simon Münch (lostfnm)";
+    hotd0g.project = @"hotd0g · GPL-3.0";
+    hotd0g.role = WQML(@"CREDITS_ROLE_HOTD0G", @"siriactionsd XPC 与 PhotosFileProvider 沙盒逃逸");
+    hotd0g.urlString = @"https://github.com/lostfnm/hotd0g";
+    hotd0g.avatarName = @"AvatarHotd0g";
+#else
     WQMCredit *worseQuery = [WQMCredit new];
     worseQuery.name = @"Taj C (forcequit)";
     worseQuery.project = @"worse_query · GPL-3.0-or-later";
     worseQuery.role = WQML(@"CREDITS_ROLE_WORSE_QUERY", @"沙盒扩展技术，WQManager 容器访问层的基础");
     worseQuery.urlString = @"https://github.com/forcequitOS/worse_query";
     worseQuery.avatarName = @"AvatarForcequitOS";
+#endif
 
     WQMCredit *kamui = [WQMCredit new];
     kamui.name = @"murk-sus";
@@ -198,7 +209,11 @@
     joihouse.urlString = @"https://github.com/JoiHouse";
     joihouse.avatarName = @"AvatarJoiHouse";
 
+#ifdef HD_MANAGER
+    self.sections = @[@[wqfiles, hotd0g], @[kamui, gestaltx], @[joihouse]];
+#else
     self.sections = @[@[wqfiles, worseQuery], @[kamui, gestaltx], @[joihouse]];
+#endif
 
     _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     _tableView.translatesAutoresizingMaskIntoConstraints = NO;

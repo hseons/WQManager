@@ -30,6 +30,28 @@
 > 遇到问题或有建议？欢迎到
 > [GitHub Issues](https://github.com/hseons/WQManager/issues) 提出，反馈会帮助这个工具变得更安全、更好用。
 
+## 仓库里的两个 App
+
+Xcode 工程用同一套源码构建两个 App：
+
+- **WQManager** —— worse_query，iOS 26.0+，只覆盖 App Group 容器。
+- **HD Manager** —— hotd0g，iOS 16.0+，可访问其他 App 的数据容器、`/Media` 和
+  `Mobile Documents`。
+
+两者 UI、备份格式、恢复校验一致，可以同时安装。发布资产的格式相同，只换前缀：
+
+```text
+WQManager-<version>.ipa
+WQManager-<version>.ipa.sha256
+WQManager-<version>-dSYM.zip
+
+HDManager-<version>.ipa
+HDManager-<version>.ipa.sha256
+HDManager-<version>-dSYM.zip
+```
+
+HD Manager 的安装、签名和排查：[README-HDMANAGER.md](README-HDMANAGER.md)。
+
 ## 能做什么
 
 WQManager 围绕三条工作流设计：
@@ -421,7 +443,7 @@ iOS 不允许没有对应 entitlement 的第三方 App 向 IconServices 请求�
 ## 环境要求
 
 - 文档使用 Xcode 27.2 和 iOS 27.2 SDK 构建。
-- 部署目标 iOS 26.0+。
+- WQManager 最低 iOS 26.0，HD Manager 最低 iOS 16.0。
 - 真机构建需要签名身份，App 与分享扩展都需要 App Group
   `group.mumu.wqmanager`。
 - 通过 Xcode 构建真机版本时，启用 App Group 需要付费 Apple Developer 账号。
@@ -471,6 +493,8 @@ WQManager/
   WQManager.xcodeproj/           JSON 格式 Xcode 工程
   WQManager/                     主 App 源码
     WQAccess.m                   App Group 容器查询 + 沙盒 token
+    Hotd0gShim.m                 hotd0g XPC 客户端（仅 HDManager target）
+    HDManager.entitlements       HD Manager 的 application-identifier
     WQLaunchServices.m           Launch Services 显示名查询
     WQMAppScanner.m              App 枚举与大小统计
     WQMAppIconService.m          图标解析、占位图识别、联网回退
@@ -485,6 +509,7 @@ WQManager/
     WQMCreditsViewController.m   第三方致谢（含头像）
     Base.lproj/, zh-Hans.lproj/, en.lproj/   界面与文案
   WQManagerShare/                分享扩展（.wqbackup 收件箱）
+scripts/sign_hdmanager_ldid.sh   HD Manager 签名与发布资产
 tests/run_tests.sh               可移植的安全测试
 docs/                            架构、构建、FAQ、截图
 ```
