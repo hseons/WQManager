@@ -251,9 +251,11 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     [self updateListTitle];
     // The header is sized by hand in viewDidLayoutSubviews; its filter tokens
     // need rebuilding at a new text size.
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
-                       withTarget:self
-                           action:@selector(contentSizeDidChange)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
+                               withTarget:self
+                                   action:@selector(contentSizeDidChange)];
+    }
     [_summaryView setStorage:(WQMStorageSplit){0} fractions:@[] status:WQML(@"PREPARING_SCAN", @"准备扫描")
                     scanning:YES stale:NO];
     [self refreshDeviceStorage];
@@ -1097,7 +1099,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     item.leftBarButtonItem = titleItem;
 
     // A clear bar over the plain page; the system's scroll edge effect keeps it
@@ -1116,10 +1118,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     _searchController.searchBar.searchTextField.accessibilityIdentifier = @"apps.search.field";
     item.searchController = _searchController;
     // Only a magnifier until it is tapped; it then opens in the bar itself.
-    item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
-    item.searchBarPlacementAllowsToolbarIntegration = NO;
-    UIBarButtonItem *search = item.searchBarPlacementBarButtonItem;
-    search.accessibilityIdentifier = @"apps.search";
+    UIBarButtonItem *search = nil;
+    if (@available(iOS 26.0, *)) {
+        item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
+        item.searchBarPlacementAllowsToolbarIntegration = NO;
+        search = item.searchBarPlacementBarButtonItem;
+        search.accessibilityIdentifier = @"apps.search";
+    }
 
     _filterItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] menu:nil];
     _filterItem.accessibilityIdentifier = @"apps.filter";
@@ -1170,7 +1175,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (self && growthKey) {
             self->_seenGrowthKey = growthKey;
             [NSUserDefaults.standardUserDefaults setObject:growthKey forKey:kWQMSeenGrowthKey];
-            self->_toolsItem.badge = nil;
+            if (@available(iOS 26.0, *)) self->_toolsItem.badge = nil;
             self->_toolsItem.accessibilityValue = nil;
         }
         completion(@[]);
@@ -1186,12 +1191,14 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     // The dot comes back only for a growth not seen yet.
     if (!_seenGrowthKey) _seenGrowthKey = [NSUserDefaults.standardUserDefaults stringForKey:kWQMSeenGrowthKey] ?: @"";
     BOOL grew = growthKey && ![growthKey isEqualToString:_seenGrowthKey];
-    if (grew) {
-        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
-        dot.backgroundColor = UIColor.systemRedColor;
-        _toolsItem.badge = dot;
-    } else {
-        _toolsItem.badge = nil;
+    if (@available(iOS 26.0, *)) {
+        if (grew) {
+            UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+            dot.backgroundColor = UIColor.systemRedColor;
+            _toolsItem.badge = dot;
+        } else {
+            _toolsItem.badge = nil;
+        }
     }
     _toolsItem.accessibilityValue = grew ? WQML(@"APP_RECENT_GROWTH", @"最近变大") : nil;
 }
@@ -1276,12 +1283,14 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                                   : WQML(@"APP_FILTER_NONE", @"未筛选");
     // On: the funnel turns blue and carries a dot.
     _filterItem.tintColor = filtering ? WQMFilterTint() : nil;
-    if (filtering) {
-        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
-        dot.backgroundColor = WQMFilterTint();
-        _filterItem.badge = dot;
-    } else {
-        _filterItem.badge = nil;
+    if (@available(iOS 26.0, *)) {
+        if (filtering) {
+            UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+            dot.backgroundColor = WQMFilterTint();
+            _filterItem.badge = dot;
+        } else {
+            _filterItem.badge = nil;
+        }
     }
 
     // Tokens for what is on, so nobody wonders why the list is short.

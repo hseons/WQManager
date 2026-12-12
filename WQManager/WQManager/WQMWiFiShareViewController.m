@@ -71,10 +71,12 @@
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didTakeScreenshot:)
                                                    name:UIApplicationUserDidTakeScreenshotNotification object:nil];
         __weak typeof(self) weakSelf = self;
-        [self registerForTraitChanges:@[UITraitSceneCaptureState.class]
-                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
-            [weakSelf captureChanged];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitSceneCaptureState.class]
+                                      withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+                        [weakSelf captureChanged];
+                    }];
+        }
     }
 }
 
@@ -86,7 +88,10 @@
 
 - (void)captureChanged
 {
-    BOOL captured = _migrationDigest && self.traitCollection.sceneCaptureState == UISceneCaptureStateActive;
+    BOOL captured = NO;
+    if (@available(iOS 17.0, *)) {
+        captured = _migrationDigest && self.traitCollection.sceneCaptureState == UISceneCaptureStateActive;
+    }
 #if DEBUG
     if (_migrationDigest && getenv("WQM_UI_FORCE_CAPTURED")) captured = YES;
 #endif

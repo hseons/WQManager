@@ -82,8 +82,10 @@ static const CGFloat WQMTreemapRadius = 6;
         self.layer.cornerRadius = 14;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.clipsToBounds = YES;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMFileTreemapView *view, __unused UITraitCollection *previous) { [view updateHighlightColors]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMFileTreemapView *view, __unused UITraitCollection *previous) { [view updateHighlightColors]; }];
+        }
     }
     return self;
 }

@@ -80,7 +80,9 @@ static NSString *WQMLegalPlainText(NSString *text)
         self.userInteractionEnabled = NO;
         ((CAGradientLayer *)self.layer).locations = @[@0, @0.26];
         [self updateColors];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withTarget:self action:@selector(updateColors)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withTarget:self action:@selector(updateColors)];
+        }
     }
     return self;
 }
@@ -136,9 +138,11 @@ static NSString *const kWQMLegalTermsCell = @"cell";
     _sections = sections;
     _note = [notes componentsJoinedByString:@"\n"];
     // Cells carry attributed text resolved at a given size.
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class, UITraitUserInterfaceStyle.class]
-                       withTarget:self.tableView
-                           action:@selector(reloadData)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class, UITraitUserInterfaceStyle.class]
+                               withTarget:self.tableView
+                                   action:@selector(reloadData)];
+    }
 }
 
 - (void)close
@@ -208,7 +212,12 @@ static NSString *const kWQMLegalTermsCell = @"cell";
 {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kWQMLegalTermsCell forIndexPath:indexPath];
     UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
-    UIBackgroundConfiguration *background = [UIBackgroundConfiguration listCellConfiguration];
+    UIBackgroundConfiguration *background;
+    if (@available(iOS 18.0, *)) {
+        background = [UIBackgroundConfiguration listCellConfiguration];
+    } else {
+        background = [UIBackgroundConfiguration clearConfiguration];
+    }
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.accessibilityIdentifier = nil;
@@ -305,8 +314,10 @@ static NSURL *kWQMLegalTermsURL;
     _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     _scrollView.alwaysBounceVertical = YES;
     _scrollView.accessibilityIdentifier = @"legal.scroll";
-    _scrollView.topEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
-    _scrollView.bottomEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
+    if (@available(iOS 26.0, *)) {
+        _scrollView.topEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
+        _scrollView.bottomEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
+    }
     [self.view addSubview:_scrollView];
 
     _content = [UIStackView new];
@@ -336,9 +347,11 @@ static NSURL *kWQMLegalTermsURL;
     [self rebuildContent];
     // Symbols, fonts and resolved colors are fixed when built: rebuild when
     // the text size or appearance changes.
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class, UITraitUserInterfaceStyle.class]
-                       withTarget:self
-                           action:@selector(rebuildContent)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class, UITraitUserInterfaceStyle.class]
+                               withTarget:self
+                                   action:@selector(rebuildContent)];
+    }
     [WQMTheme animateEntrance:_content delay:0.04];
 }
 
@@ -566,17 +579,25 @@ static NSURL *kWQMLegalTermsURL;
     _topBar.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_topBar];
 
-    _languageButton = [UIButton buttonWithConfiguration:[UIButtonConfiguration glassButtonConfiguration] primaryAction:nil];
+    UIButtonConfiguration *languageConfiguration;
+    if (@available(iOS 26.0, *)) {
+        languageConfiguration = [UIButtonConfiguration glassButtonConfiguration];
+    } else {
+        languageConfiguration = [UIButtonConfiguration plainButtonConfiguration];
+    }
+    _languageButton = [UIButton buttonWithConfiguration:languageConfiguration primaryAction:nil];
     _languageButton.translatesAutoresizingMaskIntoConstraints = NO;
     _languageButton.accessibilityIdentifier = @"legal.language";
     [_languageButton addTarget:self action:@selector(switchLanguage) forControlEvents:UIControlEventTouchUpInside];
     [_topBar addSubview:_languageButton];
 
     // Content scrolling under the button gets the system's soft edge.
-    UIScrollEdgeElementContainerInteraction *edge = [UIScrollEdgeElementContainerInteraction new];
-    edge.scrollView = _scrollView;
-    edge.edge = UIRectEdgeTop;
-    [_topBar addInteraction:edge];
+    if (@available(iOS 26.0, *)) {
+        UIScrollEdgeElementContainerInteraction *edge = [UIScrollEdgeElementContainerInteraction new];
+        edge.scrollView = _scrollView;
+        edge.edge = UIRectEdgeTop;
+        [_topBar addInteraction:edge];
+    }
 
     [NSLayoutConstraint activateConstraints:@[
         [_topBar.topAnchor constraintEqualToAnchor:self.view.topAnchor],
@@ -591,7 +612,12 @@ static NSURL *kWQMLegalTermsURL;
 - (void)updateLanguageButton
 {
     BOOL english = [self english];
-    UIButtonConfiguration *configuration = [UIButtonConfiguration glassButtonConfiguration];
+    UIButtonConfiguration *configuration;
+    if (@available(iOS 26.0, *)) {
+        configuration = [UIButtonConfiguration glassButtonConfiguration];
+    } else {
+        configuration = [UIButtonConfiguration plainButtonConfiguration];
+    }
     configuration.image = [UIImage systemImageNamed:@"globe"];
     configuration.imagePadding = 6;
     configuration.preferredSymbolConfigurationForImage =
@@ -643,10 +669,12 @@ static NSURL *kWQMLegalTermsURL;
     _dockStack.alignment = UIStackViewAlignmentFill;
     _dockStack.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIScrollEdgeElementContainerInteraction *edge = [UIScrollEdgeElementContainerInteraction new];
-    edge.scrollView = _scrollView;
-    edge.edge = UIRectEdgeBottom;
-    [_dock addInteraction:edge];
+    if (@available(iOS 26.0, *)) {
+        UIScrollEdgeElementContainerInteraction *edge = [UIScrollEdgeElementContainerInteraction new];
+        edge.scrollView = _scrollView;
+        edge.edge = UIRectEdgeBottom;
+        [_dock addInteraction:edge];
+    }
 
     // A hidden dock collapses instead of leaving an ambiguous height.
     NSLayoutConstraint *collapsed = [_dock.heightAnchor constraintEqualToConstant:0];
@@ -704,7 +732,12 @@ static NSURL *kWQMLegalTermsURL;
     [_dockStack addArrangedSubview:note];
     [_dockStack setCustomSpacing:18 afterView:note];
 
-    UIButtonConfiguration *agreeConfiguration = [UIButtonConfiguration prominentGlassButtonConfiguration];
+    UIButtonConfiguration *agreeConfiguration;
+    if (@available(iOS 26.0, *)) {
+        agreeConfiguration = [UIButtonConfiguration prominentGlassButtonConfiguration];
+    } else {
+        agreeConfiguration = [UIButtonConfiguration filledButtonConfiguration];
+    }
     agreeConfiguration.attributedTitle = [[NSAttributedString alloc] initWithString:WQML(@"LEGAL_AGREE", @"同意并继续")
                                                                          attributes:@{
         NSFontAttributeName: [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline],
@@ -723,7 +756,7 @@ static NSURL *kWQMLegalTermsURL;
 
 - (UIAction *)textView:(__unused UITextView *)textView
 primaryActionForTextItem:(UITextItem *)textItem
-         defaultAction:(UIAction *)defaultAction
+         defaultAction:(UIAction *)defaultAction API_AVAILABLE(ios(17.0))
 {
     if (textItem.contentType == UITextItemContentTypeLink && [textItem.link isEqual:kWQMLegalTermsURL]) {
         __weak typeof(self) weakSelf = self;

@@ -66,21 +66,63 @@ static NSString *WQMBackupFailureMessage(NSString *failure)
 /// How many times entries that changed while a part was copied are read again.
 static const NSUInteger kWQMBackupRecopyRounds = 3;
 
-/// The entries of `root`, relative path → facts, leaving out the subtrees of
-/// the top-level names in `excludedTop`. Nil, with `errorOut` set, when the
-/// tree cannot be listed.
-static NSDictionary<NSString *, NSDictionary *> *WQMBackupTreeFacts(NSString *root, NSSet<NSString *> *excludedTop,
-                                                                   NSString **errorOut)
+/// Calls `visit` for every entry under `root`, relative path → facts, leaving
+/// out the subtrees of the top-level names in `excludedTop`. Entries are visited
+/// one at a time so a container with hundreds of thousands of files never has
+/// its whole tree held in memory. NO, with `errorOut` set, when the tree cannot
+/// be listed.
+static BOOL WQMBackupWalkTree(NSString *root, NSSet<NSString *> *excludedTop, NSString **errorOut,
+                              BOOL (^visit)(NSString *relative, NSDictionary *facts))
 {
-    NSArray<NSString *> *paths = WQAppsSupportCompleteTreePaths(root, nil, errorOut);
-    if (!paths) return nil;
-    NSMutableDictionary *facts = [NSMutableDictionary dictionaryWithCapacity:paths.count];
-    for (NSString *relative in paths) {
-        if (excludedTop.count && [excludedTop containsObject:relative.pathComponents.firstObject]) continue;
-        NSDictionary *entry = WQMBackupEntryFacts([root stringByAppendingPathComponent:relative]);
-        if (entry) facts[relative] = entry;
+    NSURL *url = [NSURL fileURLWithPath:root isDirectory:YES];
+    __block NSError *scanError = nil;
+    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
+        enumeratorAtURL:url includingPropertiesForKeys:@[NSURLFileResourceTypeKey] options:0
+        errorHandler:^BOOL(NSURL *item, NSError *error) {
+            (void)item;
+            scanError = error;
+            return NO;
+        }];
+    if (!enumerator) {
+        if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot enumerate %@", root.lastPathComponent];
+        return NO;
     }
-    return facts;
+    NSString *failure = nil;
+    for (NSURL *item in enumerator) {
+        @autoreleasepool {
+            NSArray<NSString *> *components = item.pathComponents;
+            NSUInteger depth = enumerator.level;
+            if (!depth || depth >= components.count) {
+                failure = [NSString stringWithFormat:@"Cannot enumerate %@", root.lastPathComponent];
+                break;
+            }
+            NSRange relativeRange = NSMakeRange(components.count - depth, depth);
+            NSString *relative = [[components subarrayWithRange:relativeRange] componentsJoinedByString:@"/"];
+            if (depth == 1 && [excludedTop containsObject:relative]) {
+                [enumerator skipDescendants];
+                continue;
+            }
+            NSString *type = nil;
+            [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
+            // Sockets, pipes and device nodes are left out of backups (see WQMFileCopy.h).
+            if ([type isEqualToString:NSURLFileResourceTypeSocket] ||
+                [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
+                [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] ||
+                [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) continue;
+            NSDictionary *facts = WQMBackupEntryFacts(item.path);
+            if (facts && !visit(relative, facts)) return YES;
+        }
+    }
+    if (failure) {
+        if (errorOut) *errorOut = failure;
+        return NO;
+    }
+    if (scanError) {
+        if (errorOut) *errorOut = scanError.localizedDescription ?:
+            [NSString stringWithFormat:@"Cannot enumerate %@", root.lastPathComponent];
+        return NO;
+    }
+    return YES;
 }
 
 /// Whether a copied entry still matches its source in what a reader of the
@@ -99,15 +141,29 @@ static BOOL WQMBackupFactsMatch(NSDictionary *source, NSDictionary *copy)
 }
 
 /// Relative paths, sorted, whose entry is missing on one side or does not match.
-static NSArray<NSString *> *WQMBackupDifferences(NSDictionary<NSString *, NSDictionary *> *source,
-                                               NSDictionary<NSString *, NSDictionary *> *copy)
+/// Both trees are walked one entry at a time: on a 200 GB container the two full
+/// property maps this replaced could reach gigabytes and get the app killed.
+static NSArray<NSString *> *WQMBackupDifferencesStreaming(NSString *source, NSString *destination,
+                                                          NSSet<NSString *> *excludedTop, NSString **errorOut)
 {
-    NSMutableSet<NSString *> *paths = [NSMutableSet setWithArray:source.allKeys];
-    [paths addObjectsFromArray:copy.allKeys];
     NSMutableArray<NSString *> *differences = [NSMutableArray new];
-    for (NSString *relative in paths) {
-        if (!WQMBackupFactsMatch(source[relative], copy[relative])) [differences addObject:relative];
-    }
+    BOOL listed = WQMBackupWalkTree(source, excludedTop, errorOut, ^BOOL(NSString *relative, NSDictionary *facts) {
+        NSDictionary *copy = WQMBackupEntryFacts([destination stringByAppendingPathComponent:relative]);
+        if (!WQMBackupFactsMatch(facts, copy)) [differences addObject:relative];
+        return YES;
+    });
+    if (!listed) return nil;
+    listed = WQMBackupWalkTree(destination, [NSSet set], errorOut, ^BOOL(NSString *relative, NSDictionary *facts) {
+        (void)facts;
+        struct stat original;
+        if (lstat([source stringByAppendingPathComponent:relative].fileSystemRepresentation, &original) == 0) return YES;
+        // A copy listed under another spelling of its source's name (composed or
+        // decomposed characters name the same entry to the file system) is not an
+        // extra: removing it would leave the backup without that entry.
+        if (errno == ENOENT) [differences addObject:relative];
+        return YES;
+    });
+    if (!listed) return nil;
     [differences sortUsingSelector:@selector(compare:)];
     return differences;
 }
@@ -123,36 +179,34 @@ static NSArray<NSString *> *WQMBackupSettleCopy(NSString *source, NSString *dest
 {
     NSFileManager *fm = NSFileManager.defaultManager;
     for (NSUInteger round = 0;; round++) {
-        NSDictionary *sourceFacts = WQMBackupTreeFacts(source, excludedTop, errorOut);
-        NSDictionary *copyFacts = sourceFacts ? WQMBackupTreeFacts(destination, nil, errorOut) : nil;
-        if (!sourceFacts || !copyFacts) return nil;
-        NSArray<NSString *> *differences = WQMBackupDifferences(sourceFacts, copyFacts);
+        NSArray<NSString *> *differences = WQMBackupDifferencesStreaming(source, destination, excludedTop, errorOut);
+        if (!differences) return nil;
         if (!differences.count) return @[];
         if (round == kWQMBackupRecopyRounds) return differences;
         NSMutableSet<NSString *> *handled = [NSMutableSet new];
         for (NSString *relative in differences) {
-            // A folder read again brings its contents with it.
-            BOOL covered = NO;
-            for (NSString *ancestor = relative.stringByDeletingLastPathComponent; ancestor.length;
-                 ancestor = ancestor.stringByDeletingLastPathComponent) {
-                if ([handled containsObject:ancestor]) { covered = YES; break; }
+            @autoreleasepool {
+                // A folder read again brings its contents with it.
+                BOOL covered = NO;
+                for (NSString *ancestor = relative.stringByDeletingLastPathComponent; ancestor.length;
+                     ancestor = ancestor.stringByDeletingLastPathComponent) {
+                    if ([handled containsObject:ancestor]) { covered = YES; break; }
+                }
+                if (covered) continue;
+                NSString *from = [source stringByAppendingPathComponent:relative];
+                NSString *to = [destination stringByAppendingPathComponent:relative];
+                struct stat original;
+                if (lstat(from.fileSystemRepresentation, &original) != 0) {
+                    // Only what the source really no longer has; an unreadable source is
+                    // left alone rather than deleted from the copy.
+                    if (errno == ENOENT) [fm removeItemAtPath:to error:nil];
+                } else {
+                    NSString *copyError = nil;
+                    if (!wq_copy_entry(from, to, &copyError))
+                        wq_log(@"backup recopy %@: %@", relative, copyError ?: @"failed");
+                }
+                [handled addObject:relative];
             }
-            if (covered) continue;
-            NSString *from = [source stringByAppendingPathComponent:relative];
-            NSString *to = [destination stringByAppendingPathComponent:relative];
-            if (!sourceFacts[relative]) {
-                // Only what the source really no longer has. A copy listed under another
-                // spelling of its source's name (composed or decomposed characters name the
-                // same entry to the file system) is not an extra: removing it would leave
-                // the backup without that entry, noted as one that "kept changing".
-                struct stat gone;
-                if (lstat(from.fileSystemRepresentation, &gone) != 0 && errno == ENOENT) [fm removeItemAtPath:to error:nil];
-            } else {
-                NSString *copyError = nil;
-                if (!wq_copy_entry(from, to, &copyError))
-                    wq_log(@"backup recopy %@: %@", relative, copyError ?: @"failed");
-            }
-            [handled addObject:relative];
         }
     }
 }

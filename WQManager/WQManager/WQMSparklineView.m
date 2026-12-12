@@ -26,8 +26,10 @@
         _dot = [CAShapeLayer layer];
         for (CALayer *layer in @[_fill, _line, _dot]) [self.layer addSublayer:layer];
         _color = UIColor.secondaryLabelColor;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMSparklineView *view, __unused UITraitCollection *previous) { [view setNeedsLayout]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMSparklineView *view, __unused UITraitCollection *previous) { [view setNeedsLayout]; }];
+        }
     }
     return self;
 }

@@ -492,8 +492,10 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             [stack.bottomAnchor constraintEqualToAnchor:_capsule.bottomAnchor constant:-11],
             [_capsule.heightAnchor constraintGreaterThanOrEqualToConstant:58],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMContainerRowCell *cell, __unused UITraitCollection *previous) { [cell setNeedsLayout]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMContainerRowCell *cell, __unused UITraitCollection *previous) { [cell setNeedsLayout]; }];
+        }
     }
     return self;
 }

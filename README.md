@@ -33,6 +33,30 @@
 > [open an issue](https://github.com/hseons/WQManager/issues) — feedback is
 > welcome and helps make the app safer for everyone.
 
+## Two apps in this repository
+
+The Xcode project builds two apps from shared sources:
+
+- **WQManager** — worse_query, iOS 26.0+, App Group containers only.
+- **HD Manager** — hotd0g, iOS 16.0+, other apps' data containers, `/Media` and
+  `Mobile Documents`.
+
+Both use the same UI, backup format and restore verification, and can be
+installed side by side. Release assets keep the same layout, with the app name
+as the prefix:
+
+```text
+WQManager-<version>.ipa
+WQManager-<version>.ipa.sha256
+WQManager-<version>-dSYM.zip
+
+HDManager-<version>.ipa
+HDManager-<version>.ipa.sha256
+HDManager-<version>-dSYM.zip
+```
+
+HD Manager setup, signing and diagnostics: [README-HDMANAGER.md](README-HDMANAGER.md).
+
 ## What it does
 
 WQManager is built around three workflows:
@@ -520,7 +544,7 @@ public artwork to fetch.
 ## Requirements
 
 - Documented build environment: Xcode 27.2 with the iOS 27.2 SDK.
-- iOS 26.0+ deployment target.
+- iOS 26.0+ for WQManager, iOS 16.0+ for HD Manager.
 - A signing identity for device builds; the App Group entitlement
   `group.mumu.wqmanager` is required by both the app and the share extension.
 - For Xcode device builds, enabling App Groups requires a paid Apple Developer
@@ -570,7 +594,9 @@ validation, operation store persistence, backup archive/import validation.
 WQManager/
   WQManager.xcodeproj/           JSON Xcode project
   WQManager/                     main app sources
-    WQAccess.m                   App Group container queries + sandbox tokens
+    WQAccess.m                   container queries; worse_query or hotd0g dispatch
+    Hotd0gShim.m                 hotd0g XPC client (HDManager target only)
+    HDManager.entitlements       application-identifier for HD Manager
     WQLaunchServices.m           Launch Services display-name lookup
     WQMAppScanner.m              app enumeration and sizing
     WQMAppIconService.m          icon resolution, placeholder detection, remote fallback
@@ -586,6 +612,7 @@ WQManager/
     Base.lproj/, zh-Hans.lproj/, en.lproj/   storyboard + strings
   WQManagerShare/                share extension (.wqbackup inbox)
 tests/run_tests.sh               portable C/Objective-C safety tests
+scripts/sign_hdmanager_ldid.sh   HD Manager signing + release assets
 docs/                            architecture, building, FAQ, screenshots
 ```
 

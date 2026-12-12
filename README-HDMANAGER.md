@@ -1,0 +1,246 @@
+<h1 align="center">HD Manager</h1>
+
+<p align="center">
+  <strong>基于 hotd0g 沙盒逃逸的 iOS App 数据管理工具。支持 iOS 16.0 – 27.3 RC，无需越狱。</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/hseons/WQManager">github.com/hseons/WQManager</a>
+  &nbsp;·&nbsp;
+  <a href="README.md">WQManager</a> ·
+  <a href="docs/HDMANAGER-IMPL.md">实现说明</a> ·
+  <a href="SAFETY.md">安全</a> ·
+  <a href="DISCLAIMER.md">免责声明</a>
+</p>
+
+> HD Manager 与 Apple 无关。它能读取其他 App 的容器，完全依赖
+> [hotd0g](https://github.com/lostfnm/hotd0g)（Simon Münch，GPL-3.0）公开的
+> `siriactionsd` XPC 缺陷与 `PhotosFileProvider` 路径穿越。
+>
+> 读写其他 App 的数据有破坏风险。使用前先读 [SAFETY.md](SAFETY.md)，并对重要
+> 数据做独立备份。
+
+## 这是什么
+
+HD Manager 是 [WQManager](https://github.com/hseons/WQManager) 的第二个 target，访问层
+从 `worse_query` 换成 hotd0g。UI、备份格式、恢复校验、清理规则与 WQManager 一致，
+两个 App 可以共存，备份互读。
+
+与 WQManager 的区别：
+
+| | WQManager | HD Manager |
+|---|---|---|
+| 访问技术 | worse_query | hotd0g |
+| 覆盖 | App Group 容器 | App 数据容器、Media、Mobile Documents |
+| 最低系统 | iOS 26.0 | iOS 16.0 |
+| 签名要求 | App Group | bundle id 匹配 profile，或 ldid 带 entitlements |
+
+## hotd0g 怎么工作
+
+hotd0g 是 Simon Münch（lostfnm）公开的 iOS 沙盒逃逸，上游声明覆盖
+iOS 15.0 – 27.3 (RC)。HD Manager 用两条路线拿 sandbox extension：
+
+**PhotosFileProvider 路径穿越**：从 App Group 的 `File Provider Storage`
+出发，把 `../../../../Data/Application` 这类相对路径交给 FileProvider 解析，
+跳出 App Group 后通过 `resolveBookmarkData` 换到 token。`/Media` 同理。
+
+**siriactionsd XPC**：连接 `com.apple.siri.VoiceShortcuts.xpc`，用真实的
+`VCVoiceShortcutManagerXPCInterface` 调用 `getVoiceShortcuts` 和 bookmark
+解析。服务端的 `INHelperServiceAccessSpecifier` 只检查
+`application-identifier` 是否为 `<TEAM>.<bundle id>` 的合法形状，不要求私有
+entitlement。
+
+拿到的都是 `FPSandboxingURLWrapper`，`sandbox_extension_consume` 之后就是
+普通 POSIX 读写。实现细节见 [docs/HDMANAGER-IMPL.md](docs/HDMANAGER-IMPL.md)。
+
+## 下载
+
+Release 里与 WQManager 同一版本号发布，资产格式与 WQManager 一致：
+
+```text
+HDManager-<version>.ipa
+HDManager-<version>.ipa.sha256
+HDManager-<version>-dSYM.zip
+```
+
+例如 0.7.1：
+
+```text
+HDManager-0.7.1.ipa
+HDManager-0.7.1.ipa.sha256
+HDManager-0.7.1-dSYM.zip
+```
+
+`-dSYM.zip` 内含 `HDManager.app.dSYM` 和分享扩展的 `WQManagerShare.appex.dSYM`，
+用于崩溃符号化。
+
+## 安装
+
+支持 **iOS 16.0 – 27.3 RC**，无需 App Group；自签名时需确保 **Bundle ID 与描述文件 App ID 一致**，或使用 **SideStore / AltStore / LiveContainer** 安装。
+
+HD Manager 需要 hotd0g 的 XPC 连接。连接层检查 `application-identifier`，
+所以安装包必须带合法格式的 entitlements：`<TEAM>.<bundle id>`。
+
+### 方式一：开发者证书
+
+用 Xcode 或自己的开发者证书签名时，把 Bundle ID 改成描述文件的 App ID，
+`application-identifier` 会跟着变成 `<TEAM>.<profile 的 App ID>`。
+
+```text
+CFBundleIdentifier      = <profile 的 App ID>
+application-identifier  = <TEAM_ID>.<profile 的 App ID>
+```
+
+不需要 `com.apple.siri.VoiceShortcuts.xpc`。
+
+### 方式二：SideStore / AltStore / LiveContainer
+
+这三个工具会用自己的证书重签。重签后 Bundle ID 必须与描述文件的 App ID
+一致，否则 `application-identifier` 为空，hotd0g 连接会被拒
+（`CONNECTION_INTERRUPTED`）。
+
+装好后启动，日志应出现：
+
+```text
+grant: hotd0g opened /private/var/mobile/Containers/Data/Application
+```
+
+## 覆盖范围
+
+```text
+/private/var/mobile/Containers/Data/Application    读 + 写
+/private/var/mobile/Media                          读 + 写
+/private/var/mobile/Library/Mobile Documents       读
+/private/var/mobile/Containers/Shared/AppGroup     读
+```
+
+`Library` 的 inode 路线（`fid=`）在 27.0.1 上被拒，未打通。不涉及钥匙串、TCC
+和实时健康数据。
+
+## 能做什么
+
+1. **备份**：把 App 的 `Documents`、`Library`（可选 `tmp`）打包成带哈希的
+   `.wqbackup`。
+2. **恢复**：写回同一个 App，写前自动安全备份，写后哈希校验，失败回滚。
+3. **清理**：只删 `Library/Caches` 与 `tmp`，按目录勾选，确认后执行。
+4. **浏览**：按 App 查看容器、大文件、目录树、空间变化。
+
+所有数据在本机处理，没有账号、统计或云端。
+
+## 扫不出容器怎么排查
+
+按顺序看：
+
+```text
+1. 启动日志有没有 "connect: ok=true"
+   没有 -> XPC 没连上，先看 entitlements
+
+2. entitlements 里 application-identifier 是不是 <TEAM>.<bundle>
+   普通 ldid 签名默认不带这一项，必须用 scripts/sign_hdmanager_ldid.sh 签
+
+3. 有没有 "grant: hotd0g opened ..."
+   没有 -> 连接成功但 bookmark 解析被拒，看具体错误码
+
+4. 容器列表为空但日志正常
+   -> 当前系统把路径穿越修了，记录系统版本和 build
+```
+
+常见错误：
+
+| 日志 | 原因 |
+|---|---|
+| `CONNECTION_INTERRUPTED` | XPC 准入被拒，entitlements 缺失或格式不对 |
+| `no reply within 8s` | 连接建立但控制调用没回复，siriactionsd 状态异常 |
+| `NSPOSIXErrorDomain 1` | bookmark 解析被拒，路径不在允许范围 |
+| `listed 0 entries` | 授权成功但目录为空，目标 App 没数据 |
+
+## 构建
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project WQManager.xcodeproj \
+  -target HDManager -configuration Release -sdk iphoneos -arch arm64 \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+```
+
+产物：`build/Release-iphoneos/HDManager.app`
+
+### 打包发布（维护者）
+
+```sh
+./scripts/sign_hdmanager_ldid.sh <TEAM_ID>
+```
+
+脚本给发布包写 entitlements 并生成资产，不是面向普通用户的安装方式：
+
+```text
+1. 把 HDManager.entitlements 的 TEAM_ID 替换成参数
+2. ldid -S 签主 App 和扩展
+3. 打包 app 为 IPA，写 .sha256
+4. 打包 HDManager.app.dSYM 和 WQManagerShare.appex.dSYM 为 -dSYM.zip
+```
+
+产物：
+
+```text
+dist/HDManager-<version>.ipa
+dist/HDManager-<version>.ipa.sha256
+dist/HDManager-<version>-dSYM.zip
+```
+
+## 最低系统
+
+`IPHONEOS_DEPLOYMENT_TARGET = 16.0`。源码里 60+ 处 iOS 17/18/26 的 API 都加了
+`@available` 保护，低版本走降级：
+
+```text
+iOS 17  registerForTraitChanges -> 不注册
+        UITextItem              -> API_AVAILABLE(ios(17.0))
+        sceneCaptureState       -> 按未录制处理
+
+iOS 18  listCellConfiguration   -> clearConfiguration
+        headerConfiguration     -> groupedHeaderConfiguration
+        isTabBarHidden          -> 按未隐藏处理
+
+iOS 26  glassButtonConfiguration -> filledButtonConfiguration
+        UIGlassEffect            -> UIBlurEffectStyleSystemThinMaterial
+        hidesSharedBackground    -> 跳过
+        UIBarButtonItemBadge     -> 跳过
+        searchBarPlacement*      -> 跳过
+        UIScrollEdge*            -> 跳过
+        tabBarMinimizeBehavior   -> 跳过
+        UIBarButtonItemStyleProminent -> Plain
+```
+
+编译后零 `-Wunguarded-availability-new`。16/17 真机 UI 未完整验证。
+
+## 已验证
+
+```text
+iOS 27.0.1 / iPhone18,1 / 24A446
+  /Data/Application   read-write   listed 372 entries
+  /Media              read-write   listed 15 entries
+  /Mobile Documents   read         listed 178 entries
+  write probe         attempted=3 written=3 readback=3 removed=3 -> PASS
+
+iOS 17.x
+  可安装；ldid 未带 application-identifier 时扫不出容器
+```
+
+27.3 RC / 27.3 正式版尚未真机回归，代码里没有按系统版本分支的逻辑。
+
+## 安全
+
+- 清理只碰 `Library/Caches` 和 `tmp`
+- 恢复前做安全备份，失败回滚
+- 目标 App 运行中时拒绝备份、恢复和清理
+- 分享扩展只读
+
+## 许可
+
+HD Manager 以 GPL-3.0 发布，与 WQManager 和 hotd0g 一致。
+
+- hotd0g：Copyright (C) 2026 Simon Münch (lostfnm)，GPL-3.0
+- WQManager：Copyright (C) 2026 hseons，GPL-3.0
+
+上游归属与改编说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

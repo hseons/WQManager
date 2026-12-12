@@ -627,7 +627,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
 
     // The same switch, smaller, beside the title. It fades in as the one under
     // the overview scrolls up beneath the bar, and out again on the way back.
@@ -640,7 +640,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     [_dockedModeControl addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
     [_dockedModeControl.widthAnchor constraintEqualToConstant:156].active = YES;
     UIBarButtonItem *modeItem = [[UIBarButtonItem alloc] initWithCustomView:_dockedModeControl];
-    modeItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) modeItem.hidesSharedBackground = YES;
     item.leftBarButtonItems = @[titleItem, modeItem];
     _dockProgress = -1;
 
@@ -656,10 +656,13 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     _searchController.searchBar.placeholder = WQML(@"SEARCH_APPS", @"搜索 App");
     _searchController.searchBar.searchTextField.accessibilityIdentifier = @"backups.search.field";
     item.searchController = _searchController;
-    item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
-    item.searchBarPlacementAllowsToolbarIntegration = NO;
-    UIBarButtonItem *search = item.searchBarPlacementBarButtonItem;
-    search.accessibilityIdentifier = @"backups.search";
+    UIBarButtonItem *search = nil;
+    if (@available(iOS 26.0, *)) {
+        item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
+        item.searchBarPlacementAllowsToolbarIntegration = NO;
+        search = item.searchBarPlacementBarButtonItem;
+        search.accessibilityIdentifier = @"backups.search";
+    }
     if (@available(iOS 27.0, *)) {
         item.rightBarButtonItems = @[search];
     }

@@ -734,7 +734,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     item.leftBarButtonItem = titleItem;
 
     UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];

@@ -96,10 +96,12 @@ WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
             [_mark.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
             [_mark.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMCleanCheckView *view, __unused UITraitCollection *previous) {
-            [view applyState];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMCleanCheckView *view, __unused UITraitCollection *previous) {
+                        [view applyState];
+                    }];
+        }
         self.state = WQMCleanCheckOff;
     }
     return self;
@@ -202,10 +204,12 @@ WQMCleanCheckState WQMCleanItemCheckState(WQMCleanItem *item)
             [self.widthAnchor constraintEqualToConstant:diameter],
             [self.heightAnchor constraintEqualToConstant:diameter],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMCleanRingView *view, __unused UITraitCollection *previous) {
-            [view applyColors];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMCleanRingView *view, __unused UITraitCollection *previous) {
+                        [view applyColors];
+                    }];
+        }
         [self applyColors];
     }
     return self;

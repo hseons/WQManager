@@ -192,8 +192,10 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
             [self.heightAnchor constraintGreaterThanOrEqualToConstant:56],
         ]];
         [self updateFonts];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMAppsTile *tile, __unused UITraitCollection *previous) { [tile updateColors]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMAppsTile *tile, __unused UITraitCollection *previous) { [tile updateColors]; }];
+        }
         [self updateColors];
     }
     return self;
@@ -359,8 +361,14 @@ static NSString *WQMAppsUsedOfTotal(unsigned long long used, unsigned long long 
 /// soft grey on the white card for the other.
 - (UIButton *)iconButtonWithSymbol:(NSString *)symbol primary:(BOOL)primary
 {
-    UIButtonConfiguration *round = primary ? [UIButtonConfiguration glassButtonConfiguration]
-                                           : [UIButtonConfiguration plainButtonConfiguration];
+    UIButtonConfiguration *round;
+    if (@available(iOS 26.0, *)) {
+        round = primary ? [UIButtonConfiguration glassButtonConfiguration]
+                        : [UIButtonConfiguration plainButtonConfiguration];
+    } else {
+        round = primary ? [UIButtonConfiguration filledButtonConfiguration]
+                        : [UIButtonConfiguration plainButtonConfiguration];
+    }
     round.image = [UIImage systemImageNamed:symbol];
     round.preferredSymbolConfigurationForImage =
         [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];

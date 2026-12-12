@@ -322,8 +322,10 @@
         export.accessibilityIdentifier = @"container.browser.export";
         self.navigationItem.rightBarButtonItems = @[trash, export];
     } else {
+        UIBarButtonItemStyle exportStyle = UIBarButtonItemStylePlain;
+        if (@available(iOS 26.0, *)) exportStyle = UIBarButtonItemStyleProminent;
         UIBarButtonItem *export = [[UIBarButtonItem alloc]
-            initWithTitle:exportTitle style:UIBarButtonItemStyleProminent
+            initWithTitle:exportTitle style:exportStyle
                    target:self action:@selector(exportSelection)];
         export.enabled = count > 0 && !self.exporting;
         export.accessibilityIdentifier = @"container.browser.export";
@@ -384,9 +386,11 @@
         : WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站");
     // A symbol instead of a long title: two text items in an editing bar push
     // the destructive action into the overflow menu, where it is easy to miss.
+    UIBarButtonItemStyle trashStyle = UIBarButtonItemStylePlain;
+    if (@available(iOS 26.0, *)) trashStyle = UIBarButtonItemStyleProminent;
     UIBarButtonItem *item = [[UIBarButtonItem alloc]
         initWithImage:[UIImage systemImageNamed:@"trash"]
-                style:UIBarButtonItemStyleProminent
+                style:trashStyle
                target:self
                action:@selector(confirmMoveSelectionToTrash)];
     item.tintColor = WQMTheme.dangerColor;

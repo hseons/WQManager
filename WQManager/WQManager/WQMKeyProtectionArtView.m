@@ -196,7 +196,9 @@ static NSArray<UIBezierPath *> *WQMFingerprintRidges(void)
     for (CALayer *layer in @[_shackle, _body, _keyhole]) [_lock addSublayer:layer];
     [_stage addSublayer:_lock];
 
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(applyColors)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(applyColors)];
+    }
     [self applyColors];
     return self;
 }

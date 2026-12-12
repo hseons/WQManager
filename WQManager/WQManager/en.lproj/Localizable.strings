@@ -413,6 +413,7 @@
 "CREDITS_MAINTENANCE_SECTION" = "Interface and maintenance";
 "CREDITS_REFERENCE_SECTION" = "Design and workflow references";
 "CREDITS_ROLE_GESTALTX" = "Reference for the about page, license presentation, and bilingual docs";
+"CREDITS_ROLE_HOTD0G" = "siriactionsd XPC and PhotosFileProvider sandbox escape";
 "CREDITS_ROLE_JOIHOUSE" = "Interface redesign and day-to-day maintenance";
 "CREDITS_ROLE_KAMUI" = "Reference for container enumeration using fsgetpath";
 "CREDITS_ROLE_WORSE_QUERY" = "Sandbox-extension technique behind WQManager's container access";

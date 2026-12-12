@@ -70,10 +70,12 @@ static NSString *WQMLoadProfileName(WQMLoadProfile profile)
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
     // A CGColor is fixed when it is read: take it again when the appearance changes.
-    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
-        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
-    }];
+    if (@available(iOS 17.0, *)) {
+        [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                  withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+                view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+            }];
+    }
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -543,7 +545,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     item.leftBarButtonItem = titleItem;
     // The pages pushed from here keep the plain title in their back button.
     item.backButtonTitle = self.title;
@@ -726,7 +728,12 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
 {
     if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
     UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
-    UIListContentConfiguration *content = [UIListContentConfiguration headerConfiguration];
+    UIListContentConfiguration *content;
+    if (@available(iOS 18.0, *)) {
+        content = [UIListContentConfiguration headerConfiguration];
+    } else {
+        content = [UIListContentConfiguration groupedHeaderConfiguration];
+    }
     content.text = [self tableView:tableView titleForHeaderInSection:section];
     content.textProperties.font = WQMScaledFont(13.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26);
     content.textProperties.color = UIColor.secondaryLabelColor;

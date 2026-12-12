@@ -35,7 +35,13 @@
 {
     self = [super initWithFrame:frame];
     if (self) {
-        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:[UIGlassEffect new]];
+        UIVisualEffect *effect;
+        if (@available(iOS 26.0, *)) {
+            effect = [UIGlassEffect new];
+        } else {
+            effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
+        }
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
         glass.layer.cornerRadius = 18;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
         glass.clipsToBounds = YES;
@@ -118,10 +124,12 @@ static const CGFloat kWQMCleanFadeLead = 32;
     if (self) {
         self.userInteractionEnabled = NO;
         self.isAccessibilityElement = NO;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMCleanerBottomFade *view, __unused UITraitCollection *previous) {
-            [view applyColors];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMCleanerBottomFade *view, __unused UITraitCollection *previous) {
+                        [view applyColors];
+                    }];
+        }
         [self applyColors];
     }
     return self;
@@ -338,13 +346,13 @@ typedef NS_ENUM(NSInteger, WQMCleanStage) {
     title.font = WQMScaledFont(20, UIFontWeightSemibold, UIFontTextStyleTitle3, 28);
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     // The summary docks beside the title as the overview scrolls away.
     _titleSummary = [WQMCleanerTitleSummary new];
     _titleSummary.alpha = 0;
     _titleSummary.accessibilityElementsHidden = YES;
     UIBarButtonItem *summaryItem = [[UIBarButtonItem alloc] initWithCustomView:_titleSummary];
-    summaryItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) summaryItem.hidesSharedBackground = YES;
     item.leftBarButtonItems = @[titleItem, summaryItem];
 
     UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
