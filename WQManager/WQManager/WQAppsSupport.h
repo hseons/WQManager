@@ -50,10 +50,12 @@ static inline unsigned long long WQMAppsSupportTreeSize(NSString * _Nullable pat
     unsigned long long total = 0;
     NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:path];
     for (NSString *relative in enumerator) {
-        (void)relative;
-        NSDictionary *attributes = [enumerator fileAttributes];
-        if ([attributes[NSFileType] isEqual:NSFileTypeRegular]) {
-            total += [attributes[NSFileSize] unsignedLongLongValue];
+        @autoreleasepool {
+            (void)relative;
+            NSDictionary *attributes = [enumerator fileAttributes];
+            if ([attributes[NSFileType] isEqual:NSFileTypeRegular]) {
+                total += [attributes[NSFileSize] unsignedLongLongValue];
+            }
         }
     }
     return total;
@@ -123,31 +125,39 @@ static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkip
             return NO;
         }];
     NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    // Retain errors across each pool, then write back to the caller outside it.
+    NSString *failure = nil;
     for (NSURL *item in enumerator) {
-        if (progress.cancelled) return nil;
-        NSArray<NSString *> *components = item.pathComponents;
-        NSUInteger depth = enumerator.level;
-        if (!depth || depth >= components.count) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
-            return nil;
+        @autoreleasepool {
+            if (progress.cancelled) return nil;
+            NSArray<NSString *> *components = item.pathComponents;
+            NSUInteger depth = enumerator.level;
+            if (!depth || depth >= components.count) {
+                failure = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+                break;
+            }
+            // Sockets, pipes and device nodes are left out of backups (WQMFileCopy.h), so every
+            // listing, digest and content signature leaves them out too.
+            NSString *type = nil;
+            [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
+            NSRange relative = NSMakeRange(components.count - depth, depth);
+            NSString *relativePath = [[components subarrayWithRange:relative] componentsJoinedByString:@"/"];
+            if (depth == 1 && [excludedTop containsObject:relativePath]) {
+                [enumerator skipDescendants];
+                continue;
+            }
+            if ([type isEqualToString:NSURLFileResourceTypeSocket] || [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
+                [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] || [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) {
+                NSString *parent = relativePath.stringByDeletingLastPathComponent;
+                skippedCounts[parent] = @(skippedCounts[parent].unsignedIntegerValue + 1);
+                continue;
+            }
+            [paths addObject:relativePath];
         }
-        // Sockets, pipes and device nodes are left out of backups (WQMFileCopy.h), so every
-        // listing, digest and content signature leaves them out too.
-        NSString *type = nil;
-        [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
-        NSRange relative = NSMakeRange(components.count - depth, depth);
-        NSString *relativePath = [[components subarrayWithRange:relative] componentsJoinedByString:@"/"];
-        if (depth == 1 && [excludedTop containsObject:relativePath]) {
-            [enumerator skipDescendants];
-            continue;
-        }
-        if ([type isEqualToString:NSURLFileResourceTypeSocket] || [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
-            [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] || [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) {
-            NSString *parent = relativePath.stringByDeletingLastPathComponent;
-            skippedCounts[parent] = @(skippedCounts[parent].unsignedIntegerValue + 1);
-            continue;
-        }
-        [paths addObject:relativePath];
+    }
+    if (failure) {
+        if (errorOut) *errorOut = failure;
+        return nil;
     }
     if (!enumerator || scanError) {
         if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
@@ -210,43 +220,50 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
 
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
+    NSString *failure = nil;
     for (NSString *relative in relativePaths) {
-        NSString *item = [path stringByAppendingPathComponent:relative];
-        struct stat itemStat;
-        if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect %@", relative];
-            return nil;
-        }
-        unsigned type = (unsigned)(itemStat.st_mode & S_IFMT);
-        const char *name = relative.UTF8String;
-        NSUInteger nameLength = name ? strlen(name) : 0;
-        if (!name) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot encode %@", relative];
-            return nil;
-        }
-        uint8_t tag = includeIdentity ? 'I' : 'S';
-        CC_SHA256_Update(&ctx, &tag, 1);
-        WQAppsSupportHashBlob(&ctx, name, nameLength);
-        WQAppsSupportHashU64(&ctx, type);
-        WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & 07777));
-        if (includeIdentity) {
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ino);
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_size);
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_mtimespec.tv_sec);
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_mtimespec.tv_nsec);
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ctimespec.tv_sec);
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ctimespec.tv_nsec);
-        } else if (type == S_IFREG) {
-            WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_size);
-        } else if (type == S_IFLNK) {
-            char target[PATH_MAX];
-            ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
-            if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
-                if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
-                return nil;
+        @autoreleasepool {
+            NSString *item = [path stringByAppendingPathComponent:relative];
+            struct stat itemStat;
+            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+                failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
+                break;
             }
-            WQAppsSupportHashBlob(&ctx, target, (NSUInteger)length);
+            unsigned type = (unsigned)(itemStat.st_mode & S_IFMT);
+            const char *name = relative.UTF8String;
+            NSUInteger nameLength = name ? strlen(name) : 0;
+            if (!name) {
+                failure = [NSString stringWithFormat:@"Cannot encode %@", relative];
+                break;
+            }
+            uint8_t tag = includeIdentity ? 'I' : 'S';
+            CC_SHA256_Update(&ctx, &tag, 1);
+            WQAppsSupportHashBlob(&ctx, name, nameLength);
+            WQAppsSupportHashU64(&ctx, type);
+            WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & 07777));
+            if (includeIdentity) {
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ino);
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_size);
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_mtimespec.tv_sec);
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_mtimespec.tv_nsec);
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ctimespec.tv_sec);
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_ctimespec.tv_nsec);
+            } else if (type == S_IFREG) {
+                WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_size);
+            } else if (type == S_IFLNK) {
+                char target[PATH_MAX];
+                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
+                    failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
+                    break;
+                }
+                WQAppsSupportHashBlob(&ctx, target, (NSUInteger)length);
+            }
         }
+    }
+    if (failure) {
+        if (errorOut) *errorOut = failure;
+        return nil;
     }
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256_Final(digest, &ctx);
@@ -297,50 +314,57 @@ static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSStr
     CC_SHA256_Init(&identityCtx);
     CC_SHA256_Init(&shapeCtx);
     unsigned long long total = 0;
+    NSString *failure = nil;
     for (NSString *relative in relativePaths) {
-        NSString *item = [path stringByAppendingPathComponent:relative];
-        struct stat itemStat;
-        if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect %@", relative];
-            return NO;
-        }
-        uint64_t itemType = (uint64_t)(itemStat.st_mode & S_IFMT);
-        const char *name = relative.UTF8String;
-        NSUInteger nameLength = name ? strlen(name) : 0;
-        if (!name) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot encode %@", relative];
-            return NO;
-        }
-
-        uint8_t identityTag = 'I';
-        CC_SHA256_Update(&identityCtx, &identityTag, 1);
-        WQAppsSupportHashBlob(&identityCtx, name, nameLength);
-        WQAppsSupportHashU64(&identityCtx, itemType);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)(itemStat.st_mode & 07777));
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ino);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_size);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_mtimespec.tv_sec);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_mtimespec.tv_nsec);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ctimespec.tv_sec);
-        WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ctimespec.tv_nsec);
-
-        uint8_t shapeTag = 'S';
-        CC_SHA256_Update(&shapeCtx, &shapeTag, 1);
-        WQAppsSupportHashBlob(&shapeCtx, name, nameLength);
-        WQAppsSupportHashU64(&shapeCtx, itemType);
-        WQAppsSupportHashU64(&shapeCtx, (uint64_t)(itemStat.st_mode & 07777));
-        if (itemType == S_IFREG) {
-            WQAppsSupportHashU64(&shapeCtx, (uint64_t)itemStat.st_size);
-            total += (unsigned long long)itemStat.st_size;
-        } else if (itemType == S_IFLNK) {
-            char target[PATH_MAX];
-            ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
-            if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
-                if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
-                return NO;
+        @autoreleasepool {
+            NSString *item = [path stringByAppendingPathComponent:relative];
+            struct stat itemStat;
+            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+                failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
+                break;
             }
-            WQAppsSupportHashBlob(&shapeCtx, target, (NSUInteger)length);
+            uint64_t itemType = (uint64_t)(itemStat.st_mode & S_IFMT);
+            const char *name = relative.UTF8String;
+            NSUInteger nameLength = name ? strlen(name) : 0;
+            if (!name) {
+                failure = [NSString stringWithFormat:@"Cannot encode %@", relative];
+                break;
+            }
+
+            uint8_t identityTag = 'I';
+            CC_SHA256_Update(&identityCtx, &identityTag, 1);
+            WQAppsSupportHashBlob(&identityCtx, name, nameLength);
+            WQAppsSupportHashU64(&identityCtx, itemType);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)(itemStat.st_mode & 07777));
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ino);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_size);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_mtimespec.tv_sec);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_mtimespec.tv_nsec);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ctimespec.tv_sec);
+            WQAppsSupportHashU64(&identityCtx, (uint64_t)itemStat.st_ctimespec.tv_nsec);
+
+            uint8_t shapeTag = 'S';
+            CC_SHA256_Update(&shapeCtx, &shapeTag, 1);
+            WQAppsSupportHashBlob(&shapeCtx, name, nameLength);
+            WQAppsSupportHashU64(&shapeCtx, itemType);
+            WQAppsSupportHashU64(&shapeCtx, (uint64_t)(itemStat.st_mode & 07777));
+            if (itemType == S_IFREG) {
+                WQAppsSupportHashU64(&shapeCtx, (uint64_t)itemStat.st_size);
+                total += (unsigned long long)itemStat.st_size;
+            } else if (itemType == S_IFLNK) {
+                char target[PATH_MAX];
+                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
+                    failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
+                    break;
+                }
+                WQAppsSupportHashBlob(&shapeCtx, target, (NSUInteger)length);
+            }
         }
+    }
+    if (failure) {
+        if (errorOut) *errorOut = failure;
+        return NO;
     }
 
     unsigned char identityDigest[CC_SHA256_DIGEST_LENGTH];
@@ -426,77 +450,86 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
 
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
-    uint8_t buffer[65536];
+    // Keep the allocation and read capacity together; sizeof(buffer) would be a pointer size.
+    NSMutableData *readBuffer = [NSMutableData dataWithLength:64 * 1024];
+    void *buffer = readBuffer.mutableBytes;
+    NSString *failure = nil;
     for (NSString *relative in relativePaths) {
-        if (progress.cancelled) return nil;
-        NSString *item = [path stringByAppendingPathComponent:relative];
-        struct stat itemStat;
-        if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect %@", relative];
-            return nil;
-        }
-        const char *name = relative.UTF8String;
-        if (!name) {
-            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot encode %@", relative];
-            return nil;
-        }
-        uint8_t tag = 'C';
-        CC_SHA256_Update(&ctx, &tag, 1);
-        WQAppsSupportHashBlob(&ctx, name, strlen(name));
-        WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & S_IFMT));
-        WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & 07777));
-        WQAppsSupportHashU64(&ctx, WQAppsSupportListedSize(&itemStat, relative, skipped));
-        if (S_ISREG(itemStat.st_mode)) {
-            int fd = open(item.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-            if (fd < 0) {
-                if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot read %@", relative];
-                return nil;
+        @autoreleasepool {
+            if (progress.cancelled) return nil;
+            NSString *item = [path stringByAppendingPathComponent:relative];
+            struct stat itemStat;
+            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+                failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
+                break;
             }
-            struct stat after;
-            BOOL ok = fstat(fd, &after) == 0 && S_ISREG(after.st_mode) &&
-                after.st_dev == itemStat.st_dev && after.st_ino == itemStat.st_ino;
-            int readError = 0;
-            for (;;) {
-                if (progress.cancelled) { close(fd); return nil; }
-                if (!ok) break;
-                ssize_t n = read(fd, buffer, sizeof(buffer));
-                if (n < 0) {
-                    if (errno == EINTR) continue;
-                    readError = errno;
-                    ok = NO;
+            const char *name = relative.UTF8String;
+            if (!name) {
+                failure = [NSString stringWithFormat:@"Cannot encode %@", relative];
+                break;
+            }
+            uint8_t tag = 'C';
+            CC_SHA256_Update(&ctx, &tag, 1);
+            WQAppsSupportHashBlob(&ctx, name, strlen(name));
+            WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & S_IFMT));
+            WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & 07777));
+            WQAppsSupportHashU64(&ctx, WQAppsSupportListedSize(&itemStat, relative, skipped));
+            if (S_ISREG(itemStat.st_mode)) {
+                int fd = open(item.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+                if (fd < 0) {
+                    failure = [NSString stringWithFormat:@"Cannot read %@", relative];
                     break;
                 }
-                if (n == 0) break;
-                CC_SHA256_Update(&ctx, buffer, (CC_LONG)n);
-                if (consumeBytes) consumeBytes((unsigned long long)n);
+                struct stat after;
+                BOOL ok = fstat(fd, &after) == 0 && S_ISREG(after.st_mode) &&
+                    after.st_dev == itemStat.st_dev && after.st_ino == itemStat.st_ino;
+                int readError = 0;
+                for (;;) {
+                    if (progress.cancelled) { close(fd); return nil; }
+                    if (!ok) break;
+                    ssize_t n = read(fd, buffer, readBuffer.length);
+                    if (n < 0) {
+                        if (errno == EINTR) continue;
+                        readError = errno;
+                        ok = NO;
+                        break;
+                    }
+                    if (n == 0) break;
+                    CC_SHA256_Update(&ctx, buffer, (CC_LONG)n);
+                    if (consumeBytes) consumeBytes((unsigned long long)n);
+                }
+                struct stat finalStat;
+                if (ok && (fstat(fd, &finalStat) != 0 ||
+                           finalStat.st_size != itemStat.st_size ||
+                           finalStat.st_mtimespec.tv_sec != itemStat.st_mtimespec.tv_sec ||
+                           finalStat.st_mtimespec.tv_nsec != itemStat.st_mtimespec.tv_nsec ||
+                           finalStat.st_ctimespec.tv_sec != itemStat.st_ctimespec.tv_sec ||
+                           finalStat.st_ctimespec.tv_nsec != itemStat.st_ctimespec.tv_nsec)) ok = NO;
+                int err = errno;
+                close(fd);
+                if (!ok) {
+                    // A read that failed is not a file that changed: say which, with the
+                    // system's reason, so a refused read is not mistaken for a busy app.
+                    failure = readError
+                        ? [NSString stringWithFormat:@"Cannot read %@ (%s)", relative, strerror(readError)]
+                        : [NSString stringWithFormat:@"%@ changed while it was read", relative];
+                    errno = readError ?: err;
+                    break;
+                }
+            } else if (S_ISLNK(itemStat.st_mode)) {
+                char target[PATH_MAX];
+                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
+                    failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
+                    break;
+                }
+                WQAppsSupportHashBlob(&ctx, target, (NSUInteger)length);
             }
-            struct stat finalStat;
-            if (ok && (fstat(fd, &finalStat) != 0 ||
-                       finalStat.st_size != itemStat.st_size ||
-                       finalStat.st_mtimespec.tv_sec != itemStat.st_mtimespec.tv_sec ||
-                       finalStat.st_mtimespec.tv_nsec != itemStat.st_mtimespec.tv_nsec ||
-                       finalStat.st_ctimespec.tv_sec != itemStat.st_ctimespec.tv_sec ||
-                       finalStat.st_ctimespec.tv_nsec != itemStat.st_ctimespec.tv_nsec)) ok = NO;
-            int err = errno;
-            close(fd);
-            if (!ok) {
-                // A read that failed is not a file that changed: say which, with the
-                // system's reason, so a refused read is not mistaken for a busy app.
-                if (errorOut) *errorOut = readError
-                    ? [NSString stringWithFormat:@"Cannot read %@ (%s)", relative, strerror(readError)]
-                    : [NSString stringWithFormat:@"%@ changed while it was read", relative];
-                errno = readError ?: err;
-                return nil;
-            }
-        } else if (S_ISLNK(itemStat.st_mode)) {
-            char target[PATH_MAX];
-            ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
-            if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
-                if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
-                return nil;
-            }
-            WQAppsSupportHashBlob(&ctx, target, (NSUInteger)length);
         }
+    }
+    if (failure) {
+        if (errorOut) *errorOut = failure;
+        return nil;
     }
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256_Final(digest, &ctx);
