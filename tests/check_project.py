@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'WQManager' / 'WQManager'
+SOURCE = ROOT / 'HDManager'
 
 def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
@@ -25,7 +25,7 @@ for language in ('en', 'zh-Hans'):
     assert len(keys) == len(set(keys)), f'duplicate keys: {language}'
     strings[language] = set(keys)
 assert strings['en'] == strings['zh-Hans'], f'localization mismatch: {strings["en"] ^ strings["zh-Hans"]}'
-for path in list(SOURCE.glob('*.plist')) + list(SOURCE.glob('*.entitlements')) + list((ROOT / 'WQManager/WQManagerShare').glob('*.plist')) + list((ROOT / 'WQManager/WQManagerShare').glob('*.entitlements')):
+for path in list(SOURCE.glob('*.plist')) + list(SOURCE.glob('*.entitlements')) + list((ROOT / 'WQManagerShare').glob('*.plist')) + list((ROOT / 'WQManagerShare').glob('*.entitlements')):
     run('plutil', '-lint', str(path))
 # WQML supports Objective-C adjacent string literals; keys themselves are literal.
 used = set()

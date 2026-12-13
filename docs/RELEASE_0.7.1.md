@@ -1,111 +1,151 @@
-# WQManager 0.7.1
+# HD Manager 0.7.1
 
-更快！更安全！更丝滑！
+HD Manager 首个版本。同一套 UI、备份格式和恢复校验，访问层换成 hotd0g，
+可以读写其他 App 的数据容器，最低支持 iOS 16.0。
 
-0.7.1 加入备份加密，扫描大幅提速，设置页重新分组。
+## hotd0g 是什么
 
-## 备份加密
+[hotd0g](https://github.com/lostfnm/hotd0g) 是 Simon Münch（lostfnm）公开的
+iOS 沙盒逃逸，上游声明覆盖 iOS 15.0 – 27.3 (RC)。HD Manager 用它的两条路线：
 
-- 备份默认加密，只有这台手机能打开；选择不加密需要多确认几步。
-- 多一道保护：可开启「打开加密备份前验证」：面容 ID、触控 ID 或锁屏密码。
-- 加密备份支持浏览、预览、找回单个文件、对比和校验。
-- 未加密的旧备份可以改为加密。
-- 批量备份开始前选择一次是否加密。
+**一、PhotosFileProvider 路径穿越**
 
-## 恢复密码
+App 自己的 App Group 里有一个 `File Provider Storage` 目录。把
+`File Provider Storage/../../../../Data/Application` 这样的相对路径交给
+FileProvider 解析，就能跳出 App Group，落到其他 App 的容器上，再通过
+`resolveBookmarkData` 换到 sandbox extension token。`/Media` 用同样的方式
+往上跳。
 
-- 密钥丢失后（换签名重装、钥匙串被清空、换手机），用恢复密码找回加密备份。
-- 第一份加密备份完成后提示设置，可在设置 › 备份加密里修改或移除。
+**二、siriactionsd XPC（`com.apple.siri.VoiceShortcuts.xpc`）**
 
-## 导出与 Wi‑Fi 迁移
+App 连上这个 XPC 服务后，用真实的 `VCVoiceShortcutManagerXPCInterface` 调用
+`getVoiceShortcuts` 和 bookmark 解析接口。服务端的
+`INHelperServiceAccessSpecifier` 只检查调用方签名里的
+`application-identifier` 是否是 `<TEAM>.<bundle id>` 的合法形状，
+不要求私有 entitlement `com.apple.siri.VoiceShortcuts.xpc`。
 
-- 导出时可设密码，导入时输入；密码错误不会导入任何内容。
-- Wi‑Fi 迁移全程加密，密钥在二维码里，只有扫码的手机能解开。
-- 录屏、投屏时隐藏二维码，截屏后提醒不要外传。
+两条路线拿到的都是 `FPSandboxingURLWrapper`，`sandbox_extension_consume`
+之后就是普通 POSIX 读写。
 
-## 备份存储
+在 iOS 27.0.1 / iPhone18,1 / 24A446 上实测：
 
-- 备份移到 App 自己的文件夹，默认不在「文件」App 里显示，也不进 iCloud 和电脑备份；可在设置 › 备份存储里打开。
-- 从 0.7.0 升级时自动迁移原有的备份、回收站和记录。
+```text
+/Data/Application   read-write   listed 372 entries
+/Media              read-write   listed 15 entries
+/Mobile Documents   read         listed 178 entries
+write probe         attempted=3 written=3 readback=3 removed=3 -> PASS
+```
 
-## 备份与恢复
+## 覆盖范围
 
-- 备份和恢复各改为一张流程面板，分步显示进度。
-- 每个 App 的备份按时间线排列，新增备份详情页。
-- 恢复前完整核对备份，失败时可退回恢复前的数据。
-- 批量备份的进度与结果页改版。
-- 备份时数据持续变化，会提示检查 App 是否仍在运行。
+```text
+/private/var/mobile/Containers/Data/Application    读 + 写
+/private/var/mobile/Media                          读 + 写
+/private/var/mobile/Library/Mobile Documents       读
+/private/var/mobile/Containers/Shared/AppGroup     读
+```
 
-## 性能
+不涉及钥匙串、TCC 和实时健康数据。`Library` 的 inode 路线（`fid=`）在
+27.0.1 上被拒，未打通。
 
-- 首页扫描：大幅提升。
-- 大文件首次打开：大幅提升。
-- 再次打开和搜文件：大幅提升。
+## 安装
 
-## 设置
+支持 **iOS 16.0 – 27.3 RC**，无需 App Group；自签名时需确保 **Bundle ID 与描述文件 App ID 一致**，或使用 **SideStore / AltStore / LiveContainer** 安装。
 
-- 设置分为备份、安全、应用、存储与清理、关于五组。
-- 新增「备份加密」页：密钥状态、打开前验证、恢复密码、重置密钥。
-- 「App 索引」与清除合并为一行；「检测更新」改为版本号旁的按钮。
+安装包必须带 `application-identifier = <TEAM>.<bundle id>`。缺这一项时，
+XPC 会返回 `CONNECTION_INTERRUPTED`，App 能启动但扫不出任何容器。
 
-## 其他
+### 方式一：开发者证书
 
-- 清理页的「全选」与「清空选择」合并为一个开关。
-- 应用图标在各页面显示一致。
+用 Xcode 或自己的开发者证书签名时，把 Bundle ID 改成描述文件的 App ID：
 
-## 修复
+```text
+CFBundleIdentifier      = <profile 的 App ID>
+application-identifier  = <TEAM_ID>.<profile 的 App ID>
+```
 
-- 修复了删除备份被打断时留下半截备份的问题。
-- 修复了选 App 时滑动卡顿的问题。
-- 修复了个别特殊文件导致整份备份失败的问题。
-- 修复了文件名含韩文、日文或带重音字母时备份少文件、恢复被拒的问题。
-- 修复了恢复快速备份时误报「目标 Library 在安全备份后发生变化」的问题。
-- 修复了误报「1 个受限」的问题。
-- 修复了首页工具按钮红点点开后不消失的问题。
-- 修复了打开 App 时误弹「有操作正在进行」的问题。
+例如描述文件是 `ABCDE12345.com.example.hdmanager`，就把 App 的 Bundle ID
+改成 `com.example.hdmanager`，签名后 `application-identifier` 会自动变成
+`ABCDE12345.com.example.hdmanager`。
 
-## 升级须知
+不需要 `com.apple.siri.VoiceShortcuts.xpc` 这个私有 entitlement。
 
-- Wi‑Fi 迁移要求两台手机都是 0.7.1 或更高版本。
-- 升级后不要装回 0.7.0：旧版打不开加密备份，也找不到新的备份位置。
-- 删除 WQManager 会同时删除备份；换手机请用 Wi‑Fi 迁移或带密码导出。
-- 恢复密码和导出密码无法找回。
-## 反馈
+### 方式二：SideStore / AltStore / LiveContainer
 
-遇到问题或有建议，欢迎到 [GitHub Issues](https://github.com/hseons/WQManager/issues)
-提出。请附系统版本、操作步骤和截图。
+这三个工具会用自己的证书重签。重签后 Bundle ID 必须与描述文件的 App ID
+一致，否则 `application-identifier` 为空，hotd0g 连接会被拒
+（`CONNECTION_INTERRUPTED`）。
 
----
+## 装好之后怎么确认
 
-下面是给开发者和参与发布的人看的。
+启动后看日志，应该出现：
 
-## 给开发者
+```text
+connect: ok=true
+grant: hotd0g opened /private/var/mobile/Containers/Data/Application
+```
 
-- 版本 0.7.1，构建 10（0.7.0 是 9），发布日期 2026-12-10。标签应为 v0.7.1。
-- 代码在本地分支 `pre-release/0.7.1`，还没有推送。
-- 加密只用系统自带的算法库，没有自己设计算法。密钥怎么存、备份长什么样、恢复怎么走，见
-  `docs/BACKUP_ENCRYPTION_PLAN.md`。
-- 扫描怎么变快的，见 `docs/SCAN_INDEX_PLAN.md`。
-- 备份、恢复日志、回收站都搬到了 `Library/Application Support/WQManager`。
-- 样例数据改用泛指的名称和 `com.example.*` 包名，仓库里不再出现具体的第三方 App。
+没有第一行，是签名或 entitlements 的问题；有第一行、没有第二行，是 bookmark
+解析被拒，记录系统版本和错误码。
 
-## 验证到哪一步了
+常见错误：
 
-| 项目 | 结果 |
+| 日志 | 原因 |
 |---|---|
-| 单元测试（46 个程序） | 全部通过 |
-| 真机架构编译（Debug、Release） | 通过，没有警告 |
-| 界面测试（58 个用例，模拟器） | 全部通过 |
-| 项目自检脚本 | 通过 |
-| 真机 | 最新的包已在真机上测过，没有发现问题 |
+| `CONNECTION_INTERRUPTED` | XPC 准入被拒，`application-identifier` 缺失或格式不对 |
+| `no reply within 8s` | 连接建立但控制调用没回复 |
+| `NSPOSIXErrorDomain 1` | bookmark 解析被拒，路径不在允许范围 |
+| `listed 0 entries` | 授权成功但目标 App 没数据 |
 
-## 发布前还要做的
+## 与 WQManager 的关系
 
-- 在真机上再确认三件事：
-  - 让密钥丢失一次，用恢复密码把加密备份找回来。
-  - 从更早的测试包升级后，原来的加密备份照常能打开。
-  - 用同一种方式签名装两份 WQManager，互不影响。
-- 在常见问题和安全说明里写明：用同一种方式签名安装的其他 App 有可能读到加密用的密钥，开启
-  「打开前验证」可以挡住它们。
-- 代码复核还没看完：恢复、备份的主流程和各个页面还没有逐行读过。
-- 发布包生成后，在这里补上安装包和符号文件的校验信息。
+两个 App 在同一仓库构建，可以同时安装，备份互读。
+
+| | WQManager | HD Manager |
+|---|---|---|
+| 访问技术 | worse_query | hotd0g |
+| 覆盖 | App Group 容器 | App 数据容器、Media、Mobile Documents |
+| 最低系统 | iOS 26.0 | iOS 16.0 |
+| 签名要求 | App Group | bundle id 匹配 profile，或 ldid 带 entitlements |
+
+HD Manager 只走 hotd0g，不会回落到 worse_query。拿不到 token 就是失败。
+
+## 已验证与限制
+
+```text
+iOS 27.0.1 / iPhone18,1 / 24A446   全部路线通过
+iOS 17.x                           可安装；签名缺 application-identifier 时扫不出容器
+```
+
+- 27.3 RC / 27.3 正式版尚未真机回归。代码里没有按系统版本分支的逻辑。
+- iOS 16 / 17 的降级 UI 编译通过，未完整实测。
+- 目标 App 运行中时拒绝备份、恢复和清理；分享扩展只读。
+
+## 维护者：ldid 打包
+
+```sh
+./scripts/sign_hdmanager_ldid.sh <TEAM_ID>
+```
+
+脚本给发布包写 entitlements，产出 IPA、`.sha256` 和 `-dSYM.zip`，不是面向
+普通用户的安装方式。
+
+## 发布资产
+
+```text
+HDManager-0.7.1.ipa
+HDManager-0.7.1.ipa.sha256
+HDManager-0.7.1-dSYM.zip
+```
+
+`-dSYM.zip` 内含 `HDManager.app.dSYM` 和 `WQManagerShare.appex.dSYM`，用于
+崩溃符号化。
+
+## 许可
+
+GPL-3.0。
+
+- hotd0g：Copyright (C) 2026 Simon Münch (lostfnm)，GPL-3.0
+- WQManager / HD Manager：Copyright (C) 2026 hseons，GPL-3.0
+
+改编与归属说明见 [THIRD_PARTY_NOTICES.md](https://github.com/hseons/HDManager/blob/main/THIRD_PARTY_NOTICES.md)。

@@ -9,12 +9,12 @@ root = File.expand_path('..', __dir__)
 destination = ARGV.fetch(0)
 abort 'Destination already exists' if File.exist?(destination)
 FileUtils.mkdir_p(destination)
-%w[WQManager WQManagerShare].each do |name|
-  FileUtils.cp_r(File.join(root, 'WQManager', name), destination)
+%w[HDManager WQManagerShare].each do |name|
+  FileUtils.cp_r(File.join(root, name), destination)
 end
-source = File.read(File.join(root, 'WQManager/WQManager.xcodeproj/project.xcproj'))
+source = File.read(File.join(root, 'HDManager.xcodeproj/project.xcproj'))
 settings = JSON.parse(source.gsub(/,\s*(?=[}\]])/, ''))
-project = Xcodeproj::Project.new(File.join(destination, 'WQManager.xcodeproj'))
+project = Xcodeproj::Project.new(File.join(destination, 'HDManager.xcodeproj'))
 project.root_object.development_region = settings['localizations']['development']
 project.root_object.known_regions = %w[Base en zh-Hans]
 
@@ -63,7 +63,7 @@ settings['targets'].each do |definition|
   end
   targets[name] = target
 end
-main = targets.fetch('WQManager')
+main = targets.fetch('HDManager')
 extension = targets.fetch('WQManagerShare')
 main.add_dependency(extension)
 embed = main.new_copy_files_build_phase('Embed App Extensions')
@@ -73,5 +73,5 @@ project.save
 scheme = Xcodeproj::XCScheme.new
 scheme.add_build_target(main)
 scheme.set_launch_target(main)
-scheme.save_as(project.path, 'WQManager', true)
+scheme.save_as(project.path, 'HDManager', true)
 puts project.path

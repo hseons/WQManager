@@ -34,5 +34,3 @@ dist/
 *.key
 *.pem
 
-# Local research copy (hotd0g probe, not shipped)
-research/

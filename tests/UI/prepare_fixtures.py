@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 udid = sys.argv[1] if len(sys.argv) > 1 else 'booted'
-container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', udid, 'mumu.pduola.WQManager', 'data'], text=True).strip()
+container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', udid, 'mumu.pduola.HDManager', 'data'], text=True).strip()
 root = Path(container) / 'tmp/WQMContainerFixture/Documents'
 root.mkdir(parents=True, exist_ok=True)
 identity_plist = root.parent / '.com.apple.mobile_container_manager.metadata.plist'

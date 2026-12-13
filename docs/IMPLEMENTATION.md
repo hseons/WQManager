@@ -1,6 +1,6 @@
 # HDManager
 
-只走 hotd0g 的独立 App。原 `WQManager/` 保持不动，本项目不复用 worse_query。
+独立 App，访问层只走 hotd0g。`WQAccess.m` 里的 worse_query 分支在 `HD_MANAGER` 下不参与编译，也没有运行时回落。
 
 ## 访问层
 
@@ -10,7 +10,7 @@ wq_grant(path)
   -> hd_grant(path)          其他路径走普通 bookmark
 ```
 
-`WQManager/WQAccess.m` 里没有 worse_query 分派，也没有回落。拿不到 token 就是失败。
+`HDManager/WQAccess.m` 在 `HD_MANAGER` 下只调用 hotd0g。拿不到 token 就是失败。
 
 ## 覆盖范围
 
@@ -46,12 +46,12 @@ write probe         attempted=3 written=3 readback=3 removed=3 -> PASS
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-xcodebuild -project WQManager/WQManager.xcodeproj \
+xcodebuild -project HDManager.xcodeproj \
   -target HDManager -configuration Release -sdk iphoneos -arch arm64 \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
 ```
 
-产物：`WQManager/build/Release-iphoneos/HDManager.app`
+产物：`build/Release-iphoneos/HDManager.app`
 
 ## 签名后确认
 
@@ -93,11 +93,13 @@ iOS 26   glassButtonConfiguration / prominentGlassButtonConfiguration
 编译后 `clean build` 零 `-Wunguarded-availability-new` 警告。16/17 真机未验证，
 27.0.1 已验证。
 
-## 与原 WQManager 的区别
+## 与 WQManager 的关系
+
+界面、备份格式、恢复校验和清理规则来自 WQManager 主线。访问层是编译期分支：
 
 ```text
-WQManager/       保留，worse_query，只覆盖 App Group
-HDManager/       独立工程，hotd0g，覆盖 App 数据容器 + Media
+WQManager target   worse_query，只覆盖 App Group
+HDManager target   hotd0g，覆盖 App 数据容器、Media、Mobile Documents
 ```
 
-两者代码不共享，备份格式一致。
+两个 App 可以同时安装，备份互读。

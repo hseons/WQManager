@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-SOURCE_DIR="$ROOT/WQManager/WQManager"
+SOURCE_DIR="$ROOT/HDManager"
 OUTPUT_DIR="${TMPDIR:-/tmp}/wqmanager-tests"
 
 mkdir -p "$OUTPUT_DIR"
