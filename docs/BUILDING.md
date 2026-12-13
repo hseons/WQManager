@@ -80,6 +80,12 @@ entitlements) is ignored by Git.
 
 ### Entitlements after re-signing
 
+For certificate-based signing, the app's `CFBundleIdentifier` must match the
+Bundle ID allowed by its provisioning profile. A Bundle ID is not the full
+App ID: the signed `application-identifier` is `<App ID Prefix>.<Bundle ID>`.
+The App ID Prefix is usually the Team ID, but use the profile's actual prefix.
+Apply the same check to the share extension and its own profile.
+
 HDmanager needs `application-identifier` in the signed entitlements, shaped
 `<TEAM>.<bundle id>`; the share extension carries its own app id,
 `<TEAM>.<bundle id>.Share`. Share-sheet import also requires both components

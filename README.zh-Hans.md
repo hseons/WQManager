@@ -34,7 +34,7 @@ HDmanager 是一款独立维护的 iOS App 数据管理工具，访问层只使�
 | 访问技术 | hotd0g | worse_query |
 | 覆盖 | App 数据容器、Media、Mobile Documents | App Group 容器 |
 | 最低系统 | iOS 16.0 | iOS 26.0 |
-| 签名要求 | bundle id 匹配 profile，或 ldid 带 entitlements | App Group |
+| 签名要求 | 证书签名时 Bundle ID 匹配描述文件；保留所需 entitlements | App Group |
 
 ## 截图
 
@@ -95,8 +95,11 @@ HDmanager-0.7.1-dSYM.zip
 ## 安装
 
 最低支持 **iOS 16.0**。hotd0g 上游的覆盖声明不等于 HDmanager 已逐版实测；
-自签名时需确保 **Bundle ID 与描述文件 App ID 一致**，或使用
-**SideStore / AltStore / LiveContainer** 安装。从分享菜单导入 `.wqbackup` 时，
+使用证书和描述文件自签名时，需确保 **App 的 Bundle ID 与描述文件允许的 Bundle ID 匹配**。
+App ID 不是 Bundle ID：显式 App ID 的形式是 `<App ID Prefix>.<Bundle ID>`。
+这个前缀通常是 Team ID，但应以描述文件为准。
+使用 **SideStore / AltStore / LiveContainer** 重签时也要核对这一点。
+从分享菜单导入 `.wqbackup` 时，
 主 App 与分享扩展必须拥有相同的 App Group。
 
 HDmanager 需要 hotd0g 的 XPC 连接。连接层检查 `application-identifier`，
@@ -104,21 +107,21 @@ HDmanager 需要 hotd0g 的 XPC 连接。连接层检查 `application-identifier
 
 ### 方式一：开发者证书
 
-用 Xcode 或自己的开发者证书签名时，把 Bundle ID 改成描述文件的 App ID，
-`application-identifier` 会跟着变成 `<TEAM>.<profile 的 App ID>`。
+用 Xcode 或自己的开发者证书签名时，App 的 Bundle ID 应与描述文件对应的
+Bundle ID 匹配；签名中的 `application-identifier` 则是 `<App ID Prefix>.<Bundle ID>`。
 
 ```text
-CFBundleIdentifier      = <profile 的 App ID>
-application-identifier  = <TEAM_ID>.<profile 的 App ID>
+CFBundleIdentifier      = <描述文件允许的 Bundle ID>
+application-identifier  = <描述文件的 App ID Prefix>.<同一个 Bundle ID>
 ```
 
 不需要 `com.apple.siri.VoiceShortcuts.xpc`。
 
 ### 方式二：SideStore / AltStore / LiveContainer
 
-这三个工具会用自己的证书重签。重签后 Bundle ID 必须与描述文件的 App ID
-一致，否则 `application-identifier` 为空，hotd0g 连接会被拒
-（`CONNECTION_INTERRUPTED`）。
+这些工具会重新签名。重签后仍要检查 App 的 Bundle ID 是否与描述文件匹配、
+签名是否包含对应的 `application-identifier`；不匹配可能导致安装失败，
+缺少该 entitlement 则可能使 hotd0g 连接返回 `CONNECTION_INTERRUPTED`。
 
 装好后启动，日志应出现：
 
