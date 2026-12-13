@@ -21,6 +21,7 @@
 #import "WQMFileCopy.h"
 #import "WQGrantTable.h"
 #import "WQBulkListing.h"
+#import "WQDirectContainerList.h"
 #import "WQMPerf.h"
 #import "WQCore.h"
 #import "WQAccessSafety.h"
@@ -384,14 +385,29 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     }
     [gGrantTable makeRoom];
     struct stat st;
-    if (lstat(key.fileSystemRepresentation, &st) != 0) {
+    int statResult = lstat(key.fileSystemRepresentation, &st);
+#ifdef HD_MANAGER
+    // A sandbox denial can hide the parent before hotd0g grants it.
+    // Missing paths are still rejected here; denied paths are checked
+    // again after the extension has been consumed.
+    BOOL rejectPath = statResult != 0 && errno != EPERM && errno != EACCES;
+#else
+    BOOL rejectPath = statResult != 0;
+#endif
+    if (rejectPath) {
         if (failureCode) *failureCode = -11;
         if (systemError) *systemError = errno;
         [gGrantLock unlock];
-        return NO;  // worse_query needs an existing target
+        return NO;
     }
 #ifdef HD_MANAGER
     int64_t handle = wq_hotd0g_grant(key, NULL);
+    if (handle >= 0 && lstat(key.fileSystemRepresentation, &st) != 0) {
+        if (failureCode) *failureCode = -11;
+        if (systemError) *systemError = errno;
+        wq_release_handle(handle);
+        handle = -11;
+    }
 #else
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
@@ -1528,6 +1544,26 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, WQScanCancell
 {
     if (cancellation.isCancelled) return nil;
     NSString *base = wq_norm(dir);  // /private/var/... form
+#ifdef HD_MANAGER
+    if (maxInode <= 0 && [base isEqualToString:@"/private/var/mobile/Containers/Data/Application"]) {
+        NSArray<NSString *> *children = WQDirectContainerList(base, ^BOOL { return cancellation.isCancelled; });
+        BOOL borrowed = NO;
+        if (!children && !cancellation.isCancelled && wq_is_denied(errno)) {
+            borrowed = wq_grant_acquire(base);
+            if (borrowed) children = WQDirectContainerList(base, ^BOOL { return cancellation.isCancelled; });
+        }
+        int listError = errno;
+        if (borrowed) wq_grant_release(base);
+        if (!children || cancellation.isCancelled) {
+            wq_log(@"enumerate %@: hotd0g parent listing failed (%@)", base,
+                   cancellation.isCancelled ? @"cancelled" : wq_errno(listError));
+            return nil;
+        }
+        wq_log(@"enumerate %@: %lu app containers from hotd0g parent listing", base, (unsigned long)children.count);
+        if (progress) progress(1, 1, children.count);
+        return children;
+    }
+#endif
     struct stat baseStat = {0};
     int baseError = lstat(base.fileSystemRepresentation, &baseStat);
     if (baseError == 0 && !S_ISDIR(baseStat.st_mode)) {

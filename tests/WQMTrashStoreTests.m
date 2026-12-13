@@ -210,10 +210,10 @@ int main(void)
         BOOL (^onlyCustom)(NSString *) = ^BOOL(NSString *group) { return [group isEqualToString:@"group.custom.build"]; };
         WQMAssert([WQMSharedAppGroupChoose(@[@"group.missing", @"group.custom.build"], onlyCustom) isEqualToString:@"group.custom.build"],
                   @"the first entitled group with a container is chosen");
-        WQMAssert([WQMSharedAppGroupChoose(@[@7, @"", @"group.missing"], onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+        WQMAssert([WQMSharedAppGroupChoose(@[@7, @"", @"group.missing"], onlyCustom) isEqualToString:@"group.mumu.wqmanager.hotd0g"],
                   @"no usable entitled group falls back to the default");
-        WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:@"group.mumu.wqmanager"] &&
-                  [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+        WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:@"group.mumu.wqmanager.hotd0g"] &&
+                  [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:@"group.mumu.wqmanager.hotd0g"],
                   @"unreadable or malformed entitlements fall back to the default");
 
         // Restores that carry the container's identity must match it, open the

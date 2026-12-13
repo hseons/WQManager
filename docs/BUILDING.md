@@ -14,7 +14,7 @@
 |---|---|
 | Main app bundle ID | `mumu.pduola.HDManager` |
 | Share extension bundle ID | `mumu.pduola.HDManager.Share` |
-| App Group (share inbox) | `group.mumu.wqmanager.hotd0g.hotd0g` |
+| App Group (share inbox) | `group.mumu.wqmanager.hotd0g` |
 | Scheme | `HDManager` |
 | Deployment target | `16.0` |
 | Marketing version | `0.7.1` (build `10`) |
@@ -22,6 +22,10 @@
 If you fork the project, change the bundle identifiers and both entitlements
 templates to your own values. Keep the extension bundle id prefixed with the
 app bundle id.
+
+The main app and share extension both target iOS 16.0 and must have the same
+App Group. The app registers `hdmanager://` for imports and transfer codes;
+`com.mumu.wqmanager.backup` remains the shared `.wqbackup` file type.
 
 ## Simulator build
 

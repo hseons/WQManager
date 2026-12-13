@@ -127,7 +127,7 @@
         "GENERATE_INFOPLIST_FILE": "YES",
         "HEADER_SEARCH_PATHS": "$(SRCROOT)/HDManager",
         "INFOPLIST_FILE": "WQManagerShare/Info.plist",
-        "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
         "LD_RUNPATH_SEARCH_PATHS": [
           "@executable_path/Frameworks",
           "@executable_path/../../Frameworks",

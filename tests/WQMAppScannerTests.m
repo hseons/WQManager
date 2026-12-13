@@ -2,10 +2,12 @@
 #import "WQMAppScanner.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
+#import <stdatomic.h>
 #import <sys/stat.h>
 static NSArray<NSString *> *paths;
 static dispatch_semaphore_t deferredGate;
 static NSUInteger failures, drops, measured, borrows;
+static _Atomic NSUInteger quickMeasured;
 static BOOL labelsValid = YES;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -24,7 +26,7 @@ void wq_load_display_names(void) { }
 NSString *wq_display_name(NSString *bundle) { return bundle; }
 BOOL wq_full_scan_was_declined(void) { return NO; }
 NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t max, WQScanCancellation *cancel, void (^progress)(int64_t, int64_t, NSUInteger)) { return paths; }
-WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes, WQMeasureBudget budget) { *bytes = 10; return WQMeasureResultBudgetExceeded; }
+WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes, WQMeasureBudget budget) { quickMeasured++; *bytes = 10; return WQMeasureResultBudgetExceeded; }
 WQMeasureResult wq_measure_tree(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes) {
     measured++;
     if (deferredGate) dispatch_semaphore_wait(deferredGate, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
@@ -44,11 +46,13 @@ int main(void) { @autoreleasepool {
         Check(NSThread.isMainThread, @"partial snapshots arrive on main thread");
         if (!initial) initial = apps;
     } completion:^(WQMAppScanResult *value) { result = value; finished = YES; }];
-    Check(Wait(^BOOL{ return initial != nil; }) && !finished, @"app list is published before slow measurement completes");
+    Check(Wait(^BOOL{ return initial != nil; }) && !finished && quickMeasured == 0,
+          @"app list is published before any tree measurement starts");
     dispatch_semaphore_signal(deferredGate); dispatch_semaphore_signal(deferredGate);
     Check(Wait(^BOOL{ return finished; }) && result.apps.count == 2, @"final scan completes");
-    Check(![initial[0] sizeKnown] && [initial[0] dataSize] == 10 && result.apps[0].sizeKnown, @"partial models stay detached when worker measurements change");
-    Check(drops == 4 && borrows == 4, @"every quick and deferred grant borrowed is given back");
+    Check(![initial[0] sizeKnown] && [initial[0] dataSize] == 0 && result.apps[0].sizeKnown,
+          @"partial models stay detached when worker measurements change");
+    Check(drops == 6 && borrows == 6, @"every identify, quick and deferred grant borrowed is given back");
     deferredGate = nil; finished = NO;
     WQMAppModel *app = result.apps[0];
     [scanner refreshApp:app cancellation:[WQScanCancellation new] completion:^(WQMAppModel *value) { Check(value.sizeKnown && value.dataSize == 100, @"single-app refresh returns a known measurement"); finished = YES; }];

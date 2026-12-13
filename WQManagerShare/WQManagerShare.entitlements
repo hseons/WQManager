@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.mumu.wqmanager</string>
+		<string>group.mumu.wqmanager.hotd0g</string>
 	</array>
 </dict>
 </plist>

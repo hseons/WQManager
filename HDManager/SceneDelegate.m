@@ -428,7 +428,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
 /// 记录一条外部链接的意图。返回 YES 表示它是迁移码，扫描应立即结束。
 - (BOOL)classifyOpenURL:(NSURL *)url
 {
-    if ([url.scheme caseInsensitiveCompare:@"wqmanager"] == NSOrderedSame) {
+    if ([url.scheme caseInsensitiveCompare:@"hdmanager"] == NSOrderedSame) {
         if ([url.host caseInsensitiveCompare:@"receive"] == NSOrderedSame) {
             // 系统相机扫到的迁移码以 deep link 进来；只接受 WQMMigrationCode 能校验通过的，
             // 否则任意链接都能把接收页顶到用户面前。

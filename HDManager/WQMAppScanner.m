@@ -387,9 +387,8 @@ static dispatch_queue_t WQMScanQueue(void)
         NSMutableArray<WQMAppModel *> *apps = [NSMutableArray arrayWithCapacity:containers.count];
         NSMutableArray<WQMAppModel *> *deferred = [NSMutableArray new];
         NSUInteger limited = 0;
-        // Several apps are read at once (WQMScanWidth): the grant, label and size of
-        // one app do not depend on another's. Everything shared below is changed
-        // under `gate`; the list is still sorted at the end.
+        // Identify containers first, so names appear before any tree measurement.
+        // The second pass fills sizes into the same models; partial snapshots are detached.
         NSObject *gate = [NSObject new];
         __block NSUInteger reached = 0;
         __block BOOL stopped = NO;
@@ -433,58 +432,72 @@ static dispatch_queue_t WQMScanQueue(void)
                                                                      dataSize:0];
             app.accessAvailable = granted;
             app.identityKnown = hasIdentity;
+            app.sizeKnown = NO;
             app.containerDevice = hasIdentity ? identity.st_dev : 0;
             app.containerInode = hasIdentity ? identity.st_ino : 0;
 
-            unsigned long long bytes = 0;
-            BOOL overBudget = NO;
-            WQMScanDiagSetStage(index, @"measure");
-            if (granted && hasIdentity) {
-                // Time only: with bulk listing the largest containers measured on a
-                // device take under 0.7 s, while 12,000 entries was hit by every large
-                // app, which then measured from scratch again in the deferred pass
-                // (docs/SCAN_INDEX_PLAN.md §9.7). A container still going after 1.5 s
-                // is left to the deferred pass, so it cannot hold up the list.
-                WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
-                WQMeasureResult measured = wq_measure_tree_budgeted(container, cancellation, &bytes, budget);
-                if (measured == WQMeasureResultCancelled) {
-                    wq_grant_release(container);
-                    @synchronized (gate) { stopped = YES; }
-                    return;
-                }
-                app.dataSize = bytes;
-                app.sizeKnown = measured == WQMeasureResultKnown;
-                // Huge or badly fragmented trees are measured after the quick
-                // pass so one container cannot stall the whole scan.
-                overBudget = measured == WQMeasureResultBudgetExceeded;
-            } else {
-                app.sizeKnown = NO;
-            }
-            // Holding one sandbox extension per app makes the kernel release
-            // and re-query tokens once the LRU limit is reached, which stalls
-            // large scans. The measurement is done, so give the token back.
-            CFAbsoluteTime t3 = CFAbsoluteTimeGetCurrent();
             WQMScanDiagSetStage(index, @"drop");
             if (granted) wq_grant_release(container);
             WQMScanDiagAppend([NSString stringWithFormat:
-                @"%lu/%lu grant=%.0fms label=%.0fms measure=%.0fms ok=%d %@\n",
+                @"%lu/%lu grant=%.0fms label=%.0fms ok=%d %@\n",
                 (unsigned long)index, (unsigned long)containers.count,
-                (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0,
+                (t1 - t0) * 1000.0, (t2 - t1) * 1000.0,
                 granted, container.lastPathComponent]);
-            WQM_PERF_ITEM(perfItem, @"apps.quick", bundleID ?: container.lastPathComponent,
-                          @"grant %.0f label %.0f measure %.0f ms, %llu bytes%@",
-                          (t1 - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, bytes,
-                          overBudget ? @", over budget" : @"");
+            WQM_PERF_ITEM(perfItem, @"apps.identify", bundleID ?: container.lastPathComponent,
+                          @"grant %.0f label %.0f ms", (t1 - t0) * 1000.0, (t2 - t1) * 1000.0);
             @synchronized (gate) {
                 [apps addObject:app];
-                if (overBudget) [deferred addObject:app];
                 if (apps.count % 12 == 0) publish([apps copy]);
             }
         });
         if (cancellation.isCancelled || stopped) result.cancelled = YES;
-        WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget, %lu at a time",
-                       (unsigned long)apps.count, (unsigned long)deferred.count, (unsigned long)width);
-        publish([apps copy]);
+        WQM_PERF_FLUSH(perfStage, @"apps.identify", @"%lu apps, %lu at a time",
+                       (unsigned long)apps.count, (unsigned long)width);
+        if (!result.cancelled && partial && !cancellation.cancelled) {
+            NSMutableArray<WQMAppModel *> *identified = [NSMutableArray arrayWithCapacity:apps.count];
+            for (WQMAppModel *app in apps) [identified addObject:[app snapshotCopy]];
+            // Deliver the complete name list before the worker starts measuring trees.
+            dispatch_sync(dispatch_get_main_queue(), ^{ if (!cancellation.cancelled) partial(identified); });
+        }
+
+        WQM_PERF_RESTART(perfStage);
+        if (!result.cancelled) {
+            __block NSUInteger measuredCount = 0;
+            NSArray<WQMAppModel *> *identified = [apps copy];
+            WQMRunConcurrently(identified.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+                WQMAppModel *app = identified[offset];
+                if (!app.accessAvailable || !app.identityKnown) return;
+                NSString *path = app.containerPath;
+                WQMScanDiagSetStage(offset + 1, @"measure");
+                BOOL borrowed = wq_grant_acquire(path);
+                struct stat identity = {0};
+                BOOL same = borrowed && wq_stat(path, &identity) && S_ISDIR(identity.st_mode) &&
+                    identity.st_dev == app.containerDevice && identity.st_ino == app.containerInode;
+                unsigned long long bytes = 0;
+                WQMeasureResult measured = WQMeasureResultLimited;
+                if (same) {
+                    // A slow tree cannot delay the first list; it is revisited below.
+                    WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
+                    measured = wq_measure_tree_budgeted(path, cancellation, &bytes, budget);
+                }
+                if (borrowed) wq_grant_release(path);
+                if (measured == WQMeasureResultCancelled) {
+                    @synchronized (gate) { stopped = YES; }
+                    return;
+                }
+                @synchronized (gate) {
+                    if (!same) { app.accessAvailable = NO; app.identityKnown = NO; }
+                    app.dataSize = bytes;
+                    app.sizeKnown = measured == WQMeasureResultKnown;
+                    if (measured == WQMeasureResultBudgetExceeded) [deferred addObject:app];
+                    if (++measuredCount % 12 == 0) publish([apps copy]);
+                }
+            });
+            if (cancellation.isCancelled || stopped) result.cancelled = YES;
+            WQM_PERF_FLUSH(perfStage, @"apps.quick-size", @"%lu measured, %lu deferred",
+                           (unsigned long)measuredCount, (unsigned long)deferred.count);
+            publish([apps copy]);
+        }
 
         WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
@@ -508,8 +521,10 @@ static dispatch_queue_t WQMScanQueue(void)
                         @synchronized (gate) { stopped = YES; }
                         return;
                     }
-                    app.dataSize = bytes;
-                    app.sizeKnown = measured != WQMeasureResultLimited;
+                    @synchronized (gate) {
+                        app.dataSize = bytes;
+                        app.sizeKnown = measured == WQMeasureResultKnown;
+                    }
                 }
                 WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
                 @synchronized (gate) { publish([apps copy]); }

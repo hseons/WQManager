@@ -215,8 +215,12 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     // 系统相机扫到的迁移码会以 deep link 进来，SceneDelegate 只放行 parse 通过的字符串。
     if (valid) {
         NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest transferKey:transferKey];
-        Check([validCode hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
+        Check([validCode hasPrefix:@"hdmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
               @"a receive deep link round-trips through the code parser");
+        NSString *previousCode = [validCode stringByReplacingOccurrencesOfString:@"hdmanager://receive"
+                                                                     withString:@"wqmanager://receive"];
+        Check([WQMMigrationCode parse:previousCode] != nil,
+              @"previous migration codes remain importable in the app");
         NSURLComponents *keyed = [NSURLComponents componentsWithString:validCode];
         NSString *keyText = nil;
         for (NSURLQueryItem *item in keyed.queryItems) if ([item.name isEqual:@"key"]) keyText = item.value;
@@ -238,8 +242,8 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
         Check(![WQMMigrationCode parse:legacy.string] && [WQMMigrationCode isLegacyCode:legacy.string] &&
               ![WQMMigrationCode isLegacyCode:validCode],
               @"a 0.7.0 code without a key is not accepted but is recognised, to ask for an update");
-        Check([WQMMigrationCode parse:[validCode stringByReplacingOccurrencesOfString:@"wqmanager://receive"
-                                                                          withString:@"wqmanager://import"]] == nil,
+        Check([WQMMigrationCode parse:[validCode stringByReplacingOccurrencesOfString:@"hdmanager://receive"
+                                                                          withString:@"hdmanager://import"]] == nil,
               @"an import deep link is not accepted as a migration code");
         Check([WQMMigrationCode parse:[validCode stringByAppendingString:@"&extra=1"]] == nil,
               @"a migration code with extra query items is rejected");

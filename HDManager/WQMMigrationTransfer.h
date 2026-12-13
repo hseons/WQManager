@@ -3,7 +3,7 @@
 @class WQMBackupRecord;
 NS_ASSUME_NONNULL_BEGIN
 
-/// wqmanager://receive?url=<http://private-address:port/uuid>&sha256=<64 hex>&key=<43 base64url>
+/// hdmanager://receive?url=<http://private-address:port/uuid>&sha256=<64 hex>&key=<43 base64url>
 /// (docs/BACKUP_ENCRYPTION_PLAN.md §8.3): where to download, the digest of the file, and the
 /// one-time 256-bit transfer key that opens it. Exactly these three; the key is checked for
 /// length and characters. Shown as a QR code face to face, so the key never crosses the network.

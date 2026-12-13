@@ -2,7 +2,7 @@
 #import "WQAppsSupport.h"
 #import <dlfcn.h>
 
-static NSString *const kWQMDefaultAppGroup = @"group.mumu.wqmanager";
+static NSString *const kWQMDefaultAppGroup = @"group.mumu.wqmanager.hotd0g";
 static NSString *const kWQMInboxDirectory = @"Library/WQMImportInbox";
 static NSString *const kWQMBackupExtension = @"wqbackup";
 
@@ -51,7 +51,7 @@ NSString *WQMSharedAppGroupIdentifier(void)
         if (error) {
             *error = [NSError errorWithDomain:@"WQMSharedInbox" code:1
                                      userInfo:@{NSLocalizedDescriptionKey:
-                                                    @"WQManager App Group 不可用"}];
+                                                    @"HD Manager App Group 不可用"}];
         }
         return nil;
     }

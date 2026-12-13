@@ -73,9 +73,9 @@ BOOL wq_stat(NSString *path, struct stat *st);
 - (void)cancel;
 @end
 
-// Discovers direct children of dir by brute-forcing inode numbers with
-// fsgetpath (not sandbox-gated), the way KAMUI/bad_query_list do. Needs no
-// token on dir. maxInode bounds the scan (0 = up to the newest id on the
+// HD Manager lists App Data children directly after hotd0g opens the parent;
+// this path never falls back to an inode scan. Other roots may use fsgetpath.
+// maxInode bounds an inode scan (0 = up to the newest id on the
 // volume); progress is called off the main thread, from several threads.
 // Returns absolute child paths, sorted, or nil on failure/cancellation, including
 // when the dynamic bound cannot be discovered. No implicit fixed-range fallback.

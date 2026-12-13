@@ -9,7 +9,7 @@
     <key>NSFaceIDUsageDescription</key>
     <string>Confirm it is you before an encrypted backup is opened.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Scan a WQManager backup transfer code from another device.</string>
+    <string>Scan an HD Manager backup transfer code from another device.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>
@@ -23,7 +23,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>WQManager App Backup</string>
+			<string>HD Manager App Backup</string>
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>wqbackup</string>
@@ -46,10 +46,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.mumu.wqmanager.import</string>
+			<string>com.mumu.hdmanager.import</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>wqmanager</string>
+				<string>hdmanager</string>
 			</array>
 		</dict>
 	</array>
@@ -66,7 +66,7 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>WQManager App Backup</string>
+			<string>HD Manager App Backup</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.mumu.wqmanager.backup</string>
 			<key>UTTypeTagSpecification</key>

@@ -54,7 +54,7 @@ static NSData *WQMTransferKeyFromText(NSString *text)
 {
     if (!url || !digest.length || transferKey.length != 32) return nil;
     NSURLComponents *components = [NSURLComponents new];
-    components.scheme = @"wqmanager";
+    components.scheme = @"hdmanager";
     components.host = @"receive";
     components.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:url.absoluteString],
                               [NSURLQueryItem queryItemWithName:@"sha256" value:digest],
@@ -77,7 +77,8 @@ static NSData *WQMTransferKeyFromText(NSString *text)
     if (!code.length || code.length > 700) return nil;
     NSURLComponents *input = [NSURLComponents componentsWithString:
         [code stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
-    if (![input.scheme isEqualToString:@"wqmanager"] || ![input.host isEqualToString:@"receive"] ||
+    if (!([input.scheme isEqualToString:@"hdmanager"] || [input.scheme isEqualToString:@"wqmanager"]) ||
+        ![input.host isEqualToString:@"receive"] ||
         input.path.length || input.user || input.password || input.port || input.fragment ||
         input.queryItems.count != (legacy ? 2 : 3)) return nil;
     NSString *downloadLink = nil;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Portable repository checks, shared by local runs and CI."""
 import json
+import plistlib
 import re
 import subprocess
 from pathlib import Path
@@ -40,4 +41,19 @@ for key in used:
     # A literal "%%" is not a placeholder; drop it first, or "%% of" reads as a "% o".
     specifiers = lambda text: re.findall(pattern, text.replace('%%', ''))
     assert specifiers(strings['en'][key]) == specifiers(strings['zh-Hans'][key]), f'format mismatch: {key}'
+
+project_text = (ROOT / 'HDManager.xcodeproj/project.xcproj').read_text()
+project = json.loads(re.sub(r',\s*(?=[}\]])', '', project_text))
+targets = {target['name']: target for target in project['targets']}
+assert targets['HDManager']['build-settings']['IPHONEOS_DEPLOYMENT_TARGET'] == '16.0'
+assert targets['WQManagerShare']['build-settings']['IPHONEOS_DEPLOYMENT_TARGET'] == '16.0'
+with (SOURCE / 'HDManager.entitlements').open('rb') as file:
+    app_entitlements = plistlib.load(file)
+with (ROOT / 'WQManagerShare/WQManagerShare.entitlements').open('rb') as file:
+    share_entitlements = plistlib.load(file)
+assert app_entitlements['com.apple.security.application-groups'] == share_entitlements['com.apple.security.application-groups']
+with (SOURCE / 'Info-HDManager.plist').open('rb') as file:
+    app_info = plistlib.load(file)
+assert app_info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['hdmanager']
+assert 'hdmanager://import' in (ROOT / 'WQManagerShare/ShareViewController.m').read_text()
 print('Project configuration and localization checks passed')
