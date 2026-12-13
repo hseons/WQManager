@@ -61,7 +61,7 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
     if ([[WQMLanguageManager sharedManager].languageCode isEqualToString:[WQMLanguageManager english]]) {
         return @[
             [WQMDisclaimerSection kind:WQMDisclaimerSectionKindWarning title:nil items:@[
-                @"WQManager is experimental open-source software that can read, copy, modify, replace, or delete app data. **Using it can cause data loss.**",
+                @"HDmanager is experimental open-source software that can read, copy, modify, replace, or delete app data. **Using it can cause data loss.**",
                 @"**You are responsible** for data loss, account issues, app failures, or other damage caused by using this software.",
             ]],
             [WQMDisclaimerSection kind:WQMDisclaimerSectionKindUserDuty title:@"What you need to do" items:@[
@@ -70,18 +70,18 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
                 @"**Check the selected items and the confirmation** before cleanup, replacement, or restore.",
                 @"Moving files of data shared by several apps (an App Group) to the bin **affects every app that shares it**.",
             ]],
-            [WQMDisclaimerSection kind:WQMDisclaimerSectionKindLimitation title:@"What WQManager can't do" items:@[
+            [WQMDisclaimerSection kind:WQMDisclaimerSectionKindLimitation title:@"What HDmanager can't do" items:@[
                 @"A successful restore **does not bring back** login state, purchases, the Keychain (saved passwords), or data shared by several apps (App Groups).",
                 @"System data, system caches, crash reports, and the Keychain are **outside its scope**.",
             ]],
             [WQMDisclaimerSection kind:WQMDisclaimerSectionKindNote title:nil items:@[
-                @"WQManager is not affiliated with Apple or the developers of the apps it manages.",
+                @"HDmanager is not affiliated with Apple or the developers of the apps it manages.",
             ]],
         ];
     }
     return @[
         [WQMDisclaimerSection kind:WQMDisclaimerSectionKindWarning title:nil items:@[
-            @"WQManager 是实验性开源软件，可以读取、复制、修改、替换或删除 App 数据，**操作可能导致数据丢失**。",
+            @"HDmanager 是实验性开源软件，可以读取、复制、修改、替换或删除 App 数据，**操作可能导致数据丢失**。",
             @"因使用本软件导致的数据丢失、账号异常、App 故障或其他损失，**由你自行承担**。",
         ]],
         [WQMDisclaimerSection kind:WQMDisclaimerSectionKindUserDuty title:@"你需要做的" items:@[
@@ -90,12 +90,12 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
             @"清理、替换和恢复前，**核对选中的项目和确认提示**。",
             @"把多个 App 共用的数据（App Group）移到回收站，**会影响所有共用它的 App**。",
         ]],
-        [WQMDisclaimerSection kind:WQMDisclaimerSectionKindLimitation title:@"WQManager 做不到的" items:@[
+        [WQMDisclaimerSection kind:WQMDisclaimerSectionKindLimitation title:@"HDmanager 做不到的" items:@[
             @"恢复成功**不代表能找回**登录状态、购买记录、钥匙串（Keychain，保存的密码）或多个 App 共用的数据（App Group）。",
             @"系统数据、系统缓存、崩溃日志和钥匙串**不在处理范围内**。",
         ]],
         [WQMDisclaimerSection kind:WQMDisclaimerSectionKindNote title:nil items:@[
-            @"WQManager 与 Apple 及被管理的 App 开发者无关联。",
+            @"HDmanager 与 Apple 及被管理的 App 开发者无关联。",
         ]],
     ];
 }
@@ -111,7 +111,7 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
         return @[
             [WQMDisclaimerPoint symbol:@"exclamationmark.triangle" tone:WQMDisclaimerPointToneRed
                                  title:@"Data loss can happen"
-                                detail:@"WQManager is experimental open-source software that reads, copies, modifies, replaces, or deletes app data."],
+                                detail:@"HDmanager is experimental open-source software that reads, copies, modifies, replaces, or deletes app data."],
             [WQMDisclaimerPoint symbol:@"person.crop.circle.badge.checkmark" tone:WQMDisclaimerPointToneOrange
                                  title:@"You're responsible"
                                 detail:@"For data loss, account issues, app failures, or other damage caused by using it."],
@@ -135,7 +135,7 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
     return @[
         [WQMDisclaimerPoint symbol:@"exclamationmark.triangle" tone:WQMDisclaimerPointToneRed
                              title:@"操作可能导致数据丢失"
-                            detail:@"WQManager 是实验性开源软件，会读取、复制、修改、替换或删除 App 数据。"],
+                            detail:@"HDmanager 是实验性开源软件，会读取、复制、修改、替换或删除 App 数据。"],
         [WQMDisclaimerPoint symbol:@"person.crop.circle.badge.checkmark" tone:WQMDisclaimerPointToneOrange
                              title:@"后果由你自行承担"
                             detail:@"因使用本软件导致的数据丢失、账号异常、App 故障或其他损失。"],
@@ -160,9 +160,9 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
 + (NSString *)disclaimerFootnote
 {
     if (self.english) {
-        return @"System data, system caches, crash reports, and the Keychain are out of scope. WQManager is not affiliated with Apple or the developers of the apps it manages.";
+        return @"System data, system caches, crash reports, and the Keychain are out of scope. HDmanager is not affiliated with Apple or the developers of the apps it manages.";
     }
-    return @"系统数据、系统缓存、崩溃日志和钥匙串不在处理范围内。WQManager 与 Apple 及被管理的 App 开发者无关联。";
+    return @"系统数据、系统缓存、崩溃日志和钥匙串不在处理范围内。HDmanager 与 Apple 及被管理的 App 开发者无关联。";
 }
 
 + (NSString *)disclaimerText

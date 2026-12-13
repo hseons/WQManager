@@ -1,13 +1,13 @@
 # Safety
 
-WQManager reads and writes other apps' data. A bug can corrupt that data, so
+HDmanager reads and writes other apps' data. A bug can corrupt that data, so
 keep an independent backup before you start.
 
 ## Scope
 
 The Cleaner tab removes only `Library/Caches` and `tmp` inside selected app data
 containers. Space Lens and Shared Containers offer separate actions to move
-selected items to the WQManager recycle bin. Moving items out of an App Group
+selected items to the HDmanager recycle bin. Moving items out of an App Group
 makes them unavailable to every app that shares that group. Extension containers
 are read-only. System directories, SpringBoard caches and the Keychain are
 outside the scope of these operations.
@@ -32,7 +32,7 @@ Backups are encrypted by default. Keep in mind:
   backups cannot be opened. Set a recovery password in Settings › Backup Encryption.
 - The recovery password and export passwords have no attempt limit once someone
   has the files: use a long one. Forgotten passwords cannot be recovered.
-- Deleting WQManager deletes its backups. Do not downgrade to 0.7.0.
+- Deleting HDmanager deletes backups stored inside its app container.
 
 ## Destructive operations
 
@@ -54,7 +54,7 @@ Close the target app before backup, restore, or cleanup. While an app is running
 its files can change, so a copy may not be consistent, and the app may write its
 old state back afterwards.
 
-WQManager refuses to restore, repair an interrupted restore, move items to or
+HDmanager refuses to restore, repair an interrupted restore, move items to or
 from the recycle bin, or back up an app it sees running, and cache cleanup skips
 it. iOS does not always say whether an app is running. When it does not, you are
 asked to confirm the app is closed before anything is written; the same applies

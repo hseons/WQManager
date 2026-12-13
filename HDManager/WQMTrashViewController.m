@@ -252,7 +252,7 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:WQML(@"LENS_TRASH_LEGACY_TITLE", @"无法核对原位置")
                          message:[NSString stringWithFormat:WQML(@"LENS_TRASH_LEGACY_MESSAGE",
-                                  @"这条记录没有保存原容器的身份信息，WQManager 无法确认原位置仍属于同一个 App。"
+                                  @"这条记录没有保存原容器的身份信息，HDmanager 无法确认原位置仍属于同一个 App。"
                                   @"仍要还原到「%@」吗？"),
                                   item.originalPath ?: @""]
                   preferredStyle:UIAlertControllerStyleAlert];
@@ -350,7 +350,7 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
             break;
         case WQMTrashRestoreErrorDestinationFolderUnavailable:
             reason = WQML(@"LENS_TRASH_RESTORE_NO_FOLDER",
-                          @"原来的文件夹已不存在，或途经的文件夹是链接。WQManager 不会自动重建已删除的文件夹，没有还原。");
+                          @"原来的文件夹已不存在，或途经的文件夹是链接。HDmanager 不会自动重建已删除的文件夹，没有还原。");
             break;
         default:
             reason = WQML(@"LENS_TRASH_RESTORE_FAILED", @"无法还原这个项目。");

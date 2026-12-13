@@ -914,7 +914,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             : WQML(@"CONTAINERS_NO_APP_GROUP_NONE", @"无");
         [lines addObject:[NSString stringWithFormat:
                           WQML(@"CONTAINERS_NO_APP_GROUP",
-                               @"本构建没有可用的 App Group，所以列不出共享容器，其他 App 的数据也读不到。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager 后重装即可。"),
+                               @"本构建没有可用的 App Group，分享导入收件箱不可用。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager.hotd0g 后重装。"),
                           groups]];
     }
     if (self.result.truncatedGroups) {

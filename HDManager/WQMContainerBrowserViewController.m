@@ -1,6 +1,6 @@
 //
 //  WQMContainerBrowserViewController.m
-//  WQManager
+//  HDmanager
 //
 
 #import "WQMContainerBrowserViewController.h"
@@ -225,7 +225,7 @@
             @"这个容器属于别的 App：选中后同样能移到回收站，但对方 App 会立刻看不到这些文件。")];
     } else if (self.cleanupAllowed) {
         [lines addObject:WQML(@"BROWSER_FOOTER_CLEANUP",
-            @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。")];
+            @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 HDmanager 自己的 App Group 里。")];
     } else {
         [lines addObject:WQML(@"BROWSER_FOOTER_READONLY",
             @"只读浏览：不会写入、删除或恢复共享容器里的内容。")];
@@ -440,17 +440,17 @@
         ? [NSString stringWithFormat:
            WQML(@"BROWSER_TRASH_FOREIGN_MESSAGE",
                 @"「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；"
-                @"内容会进 WQManager 的回收站，可以还原。"),
+                @"内容会进 HDmanager 的回收站，可以还原。"),
            self.title, WQMFormatBytes(bytes)]
         : [NSString stringWithFormat:
            WQML(@"BROWSER_TRASH_MESSAGE",
                 @"从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。"
-                @"项目进入 WQManager 的回收站，可以还原。"),
+                @"项目进入 HDmanager 的回收站，可以还原。"),
            self.title, WQMFormatBytes(bytes)];
     // Which apps use a shared container is only partly known, so the running
     // check cannot cover all of them: say so before anything moves.
     body = [NSString stringWithFormat:@"%@\n\n%@", body,
-            WQML(@"BROWSER_TRASH_CLOSE_APPS", @"移动前请先完全关闭所有使用这个容器的 App。WQManager 只能检查已知的使用者是否在运行。")];
+            WQML(@"BROWSER_TRASH_CLOSE_APPS", @"移动前请先完全关闭所有使用这个容器的 App。HDmanager 只能检查已知的使用者是否在运行。")];
     WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
     confirmation.host = self;
     confirmation.scopeTitle = title;

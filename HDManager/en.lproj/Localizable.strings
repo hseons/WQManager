@@ -100,7 +100,7 @@
 "CLEAR_INDEX" = "Clear App Index Cache";
 "OPERATION_RECORDS" = "Operation History";
 "DISCLAIMER" = "Disclaimer";
-"LEGAL_WELCOME" = "Welcome to WQManager";
+"LEGAL_WELCOME" = "Welcome to HDmanager";
 "LEGAL_UPDATED" = "The disclaimer was updated on %@. Please read it again.";
 "LEGAL_AGREE_NOTE" = "By tapping Agree and Continue, you confirm you understand these risks and accept responsibility for the results.";
 "LEGAL_FULL_TERMS" = "Read the Full Terms";
@@ -112,7 +112,7 @@
 "SAFETY" = "Safety";
 "LICENSE" = "Open Source License";
 "THIRD_PARTY" = "Third-Party Notices";
-"DEVELOPMENT_FOOTER" = "WQManager %@ is a development preview.";
+"DEVELOPMENT_FOOTER" = "HDmanager %@ is a development preview.";
 "SETTINGS_CHECK_UPDATE" = "Check for Updates";
 "SETTINGS_CHECKING_UPDATE" = "Checking…";
 "UPDATE_AVAILABLE_TITLE" = "Update available: %@";
@@ -157,12 +157,12 @@
 "APP_SEARCH_COUNT" = "%lu / %lu Apps";
 "ARCHIVE_DELETED" = "Backup deleted";
 "ARCHIVE_DELETE_FAILED" = "Could not delete backup";
-"ARCHIVE_ERROR_DELETE_OUTSIDE_ROOT" = "Backup path is outside the WQManager backup directory";
+"ARCHIVE_ERROR_DELETE_OUTSIDE_ROOT" = "Backup path is outside the HDmanager backup directory";
 "ARCHIVE_ERROR_EXPORT_VALIDATION" = "Exported backup validation failed";
 "ARCHIVE_ERROR_HASH_MISMATCH" = "Content hash mismatch for %@";
 "ARCHIVE_ERROR_IMPORT_INVALID" = "Imported backup is invalid";
 "ARCHIVE_ERROR_IMPORT_VALIDATION" = "Imported backup validation failed";
-"ARCHIVE_ERROR_OUTSIDE_ROOT" = "Backup is outside the WQManager backup directory";
+"ARCHIVE_ERROR_OUTSIDE_ROOT" = "Backup is outside the HDmanager backup directory";
 "ARCHIVE_ERROR_PART_NOT_DIRECTORY" = "%@ in the backup is not a regular directory";
 "ARCHIVE_ERROR_RECORD_INVALID" = "Backup record is invalid";
 "ARCHIVE_EXPORTED" = "Backup package created";
@@ -321,7 +321,7 @@
 "RESTORE_ERROR_ACTIVE_JOURNAL" = "An unfinished restore journal exists. Repair the interrupted operation first.";
 "RESTORE_ERROR_APP_CHANGED_AFTER_SAFETY" = "The target app changed after the safety backup; no data was modified. %@";
 "RESTORE_ERROR_BACKUP_CHANGED" = "The backup manifest changed or is invalid";
-"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT" = "The backup is outside the WQManager backup directory";
+"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT" = "The backup is outside the HDmanager backup directory";
 "RESTORE_ERROR_BACKUP_PART_CHANGED" = "The contents of backup item %@ changed";
 "RESTORE_ERROR_BACKUP_VALIDATION" = "Backup validation failed.";
 "RESTORE_ERROR_BUNDLE_ID_MISMATCH" = "The backup and target app Bundle IDs do not match.";
@@ -409,7 +409,7 @@
 "CREDITS_FOOTER" = "Each project retains its own copyright and license. A reference here does not imply endorsement or affiliation. Apple and iOS are trademarks of Apple Inc.";
 "CREDITS_FULL_TEXT" = "View full third-party notices";
 "CREDITS_GPL_SECTION" = "Included or adapted GPL code";
-"CREDITS_INTRO" = "WQManager's container access layer is adapted from the open-source projects below. Tap a card to open its repository.";
+"CREDITS_INTRO" = "HDmanager's container access layer is adapted from the open-source projects below. Tap a card to open its repository.";
 "CREDITS_MAINTENANCE_SECTION" = "Interface and maintenance";
 "CREDITS_REFERENCE_SECTION" = "Design and workflow references";
 "CREDITS_ROLE_GESTALTX" = "Reference for the about page, license presentation, and bilingual docs";
@@ -532,10 +532,10 @@
 "LENS_TRASH_RESTORE_FAILED" = "This item could not be restored.";
 "LENS_TRASH_RESTORE_RUNNING" = "The app that uses this item is running. Close it completely from the app switcher, then restore.";
 "LENS_TRASH_RESTORE_CHANGED" = "The original container was replaced or can't be accessed, so nothing was restored.";
-"LENS_TRASH_RESTORE_NO_FOLDER" = "The original folder no longer exists, or a folder on the way is a link. WQManager doesn't recreate deleted folders, so nothing was restored.";
+"LENS_TRASH_RESTORE_NO_FOLDER" = "The original folder no longer exists, or a folder on the way is a link. HDmanager doesn't recreate deleted folders, so nothing was restored.";
 "LENS_TRASH_RESTORING" = "Restoring…";
 "LENS_TRASH_LEGACY_TITLE" = "Can't Verify the Original Location";
-"LENS_TRASH_LEGACY_MESSAGE" = "This record doesn't include the original container's identity, so WQManager can't confirm the location still belongs to the same app. Restore to “%@” anyway?";
+"LENS_TRASH_LEGACY_MESSAGE" = "This record doesn't include the original container's identity, so HDmanager can't confirm the location still belongs to the same app. Restore to “%@” anyway?";
 "LENS_TRASH_LEGACY_CONFIRM" = "Restore Anyway";
 "LENS_TRASH_CLEAR_TITLE" = "Empty the bin?";
 "LENS_TRASH_CLEAR_MESSAGE" = "This permanently deletes %@ and cannot be undone.";
@@ -556,7 +556,7 @@
 "PREVIEW_TRUNCATED" = "Showing the first %@ only. Share to open the whole file.";
 "PREVIEW_HEX_NOTE" = "Binary file, showing the first 4 KB";
 "LENS_SHARE" = "Share";
-"LENS_TRASH_NOTE" = "Deleted items move to the Space Lens recycle bin inside WQManager, so they can be restored.";
+"LENS_TRASH_NOTE" = "Deleted items move to the Space Lens recycle bin inside HDmanager, so they can be restored.";
 "LENS_DELETE_TITLE" = "Delete %lu items?";
 "LENS_DELETE_MESSAGE" = "About %@ will be removed from this app's container. %@";
 "LENS_DELETE_FINAL_TITLE" = "Final confirmation";
@@ -571,9 +571,9 @@
 "TRASH_OUTCOME_CONTAINER" = "%lu items weren't moved: the container was replaced or can't be accessed. Go back, refresh and try again.";
 "TRASH_OUTCOME_PATH" = "%lu items weren't moved: the path is outside the container, or a folder on the way is a link.";
 "TRASH_OUTCOME_CHANGED" = "%lu items weren't moved: they were changed, replaced or deleted after you confirmed. Refresh and try again.";
-"TRASH_OUTCOME_VOLUME" = "%lu items weren't moved: they're on a different volume from the bin, and WQManager won't copy and delete instead.";
+"TRASH_OUTCOME_VOLUME" = "%lu items weren't moved: they're on a different volume from the bin, and HDmanager won't copy and delete instead.";
 "TRASH_OUTCOME_FAILED" = "%lu items couldn't be moved. Their original location is unchanged.";
-"BROWSER_TRASH_CLOSE_APPS" = "Before moving, close every app that uses this container. WQManager can only check whether the apps it knows about are running.";
+"BROWSER_TRASH_CLOSE_APPS" = "Before moving, close every app that uses this container. HDmanager can only check whether the apps it knows about are running.";
 "LENS_DELETE_MISMATCH_TITLE" = "Text doesn't match";
 "LENS_DELETE_MISMATCH_MESSAGE" = "Nothing was deleted.";
 "LENS_NOTHING_SELECTED" = "Select at least one item.";
@@ -603,7 +603,7 @@
 "BACKUP_USE_SELECTION" = "Use selection";
 "BATCH_BACKUP" = "Batch backup";
 "BATCH_CANCELLED" = "Stopped";
-"BATCH_CONFIRM_MESSAGE" = "Close the selected apps and keep WQManager in the foreground. Jobs run one at a time. In the background, no new job starts. Unfinished jobs can be resumed after reopening; an interrupted app is backed up again.";
+"BATCH_CONFIRM_MESSAGE" = "Close the selected apps and keep HDmanager in the foreground. Jobs run one at a time. In the background, no new job starts. Unfinished jobs can be resumed after reopening; an interrupted app is backed up again.";
 "BATCH_DESELECT" = "Deselect all";
 "BATCH_FAILED" = "Failed";
 "BATCH_PENDING" = "Pending";
@@ -902,7 +902,7 @@
 "DUPLICATE_TRASH_SOURCE" = "Duplicate file cleanup";
 "DUPLICATE_MULTIPLE_APPS" = "Multiple Apps";
 "DUPLICATE_TRASH_CONFIRM_TITLE" = "Move to Bin?";
-"DUPLICATE_TRASH_CONFIRM_MESSAGE" = "Move %lu duplicate files (%@) to the WQManager bin? Close related apps first; restore them later from Settings → Space Lens Bin.";
+"DUPLICATE_TRASH_CONFIRM_MESSAGE" = "Move %lu duplicate files (%@) to the HDmanager bin? Close related apps first; restore them later from Settings → Space Lens Bin.";
 "DUPLICATE_TRASHING" = "Moving to the bin…";
 "DUPLICATE_TRASH_RESULT" = "%lu items moved to the bin; %lu items were not processed.";
 "DUPLICATE_TRASH_NONE" = "No files were moved. Close the related app completely and try again; if it still fails, refresh the list.";
@@ -910,12 +910,12 @@
 "DUPLICATE_HISTORY_FAILED" = "%lu items were not moved";
 
 /* Container cleanup */
-"BROWSER_FOOTER_CLEANUP" = "This container belongs to this app: select items to move them to the recycle bin, and restore them any time. The bin lives inside WQManager's own App Group.";
+"BROWSER_FOOTER_CLEANUP" = "This container belongs to this app: select items to move them to the recycle bin, and restore them any time. The bin lives inside HDmanager's own App Group.";
 "BROWSER_TRASH_COUNT" = "Move %lu to bin";
 "BROWSER_SELECTED" = "Selected";
 "BROWSER_MOVE_TO_TRASH" = "Move to Recycle Bin";
 "BROWSER_TRASH_TITLE" = "Move %lu items to the recycle bin?";
-"BROWSER_TRASH_MESSAGE" = "“%@” gives up about %@. Other apps may read this container, so they will stop seeing these items at once. Everything goes to WQManager's recycle bin and can be restored.";
+"BROWSER_TRASH_MESSAGE" = "“%@” gives up about %@. Other apps may read this container, so they will stop seeing these items at once. Everything goes to HDmanager's recycle bin and can be restored.";
 "BROWSER_TRASH_WORD" = "move";
 "BROWSER_TRASH_FINAL_TITLE" = "Final confirmation";
 "BROWSER_TRASH_FINAL_MESSAGE" = "Second confirmation. Type “%@” to move %lu items.";
@@ -929,7 +929,7 @@
 "CONTAINERS_CLEANABLE_BADGE" = "Can clean up";
 
 "BROWSER_FOOTER_FOREIGN" = "This container belongs to another app: you can still move its files to the recycle bin, but that app loses sight of them immediately.";
-"BROWSER_TRASH_FOREIGN_MESSAGE" = "\"%@\" belongs to another app, not to this build. Moving about %@ out of it makes those files disappear for that app at once; they go to the WQManager recycle bin and can be restored.";
+"BROWSER_TRASH_FOREIGN_MESSAGE" = "\"%@\" belongs to another app, not to this build. Moving about %@ out of it makes those files disappear for that app at once; they go to the HDmanager recycle bin and can be restored.";
 "CONTAINERS_CLEANABLE_SHARED_BADGE" = "Cleanup (foreign)";
 
 "CONTAINERS_TRUNCATED" = "Too many containers; only the first %lu are listed";
@@ -941,7 +941,7 @@
 "CONTAINERS_STAGE_IDENTIFY" = "Confirming container identities…";
 "CONTAINERS_STAGE_MEASURE" = "Measuring shared containers…";
 "CONTAINERS_SUMMARY" = "%lu shared containers · %lu extensions";
-"CONTAINERS_NO_APP_GROUP" = "This build has no usable App Group, so shared containers cannot be listed and other apps' data cannot be read. App Groups this build actually holds: %@. Re-sign with group.mumu.wqmanager kept, then install again.";
+"CONTAINERS_NO_APP_GROUP" = "This build has no usable App Group, so the share-import inbox is unavailable. App Groups this build actually holds: %@. Re-sign with group.mumu.wqmanager.hotd0g kept, then install again.";
 "CONTAINERS_NO_APP_GROUP_NONE" = "none";
 "CONTAINERS_SOURCE_OWN" = "Local entitlement";
 "CONTAINERS_SOURCE_QUERY" = "Container query";
@@ -1042,7 +1042,7 @@
 "MIGRATION_RECEIVE" = "Receive Backup";
 "MIGRATION_SCAN" = "Scan Transfer Code";
 "MIGRATION_PHOTO" = "Read Code from Photo";
-"MIGRATION_PHOTO_HINT" = "Pick a screenshot or photo and WQManager finds the transfer code in it.";
+"MIGRATION_PHOTO_HINT" = "Pick a screenshot or photo and HDmanager finds the transfer code in it.";
 "MIGRATION_PHOTO_ERROR" = "No valid transfer code in that photo. Pick a screenshot where the QR code is clear, or copy the code and paste it here.";
 "MIGRATION_PHOTO_TOO_LARGE" = "That photo is too large to read. Pick a screenshot instead, or copy the code and paste it here.";
 "MIGRATION_ENTER_CODE" = "Paste Transfer Code";
@@ -1065,7 +1065,7 @@
 "MIGRATION_CAMERA_ERROR" = "Camera access is unavailable. Pick a screenshot with Read Code from Photo, or copy the transfer code and paste it here.";
 "MIGRATION_CODE_ERROR" = "The transfer code is invalid. Scan or copy it again from the sending device.";
 "MIGRATION_CONFIRM" = "Receive this backup?";
-"MIGRATION_CONFIRM_BODY" = "Sender %@. After receiving, WQManager verifies the backup and opens Restore Preview.";
+"MIGRATION_CONFIRM_BODY" = "Sender %@. After receiving, HDmanager verifies the backup and opens Restore Preview.";
 "MIGRATION_START" = "Start Receiving";
 
 /* Backups: by app / by time */
@@ -1336,7 +1336,7 @@
 "APP_CACHE_LOCATION_HINT" = "Switch between cache and temporary files";
 "APP_CACHE_FOLDER_MISSING" = "This cache folder has not been created yet";
 "APP_STATE_UNKNOWN_TITLE" = "Can't Tell Whether the App Is Closed";
-"APP_STATE_UNKNOWN_MESSAGE" = "iOS did not tell WQManager whether these apps are running: %@.\n\nClose them completely in the App Switcher, then continue.";
+"APP_STATE_UNKNOWN_MESSAGE" = "iOS did not tell HDmanager whether these apps are running: %@.\n\nClose them completely in the App Switcher, then continue.";
 "APP_STATE_UNKNOWN_CONTINUE" = "Closed, Continue";
 "RESTORE_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was restored.";
 "RECOVERY_ERROR_APP_STATE_UNKNOWN" = "Could not confirm that the target app is closed. Nothing was repaired.";
@@ -1355,7 +1355,7 @@
 "BACKUP_STORAGE_LIBRARY_SUMMARY" = "%lu · %@";
 "BACKUP_STORAGE_SECTION_LOCATION" = "Location";
 "BACKUP_STORAGE_LIBRARY" = "Backup library";
-"BACKUP_STORAGE_PATH_VISIBLE" = "Files › On My iPhone › WQManager › WQManager Backups";
+"BACKUP_STORAGE_PATH_VISIBLE" = "Files › On My iPhone › HDmanager › WQManager Backups";
 "BACKUP_STORAGE_PATH_HIDDEN" = "Inside the app › Backups";
 "BACKUP_STORAGE_SHOW_IN_FILES" = "Show Backups in Files";
 "BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "Visible in Files and on computers";
@@ -1367,7 +1367,7 @@
 "BACKUP_STORAGE_SYSTEM_CONFIRM_MESSAGE" = "Backups are saved with iCloud or computer backups and take up space there.";
 "BACKUP_STORAGE_SHOW_CONFIRM" = "Show";
 "BACKUP_STORAGE_SYSTEM_CONFIRM" = "Include";
-"BACKUP_STORAGE_ERROR_EXISTS" = "WQManager in Files already has a folder named WQManager Backups. Move or rename it first.";
+"BACKUP_STORAGE_ERROR_EXISTS" = "HDmanager in Files already has a folder named WQManager Backups. Move or rename it first.";
 "BACKUP_STORAGE_ERROR_FAILED" = "The switch did not take effect: %@";
 "BACKUP_STORAGE_ERROR_TITLE" = "Cannot Switch";
 "STORAGE_MIGRATION_MOVED" = "Moved %lu%@";
@@ -1444,7 +1444,7 @@
 "BACKUP_FLOW_TIP_2" = "Even one changed byte is noticed";
 "BACKUP_FLOW_TIP_3" = "Not shown in the Files app";
 "BACKUP_FLOW_TIP_4" = "A copy is kept before any restore";
-"BACKUP_FLOW_KEEP_OPEN" = "Keep WQManager open · locking pauses it";
+"BACKUP_FLOW_KEEP_OPEN" = "Keep HDmanager open · locking pauses it";
 "BACKUP_FLOW_NOW_CHECK" = "Checking for changes…";
 "BACKUP_FLOW_NOW_ENCRYPT" = "Encrypting…";
 "BACKUP_FLOW_NOW_VERIFY" = "Reading it back…";
@@ -1462,7 +1462,7 @@
 "CLOSE_GUIDE_CLOSED" = "Closed";
 "CLOSE_GUIDE_STEP_2" = "Find %@, swipe it up";
 "CLOSE_GUIDE_STEP_2_BOLD" = "swipe it up";
-"CLOSE_GUIDE_STEP_3" = "Back to WQManager";
+"CLOSE_GUIDE_STEP_3" = "Back to HDmanager";
 "CLOSE_GUIDE_STEP_1_HOME" = "Double-press the Home button";
 "CLOSE_GUIDE_STEP_1" = "Swipe up from the bottom, pause midway";
 "CLOSE_GUIDE_STEP_1_HOME_BOLD" = "Double-press";
@@ -1488,7 +1488,7 @@
 "SECURITY_PAGE_4_TITLE" = "A Copy Before Restoring";
 "SECURITY_PAGE_4_TEXT" = "The current data is saved before a restore; if it fails, everything goes back.";
 "SECURITY_MIND_1" = "A new iPhone or new signature needs the recovery password";
-"SECURITY_MIND_2" = "Deleting WQManager deletes the backups";
+"SECURITY_MIND_2" = "Deleting HDmanager deletes the backups";
 "SECURITY_MIND_3" = "Without a passcode the protection is weaker";
 "SECURITY_PAGE_5_TITLE" = "Keep in Mind";
 "SECURITY_PAGE_5_TEXT" = "Set a recovery password and turn on Face ID verification.";
@@ -1711,7 +1711,7 @@
 /* Encryption settings and key reset (S5) */
 "KEY_ERROR_LOST" = "The encryption key is lost. You can create a new one in Settings › Backup Encryption.";
 "KEY_ERROR_FAILED" = "That did not work. Try again.";
-"BACKUP_STORAGE_KEY_FOOTER" = "The key is only on this iPhone. Deleting WQManager deletes it along with the backups.";
+"BACKUP_STORAGE_KEY_FOOTER" = "The key is only on this iPhone. Deleting HDmanager deletes it along with the backups.";
 "KEY_CARD_TITLE" = "Encryption Key";
 "KEY_CARD_DETAIL" = "Kept only on this iPhone";
 "KEY_CARD_PENDING" = "The last reset did not finish. Once it does, all encrypted backups use the new key.";
@@ -1787,7 +1787,7 @@
 "BATCH_SHEET_ENCRYPT" = "Encrypt All";
 "BATCH_SHEET_ENCRYPT_COST" = "About %@ more space · A little slower";
 "BATCH_SHEET_PLAIN" = "Encrypt None";
-"BATCH_SHEET_STAY" = "Close the selected apps first and keep WQManager open; it pauses in the background and continues when you return.";
+"BATCH_SHEET_STAY" = "Close the selected apps first and keep HDmanager open; it pauses in the background and continues when you return.";
 "BATCH_SHEET_REMEMBER" = "The next batch backup starts with this choice";
 "BATCH_SHEET_RISK_TITLE" = "Back Up %lu Apps Unencrypted?";
 "BATCH_SHEET_RISK_DATA" = "The backups hold these apps' raw data";
@@ -1874,7 +1874,7 @@
 "MIGRATION_LEGACY_BODY" = "This code comes from an older WQManager. Update WQManager on the sending iPhone to 0.7.1 or later, then make a new code.";
 "SEALED_ERROR_ALREADY" = "This backup is already in your backups.";
 "SEALED_ERROR_CHANGED" = "The backup no longer matches its record, so it was not exported. Check the backup first.";
-"SEALED_ERROR_INVALID" = "This file can't be imported: it isn't a WQManager backup, or it is damaged or was changed.";
+"SEALED_ERROR_INVALID" = "This file can't be imported: it isn't a valid .wqbackup backup, or it is damaged or was changed.";
 "SEALED_ERROR_IO" = "Couldn't write: %@";
 "SEALED_ERROR_PASSWORD" = "Wrong password. Nothing was imported.";
 "SEALED_ERROR_SPACE" = "Not enough free space. Free some space and try again.";
@@ -1884,7 +1884,7 @@
 /* Recovery password, sealed export and import, migration screens (S6, S7) */
 "EXPORT_HOLD" = "Hold for 3 Seconds to Export Unencrypted";
 "EXPORT_PASSWORD" = "Export password";
-"EXPORT_PASSWORD_NOTE" = "Whoever receives the file needs this password to import it. If it is forgotten, the file can't be imported, and WQManager can't recover it.";
+"EXPORT_PASSWORD_NOTE" = "Whoever receives the file needs this password to import it. If it is forgotten, the file can't be imported, and HDmanager can't recover it.";
 "EXPORT_PASSWORD_TITLE" = "Set an Export Password";
 "EXPORT_PLAIN" = "Export Unencrypted";
 "EXPORT_PLAIN_CONFIRM_BODY" = "Anyone who gets the exported file can see what is inside.";
@@ -1921,7 +1921,7 @@
 "MIGRATION_SAVING" = "Opening, checking everything and adding it to your backups…";
 "MIGRATION_SCREENSHOT_DETAIL" = "It is only for your new iPhone to read. Don't send it to anyone.";
 "MIGRATION_SCREENSHOT_TITLE" = "The Screenshot Contains the Transfer Code";
-"MIGRATION_SEND_HINT_SEALED" = "The content is encrypted on the way; only the iPhone that scans this code can open it. Keep this page open; the code expires in 15 minutes. The receiving iPhone needs WQManager 0.7.1 or later.";
+"MIGRATION_SEND_HINT_SEALED" = "The content is encrypted on the way; only the iPhone that scans this code can open it. Keep this page open; the code expires in 15 minutes. The receiving iPhone needs HDmanager 0.7.1 or later.";
 "MIGRATION_UNPACKING" = "Checking what was downloaded…";
 "PASSWORD_AGAIN" = "Enter it again";
 "PASSWORD_HIDE" = "Hide";
@@ -1958,7 +1958,7 @@
 "RECOVERY_SKIP_BODY" = "After reinstalling with another signature, a cleared keychain or a new iPhone, encrypted backups can't be opened.";
 "RECOVERY_SKIP_TITLE" = "Don't Set a Recovery Password?";
 "RECOVERY_TITLE" = "Recovery Password";
-"RECOVERY_WARNING" = "If you forget it, WQManager can't recover it. Deleting WQManager deletes your backups too, so the recovery password won't help then; to change iPhones, use Wi‑Fi Migration or a password export.";
+"RECOVERY_WARNING" = "If you forget it, HDmanager can't recover it. Deleting HDmanager deletes your backups too, so the recovery password won't help then; to change iPhones, use Wi‑Fi Migration or a password export.";
 "RECOVER_ABOUT" = "Enter the recovery password you set. Afterwards these backups use this iPhone's current key and no longer need the recovery password to open.";
 "RECOVER_ACTION" = "Recover";
 "RECOVER_DONE_LINE" = "The recovery password still works and now protects this iPhone's current key.";

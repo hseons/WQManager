@@ -36,6 +36,13 @@ assert used <= strings['en'], f'missing localization keys: {sorted(used - string
 for language in ('en', 'zh-Hans'):
     data = subprocess.check_output(['plutil', '-convert', 'json', '-o', '-', str(SOURCE / f'{language}.lproj/Localizable.strings')])
     strings[language] = json.loads(data)
+    historical_keys = {'CREDITS_ROLE_WORSE_QUERY', 'MIGRATION_LEGACY_BODY',
+                       'BACKUP_STORAGE_PATH_VISIBLE', 'BACKUP_STORAGE_ERROR_EXISTS'}
+    assert not {key for key, value in strings[language].items()
+                if 'WQManager' in value and key not in historical_keys}, f'old app name in {language} UI'
+    assert 'WQManager' not in (SOURCE / f'{language}.lproj/InfoPlist.strings').read_text()
+    assert 'group.mumu.wqmanager.hotd0g' in strings[language]['CONTAINERS_NO_APP_GROUP']
+assert 'WQManager' not in (SOURCE / 'WQMConsentStore.m').read_text()
 for key in used:
     pattern = r'%(?:\d+\$)?(?:[-+0 #]*\d*(?:\.\d+)?)?(?:hh|ll|h|l|z|t|j)?[@diuoxXfFeEgGcCsSpaA]'
     # A literal "%%" is not a placeholder; drop it first, or "%% of" reads as a "% o".
@@ -47,6 +54,7 @@ project = json.loads(re.sub(r',\s*(?=[}\]])', '', project_text))
 targets = {target['name']: target for target in project['targets']}
 assert targets['HDManager']['build-settings']['IPHONEOS_DEPLOYMENT_TARGET'] == '16.0'
 assert targets['WQManagerShare']['build-settings']['IPHONEOS_DEPLOYMENT_TARGET'] == '16.0'
+assert targets['HDManager']['build-settings']['INFOPLIST_KEY_CFBundleDisplayName'] == 'HDmanager'
 with (SOURCE / 'HDManager.entitlements').open('rb') as file:
     app_entitlements = plistlib.load(file)
 with (ROOT / 'WQManagerShare/WQManagerShare.entitlements').open('rb') as file:
@@ -55,5 +63,24 @@ assert app_entitlements['com.apple.security.application-groups'] == share_entitl
 with (SOURCE / 'Info-HDManager.plist').open('rb') as file:
     app_info = plistlib.load(file)
 assert app_info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['hdmanager']
+assert app_info['CFBundleDisplayName'] == 'HDmanager'
+assert app_info['CFBundleName'] == 'HDmanager'
+assert '#define WQM_REPOSITORY_NAME @"HDManager"' in (SOURCE / 'WQMProjectLinks.h').read_text()
+with (ROOT / 'WQManagerShare/Info.plist').open('rb') as file:
+    share_info = plistlib.load(file)
+assert share_info['CFBundleDisplayName'] == 'HDmanager'
+sign_script = (ROOT / 'scripts/sign_hdmanager_ldid.sh').read_text()
+assert 'HDmanager-${MARKETING}.ipa' in sign_script
+assert 'HDmanager-${MARKETING}-dSYM.zip' in sign_script
 assert 'hdmanager://import' in (ROOT / 'WQManagerShare/ShareViewController.m').read_text()
+share_strings = {}
+for language in ('en', 'zh-Hans'):
+    path = ROOT / 'WQManagerShare' / f'{language}.lproj/Localizable.strings'
+    run('plutil', '-lint', str(path))
+    data = subprocess.check_output(['plutil', '-convert', 'json', '-o', '-', str(path)])
+    share_strings[language] = json.loads(data)
+assert set(share_strings['en']) == set(share_strings['zh-Hans'])
+share_code = (ROOT / 'WQManagerShare/ShareViewController.m').read_text()
+share_used = set(re.findall(r'NSLocalizedString\(@"([A-Z0-9_]+)"', share_code))
+assert share_used <= set(share_strings['en'])
 print('Project configuration and localization checks passed')

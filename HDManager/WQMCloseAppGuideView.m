@@ -85,7 +85,7 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
 
     _other = [self cardNamed:WQML(@"CLOSE_GUIDE_OTHER_APP", @"其他 App") colors:@[UIColor.systemTealColor, UIColor.systemBlueColor] rows:2];
     _target = [self cardNamed:_appName colors:@[UIColor.systemOrangeColor, UIColor.systemPinkColor] rows:4];
-    _me = [self cardNamed:@"WQManager" colors:nil rows:4];
+    _me = [self cardNamed:@"HDmanager" colors:nil rows:4];
     for (UIView *card in @[_other, _target, _me]) [_screen addSubview:card];
 
     _closed = [UILabel new];
@@ -121,7 +121,7 @@ static NSValue *WQMPoint(CGFloat x, CGFloat y)
                                            bold:@[_appName, WQML(@"CLOSE_GUIDE_STEP_2_BOLD", @"向上划走")]];
     UIView *two = [self stepNumber:2 label:secondLabel];
     UILabel *thirdLabel = [UILabel new];
-    thirdLabel.attributedText = [self boldText:WQML(@"CLOSE_GUIDE_STEP_3", @"回到 WQManager") bold:@[@"WQManager"]];
+    thirdLabel.attributedText = [self boldText:WQML(@"CLOSE_GUIDE_STEP_3", @"回到 HDmanager") bold:@[@"HDmanager"]];
     UIView *three = [self stepNumber:3 label:thirdLabel];
     _steps = @[one, two, three];
     UIStackView *steps = [[UIStackView alloc] initWithArrangedSubviews:_steps];

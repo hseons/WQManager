@@ -340,7 +340,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
         _card.layer.cornerRadius = 28;
 
         NSDictionary *info = NSBundle.mainBundle.infoDictionary;
-        NSString *name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"] ?: @"WQManager";
+        NSString *name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"] ?: @"HDmanager";
         _iconView = [[UIImageView alloc] initWithImage:WQMSettingsAppIcon(name)];
         _iconView.contentMode = UIViewContentModeScaleAspectFill;
         _iconView.layer.cornerRadius = 13;
@@ -753,7 +753,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
-    if (section == WQMSettingsSectionAbout) return [NSString stringWithFormat:WQML(@"DEVELOPMENT_FOOTER", @"WQManager %@ 为开发预览版本。"), _versionText ?: @""];
+    if (section == WQMSettingsSectionAbout) return [NSString stringWithFormat:WQML(@"DEVELOPMENT_FOOTER", @"HDmanager %@ 为开发预览版本。"), _versionText ?: @""];
     return nil;
 }
 
@@ -1036,7 +1036,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:
         [NSURL URLWithString:[WQM_REPOSITORY_RELEASES_URL stringByAppendingString:@"/latest"]]];
     request.timeoutInterval = 12;
-    [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) WQManager"
+    [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) HDmanager"
    forHTTPHeaderField:@"User-Agent"];
     __weak typeof(self) weakSelf = self;
     [[NSURLSession.sharedSession dataTaskWithRequest:request

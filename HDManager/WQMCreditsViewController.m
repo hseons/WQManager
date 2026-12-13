@@ -240,7 +240,7 @@
     intro.textColor = WQMTheme.textSecondaryColor;
     intro.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     intro.text = WQML(@"CREDITS_INTRO",
-                      @"WQManager 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。");
+                      @"HDmanager 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。");
     CGFloat width = MAX(CGRectGetWidth(self.view.bounds) - 48, 0);
     CGSize fit = [intro sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
     intro.frame = CGRectMake(0, 0, width, fit.height + 24);

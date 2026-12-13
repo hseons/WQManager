@@ -99,7 +99,7 @@ static NSString *const kWQMBatchEncryptDefaultKey = @"WQMBatchBackupEncrypt";
     UILabel *names = [self note:self.namesLine];
     names.numberOfLines = 2;
     [views addObject:names];
-    [views addObject:[self note:WQML(@"BATCH_SHEET_STAY", @"请先关闭所选 App，并让 WQManager 留在前台；切到后台会暂停，回来后继续。")]];
+    [views addObject:[self note:WQML(@"BATCH_SHEET_STAY", @"请先关闭所选 App，并让 HDmanager 留在前台；切到后台会暂停，回来后继续。")]];
     if (!_fixed) [views addObject:[self note:WQML(@"BATCH_SHEET_REMEMBER", @"下次批量备份默认用这次的选择")]];
     __weak typeof(self) weakSelf = self;
     UIButton *start = WQMFlowButton(_actionTitle, YES, ^{ [weakSelf startTapped]; });

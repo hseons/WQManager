@@ -74,7 +74,7 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
         NSString *root = WQMBackupStore.backupRoot;
         if (!WQMArchivePathInsideRoot(backup.path, root)) {
             finish(nil, WQMArchiveError(1, WQML(@"ARCHIVE_ERROR_OUTSIDE_ROOT",
-                                                @"备份不在 WQManager 备份目录内")));
+                                                @"备份不在 HDmanager 备份目录内")));
             return;
         }
         NSString *reason = nil;
@@ -537,7 +537,7 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         NSString *root = WQMBackupStore.backupRoot;
         if (!WQMArchivePathInsideRoot(backup.path, root)) {
             finish(NO, WQMArchiveError(5, WQML(@"ARCHIVE_ERROR_DELETE_OUTSIDE_ROOT",
-                                               @"备份路径不在 WQManager 备份目录内")));
+                                               @"备份路径不在 HDmanager 备份目录内")));
             return;
         }
         NSString *reason = nil;

@@ -1,6 +1,6 @@
 //
 //  WQMSpaceLensViewController.m
-//  WQManager
+//  HDmanager
 //
 
 #import "WQMSpaceLensViewController.h"
@@ -1063,7 +1063,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
                                                                 @"将从该 App 容器移除约 %@。%@"),
                                  WQMFormatBytes(bytes),
                                  WQML(@"LENS_TRASH_NOTE",
-                                      @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")];
+                                      @"删除的项目会移入 HDmanager 内的空间透镜回收站，可以找回。")];
     // A single file is one alert away from the bin; the typed word is reserved for
     // batches and folders, where an accidental tap would cost more.
     BOOL folder = NO;

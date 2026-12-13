@@ -1,7 +1,7 @@
-<h1 align="center">HD Manager</h1>
+<h1 align="center">HDmanager</h1>
 
 <p align="center">
-  <img src="docs/images/icon.png" width="120" alt="HD Manager icon">
+  <img src="docs/images/icon.png" width="120" alt="HDmanager icon">
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="docs/BUILDING.md">构建</a>
 </p>
 
-> HD Manager 与 Apple 无关。它能读取其他 App 的容器，完全依赖
+> HDmanager 与 Apple 无关。它能读取其他 App 的容器，完全依赖
 > [hotd0g](https://github.com/lostfnm/hotd0g)（Simon Münch，GPL-3.0）公开的
 > `siriactionsd` XPC 缺陷与 `PhotosFileProvider` 路径穿越。
 >
@@ -26,10 +26,10 @@
 
 ## 这是什么
 
-HD Manager 是一款独立维护的 iOS App 数据管理工具，访问层只使用 hotd0g，
-不依赖 WQManager 运行。本仓库只构建 HD Manager；两个 App 可以共存，沿用 `.wqbackup` 格式并备份互读。
+HDmanager 是一款独立维护的 iOS App 数据管理工具，访问层只使用 hotd0g，
+不依赖 WQManager 运行。本仓库只构建 HDmanager；两个 App 可以共存，沿用 `.wqbackup` 格式并备份互读。
 
-| | HD Manager | WQManager |
+| | HDmanager | WQManager |
 |---|---|---|
 | 访问技术 | hotd0g | worse_query |
 | 覆盖 | App 数据容器、Media、Mobile Documents | App Group 容器 |
@@ -56,9 +56,9 @@ HD Manager 是一款独立维护的 iOS App 数据管理工具，访问层只使
 ## hotd0g 怎么工作
 
 hotd0g 是 Simon Münch（lostfnm）公开的 iOS 沙盒逃逸，**上游技术**声明覆盖
-iOS 15.0 – 27.3 (RC)；这不是 HD Manager 的系统支持范围。为了更好地适配界面、
-控制兼容性维护成本，**HD Manager 的最低系统版本是 iOS 16.0**，不支持 iOS 15。
-HD Manager 用两条路线拿 sandbox extension：
+iOS 15.0 – 27.3 (RC)；这不是 HDmanager 的系统支持范围。为了更好地适配界面、
+控制兼容性维护成本，**HDmanager 的最低系统版本是 iOS 16.0**，不支持 iOS 15。
+HDmanager 用两条路线拿 sandbox extension：
 
 **PhotosFileProvider 路径穿越**：从 App Group 的 `File Provider Storage`
 出发，把 `../../../../Data/Application` 这类相对路径交给 FileProvider 解析，
@@ -76,17 +76,17 @@ entitlement。
 ## 下载
 
 ```text
-HDManager-<version>.ipa
-HDManager-<version>.ipa.sha256
-HDManager-<version>-dSYM.zip
+HDmanager-<version>.ipa
+HDmanager-<version>.ipa.sha256
+HDmanager-<version>-dSYM.zip
 ```
 
 例如 0.7.1：
 
 ```text
-HDManager-0.7.1.ipa
-HDManager-0.7.1.ipa.sha256
-HDManager-0.7.1-dSYM.zip
+HDmanager-0.7.1.ipa
+HDmanager-0.7.1.ipa.sha256
+HDmanager-0.7.1-dSYM.zip
 ```
 
 `-dSYM.zip` 内含 `HDManager.app.dSYM` 和分享扩展的 `WQManagerShare.appex.dSYM`，
@@ -94,12 +94,12 @@ HDManager-0.7.1-dSYM.zip
 
 ## 安装
 
-最低支持 **iOS 16.0**。hotd0g 上游的覆盖声明不等于 HD Manager 已逐版实测；
+最低支持 **iOS 16.0**。hotd0g 上游的覆盖声明不等于 HDmanager 已逐版实测；
 自签名时需确保 **Bundle ID 与描述文件 App ID 一致**，或使用
 **SideStore / AltStore / LiveContainer** 安装。从分享菜单导入 `.wqbackup` 时，
 主 App 与分享扩展必须拥有相同的 App Group。
 
-HD Manager 需要 hotd0g 的 XPC 连接。连接层检查 `application-identifier`，
+HDmanager 需要 hotd0g 的 XPC 连接。连接层检查 `application-identifier`，
 所以安装包必须带合法格式的 entitlements：`<TEAM>.<bundle id>`。
 
 ### 方式一：开发者证书
@@ -204,9 +204,9 @@ xcodebuild -project HDManager.xcodeproj \
 产物：
 
 ```text
-dist/HDManager-<version>.ipa
-dist/HDManager-<version>.ipa.sha256
-dist/HDManager-<version>-dSYM.zip
+dist/HDmanager-<version>.ipa
+dist/HDmanager-<version>.ipa.sha256
+dist/HDmanager-<version>-dSYM.zip
 ```
 
 ## 最低系统
@@ -259,7 +259,7 @@ iOS 17.x
 
 ## 许可
 
-HD Manager 以 GPL-3.0 发布，与 WQManager 和 hotd0g 一致。
+HDmanager 以 GPL-3.0 发布，与 WQManager 和 hotd0g 一致。
 
 - hotd0g：Copyright (C) 2026 Simon Münch (lostfnm)，GPL-3.0
 - WQManager：Copyright (C) 2026 hseons，GPL-3.0

@@ -1,4 +1,4 @@
-# Building and running HD Manager
+# Building and running HDmanager
 
 ## Requirements
 
@@ -80,10 +80,10 @@ entitlements) is ignored by Git.
 
 ### Entitlements after re-signing
 
-HD Manager does not need an App Group capability from the provisioning profile.
-It does need `application-identifier` in the signed entitlements, shaped
+HDmanager needs `application-identifier` in the signed entitlements, shaped
 `<TEAM>.<bundle id>`; the share extension carries its own app id,
-`<TEAM>.<bundle id>.Share`.
+`<TEAM>.<bundle id>.Share`. Share-sheet import also requires both components
+to retain the same App Group entitlement and the signing profile to allow it.
 
 Re-signing tools that drop unknown keys leave the app without
 `application-identifier`. hotd0g then answers `CONNECTION_INTERRUPTED` and the
@@ -97,9 +97,9 @@ container list stays empty. Verify on the device instead of guessing:
 Release assets use three files:
 
 ```text
-HDManager-<marketing-version>.ipa
-HDManager-<marketing-version>.ipa.sha256
-HDManager-<marketing-version>-dSYM.zip
+HDmanager-<marketing-version>.ipa
+HDmanager-<marketing-version>.ipa.sha256
+HDmanager-<marketing-version>-dSYM.zip
 ```
 
 The IPA is `ldid`-signed with the bundle identifier the build produced. The
@@ -118,7 +118,7 @@ scripts/sign_hdmanager_ldid.sh <TEAM_ID>
 ```
 
 The script signs the app and the share extension, writes
-`dist/HDManager-<marketing-version>.ipa` plus `.sha256` and `-dSYM.zip`, and
+`dist/HDmanager-<marketing-version>.ipa` plus `.sha256` and `-dSYM.zip`, and
 overwrites assets of the same version. `ldid -e <binary>` prints the
 entitlements it wrote; `codesign -v` reporting "code object is not signed at
 all" is expected for a fake-signed binary.
@@ -225,7 +225,7 @@ than 30 minutes, so tap Rescan to time the Apps scan.
 
 Icon diagnostics are written to `Documents/icon-diag-<timestamp>.log` inside the
 app container and are visible through the Files app
-(`On My iPhone/HD Manager`).
+(`On My iPhone/HDmanager`).
 
 ## Troubleshooting
 

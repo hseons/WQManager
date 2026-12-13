@@ -389,7 +389,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
         NSString *path = backup.path.stringByStandardizingPath;
         NSString *relative = [path hasPrefix:[root stringByAppendingString:@"/"]] ? [path substringFromIndex:root.length + 1] : @"";
         if (relative.pathComponents.count != 2 || [relative hasPrefix:@"_"] || [relative.lastPathComponent hasPrefix:@"."]) {
-            finish(nil, WQMEncryptExistingError(WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 WQManager 的备份目录内")));
+            finish(nil, WQMEncryptExistingError(WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 HDmanager 的备份目录内")));
             return;
         }
         for (NSString *pending in [WQMRestoreService pendingRecoveryBackupPaths]) {

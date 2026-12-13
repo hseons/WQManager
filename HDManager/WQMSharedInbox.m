@@ -51,7 +51,7 @@ NSString *WQMSharedAppGroupIdentifier(void)
         if (error) {
             *error = [NSError errorWithDomain:@"WQMSharedInbox" code:1
                                      userInfo:@{NSLocalizedDescriptionKey:
-                                                    @"HD Manager App Group 不可用"}];
+                                                    @"HDmanager App Group 不可用"}];
         }
         return nil;
     }

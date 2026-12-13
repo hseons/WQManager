@@ -65,7 +65,7 @@ static NSError *WQMReaderError(NSInteger code, NSString *message, NSError *under
     NSString *library = [WQMBackupStore backupRoot].stringByStandardizingPath;
     NSString *path = backup.path.stringByStandardizingPath;
     if (!backup.encrypted || ![path hasPrefix:[library stringByAppendingString:@"/"]] || ![WQMEncryptedBackup isContainerAtPath:path]) {
-        if (error) *error = WQMReaderError(1, WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 WQManager 的备份目录内"), nil);
+        if (error) *error = WQMReaderError(1, WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT", @"备份不在 HDmanager 的备份目录内"), nil);
         return nil;
     }
     NSString *fingerprint = [WQMBackupStore encryptedFingerprintAtPath:path];

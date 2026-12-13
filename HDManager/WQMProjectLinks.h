@@ -9,7 +9,7 @@
 #define WQMProjectLinks_h
 
 #define WQM_REPOSITORY_OWNER @"hseons"
-#define WQM_REPOSITORY_NAME @"WQManager"
+#define WQM_REPOSITORY_NAME @"HDManager"
 #define WQM_REPOSITORY_SLUG WQM_REPOSITORY_OWNER @"/" WQM_REPOSITORY_NAME
 #define WQM_REPOSITORY_URL @"https://github.com/" WQM_REPOSITORY_SLUG
 #define WQM_REPOSITORY_RELEASES_URL WQM_REPOSITORY_URL @"/releases"

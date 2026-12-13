@@ -345,7 +345,7 @@ BOOL wq_grant(NSString *path)
 }
 
 #ifdef HD_MANAGER
-// hotd0g is the only backend in the HD Manager target. Every grant is one
+// hotd0g is the only backend in the HDmanager target. Every grant is one
 // bookmark resolve against siriactionsd.
 static int64_t wq_hotd0g_grant(NSString *path, BOOL *tried) {
     if (tried) *tried = NO;

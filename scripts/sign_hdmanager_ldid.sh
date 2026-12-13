@@ -3,14 +3,14 @@
 #
 #   ./scripts/sign_hdmanager_ldid.sh [TEAM_ID]
 #
-# TEAM_ID only needs the shape <10 chars>.<bundle id>: siriactionsd checks that
-# application-identifier is present, not that the team is real. Defaults to the
-# team used during the 27.0.1 validation.
+# TEAM_ID is required. This script embeds it in the app and extension
+# application-identifier entitlements; it does not add a provisioning profile.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-APP="$ROOT/build/Release-iphoneos/HDManager.app"
+BUILD_DIR="${HDMANAGER_BUILD_DIR:-$ROOT/build/Release-iphoneos}"
+SOURCE_APP="$BUILD_DIR/HDManager.app"
 TEAM="${1:-}"
 if [[ -z "$TEAM" ]]; then
   echo "usage: $0 <TEAM_ID>   # Apple team id, 10 chars, e.g. ABCDE12345" >&2
@@ -19,13 +19,16 @@ fi
 ENT="$ROOT/HDManager/HDManager.entitlements"
 
 command -v ldid >/dev/null || { echo "ldid not found" >&2; exit 1; }
-[[ -d "$APP" ]] || { echo "build first: $APP missing" >&2; exit 1; }
+[[ -d "$SOURCE_APP" ]] || { echo "build first: $SOURCE_APP missing" >&2; exit 1; }
 
-MARKETING="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
-OUT="$ROOT/dist/HDManager-${MARKETING}.ipa"
+MARKETING="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SOURCE_APP/Info.plist")"
+OUT="$ROOT/dist/HDmanager-${MARKETING}.ipa"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/hdmgr-sign.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/Payload"
+APP="$TMP/Payload/HDManager.app"
+ditto "$SOURCE_APP" "$APP"
 
 sed "s/TEAM_ID/$TEAM/g" "$ENT" > "$TMP/ent-app.plist"
 # The extension carries its own app id.
@@ -40,8 +43,6 @@ fi
 echo "signed with team $TEAM"
 ldid -e "$APP/HDManager" | grep -E "application-identifier|team-identifier|get-task-allow" || true
 
-mkdir -p "$TMP/Payload"
-ditto "$APP" "$TMP/Payload/HDManager.app"
 ( cd "$TMP" && zip -qry out.ipa Payload )
 mkdir -p "$ROOT/dist"
 rm -f "$OUT" "$OUT.sha256"
@@ -49,8 +50,7 @@ cp "$TMP/out.ipa" "$OUT"
 shasum -a 256 "$OUT" | awk '{print $1}' > "$OUT.sha256"
 
 # dSYM bundle, same layout as the GitHub release assets.
-BUILD_DIR="$ROOT/build/Release-iphoneos"
-DSYM_OUT="$ROOT/dist/HDManager-${MARKETING}-dSYM.zip"
+DSYM_OUT="$ROOT/dist/HDmanager-${MARKETING}-dSYM.zip"
 DSYMS=""
 [[ -d "$BUILD_DIR/HDManager.app.dSYM" ]] && DSYMS="HDManager.app.dSYM"
 [[ -d "$BUILD_DIR/WQManagerShare.appex.dSYM" ]] && DSYMS="$DSYMS WQManagerShare.appex.dSYM"

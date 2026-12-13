@@ -100,7 +100,7 @@
 "CLEAR_INDEX" = "清除 App 索引缓存";
 "OPERATION_RECORDS" = "操作记录";
 "DISCLAIMER" = "免责协议";
-"LEGAL_WELCOME" = "欢迎使用 WQManager";
+"LEGAL_WELCOME" = "欢迎使用 HDmanager";
 "LEGAL_UPDATED" = "免责协议已于 %@ 更新，请重新阅读。";
 "LEGAL_AGREE_NOTE" = "点按「同意并继续」，即表示你已了解上述风险，并自行承担相关后果。";
 "LEGAL_FULL_TERMS" = "查看完整条款";
@@ -112,7 +112,7 @@
 "SAFETY" = "安全说明";
 "LICENSE" = "开源许可证";
 "THIRD_PARTY" = "第三方项目致谢";
-"DEVELOPMENT_FOOTER" = "WQManager %@ 为开发预览版本。";
+"DEVELOPMENT_FOOTER" = "HDmanager %@ 为开发预览版本。";
 "SETTINGS_CHECK_UPDATE" = "检测更新";
 "SETTINGS_CHECKING_UPDATE" = "正在检查…";
 "UPDATE_AVAILABLE_TITLE" = "发现新版本 %@";
@@ -157,12 +157,12 @@
 "APP_SEARCH_COUNT" = "%lu / %lu 个 App";
 "ARCHIVE_DELETED" = "备份已删除";
 "ARCHIVE_DELETE_FAILED" = "删除备份失败";
-"ARCHIVE_ERROR_DELETE_OUTSIDE_ROOT" = "备份路径不在 WQManager 备份目录内";
+"ARCHIVE_ERROR_DELETE_OUTSIDE_ROOT" = "备份路径不在 HDmanager 备份目录内";
 "ARCHIVE_ERROR_EXPORT_VALIDATION" = "导出的备份校验失败";
 "ARCHIVE_ERROR_HASH_MISMATCH" = "%@ 的内容哈希不匹配";
 "ARCHIVE_ERROR_IMPORT_INVALID" = "导入的备份包无效";
 "ARCHIVE_ERROR_IMPORT_VALIDATION" = "导入后的备份校验失败";
-"ARCHIVE_ERROR_OUTSIDE_ROOT" = "备份不在 WQManager 备份目录内";
+"ARCHIVE_ERROR_OUTSIDE_ROOT" = "备份不在 HDmanager 备份目录内";
 "ARCHIVE_ERROR_PART_NOT_DIRECTORY" = "备份中的 %@ 不是普通目录";
 "ARCHIVE_ERROR_RECORD_INVALID" = "备份记录无效";
 "ARCHIVE_EXPORTED" = "备份包已生成";
@@ -321,7 +321,7 @@
 "RESTORE_ERROR_ACTIVE_JOURNAL" = "存在尚未处理的恢复日志，请先修复上次中断的操作。";
 "RESTORE_ERROR_APP_CHANGED_AFTER_SAFETY" = "目标 App 在安全备份后发生变化，未修改数据。%@";
 "RESTORE_ERROR_BACKUP_CHANGED" = "备份清单已变化或无效";
-"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT" = "备份不在 WQManager 的备份目录内";
+"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT" = "备份不在 HDmanager 的备份目录内";
 "RESTORE_ERROR_BACKUP_PART_CHANGED" = "备份的 %@ 内容已变化";
 "RESTORE_ERROR_BACKUP_VALIDATION" = "备份校验失败。";
 "RESTORE_ERROR_BUNDLE_ID_MISMATCH" = "备份与目标 App 的 Bundle ID 不一致。";
@@ -409,7 +409,7 @@
 "CREDITS_FOOTER" = "各项目保留其版权与许可证。列出名称不代表其为本项目背书，也不代表双方存在隶属关系。Apple、iOS 是 Apple Inc. 的商标。";
 "CREDITS_FULL_TEXT" = "查看完整第三方许可文本";
 "CREDITS_GPL_SECTION" = "包含或改编的 GPL 代码";
-"CREDITS_INTRO" = "WQManager 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。";
+"CREDITS_INTRO" = "HDmanager 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。";
 "CREDITS_MAINTENANCE_SECTION" = "界面与维护";
 "CREDITS_REFERENCE_SECTION" = "设计与流程参考";
 "CREDITS_ROLE_GESTALTX" = "关于页、许可展示与双语文档的参考";
@@ -532,10 +532,10 @@
 "LENS_TRASH_RESTORE_FAILED" = "无法还原这个项目。";
 "LENS_TRASH_RESTORE_RUNNING" = "相关 App 正在运行。请先在多任务界面完全关闭它，再还原。";
 "LENS_TRASH_RESTORE_CHANGED" = "原来的容器已被替换或无法访问，没有还原。";
-"LENS_TRASH_RESTORE_NO_FOLDER" = "原来的文件夹已不存在，或途经的文件夹是链接。WQManager 不会自动重建已删除的文件夹，没有还原。";
+"LENS_TRASH_RESTORE_NO_FOLDER" = "原来的文件夹已不存在，或途经的文件夹是链接。HDmanager 不会自动重建已删除的文件夹，没有还原。";
 "LENS_TRASH_RESTORING" = "正在还原…";
 "LENS_TRASH_LEGACY_TITLE" = "无法核对原位置";
-"LENS_TRASH_LEGACY_MESSAGE" = "这条记录没有保存原容器的身份信息，WQManager 无法确认原位置仍属于同一个 App。仍要还原到「%@」吗？";
+"LENS_TRASH_LEGACY_MESSAGE" = "这条记录没有保存原容器的身份信息，HDmanager 无法确认原位置仍属于同一个 App。仍要还原到「%@」吗？";
 "LENS_TRASH_LEGACY_CONFIRM" = "仍要还原";
 "LENS_TRASH_CLEAR_TITLE" = "清空回收站？";
 "LENS_TRASH_CLEAR_MESSAGE" = "将永久删除 %@，此操作无法撤销。";
@@ -556,7 +556,7 @@
 "PREVIEW_TRUNCATED" = "只显示前 %@，完整内容请分享查看";
 "PREVIEW_HEX_NOTE" = "二进制文件，只显示开头 4 KB";
 "LENS_SHARE" = "分享";
-"LENS_TRASH_NOTE" = "删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。";
+"LENS_TRASH_NOTE" = "删除的项目会移入 HDmanager 内的空间透镜回收站，可以找回。";
 "LENS_DELETE_TITLE" = "删除 %lu 项？";
 "LENS_DELETE_MESSAGE" = "将从该 App 容器移除约 %@。%@";
 "LENS_DELETE_FINAL_TITLE" = "最终确认";
@@ -571,9 +571,9 @@
 "TRASH_OUTCOME_CONTAINER" = "%lu 项未移动：容器已被替换或无法访问。请返回刷新后重试。";
 "TRASH_OUTCOME_PATH" = "%lu 项未移动：路径不在容器内，或途经的文件夹是链接。";
 "TRASH_OUTCOME_CHANGED" = "%lu 项未移动：确认之后它已被修改、替换或删除。请刷新后重试。";
-"TRASH_OUTCOME_VOLUME" = "%lu 项未移动：它和回收站不在同一个磁盘卷上，WQManager 不会改用复制再删除。";
+"TRASH_OUTCOME_VOLUME" = "%lu 项未移动：它和回收站不在同一个磁盘卷上，HDmanager 不会改用复制再删除。";
 "TRASH_OUTCOME_FAILED" = "%lu 项移动失败，原位置没有改动。";
-"BROWSER_TRASH_CLOSE_APPS" = "移动前请先完全关闭所有使用这个容器的 App。WQManager 只能检查已知的使用者是否在运行。";
+"BROWSER_TRASH_CLOSE_APPS" = "移动前请先完全关闭所有使用这个容器的 App。HDmanager 只能检查已知的使用者是否在运行。";
 "LENS_DELETE_MISMATCH_TITLE" = "确认文字不匹配";
 "LENS_DELETE_MISMATCH_MESSAGE" = "没有执行任何删除。";
 "LENS_NOTHING_SELECTED" = "请先选择项目。";
@@ -603,7 +603,7 @@
 "BACKUP_USE_SELECTION" = "使用所选";
 "BATCH_BACKUP" = "批量备份";
 "BATCH_CANCELLED" = "已停止";
-"BATCH_CONFIRM_MESSAGE" = "请先关闭所选 App，并保持 WQManager 在前台。将逐个备份；进入后台后暂停启动后续任务。重开后可继续未完成项，中断的 App 会重新备份。";
+"BATCH_CONFIRM_MESSAGE" = "请先关闭所选 App，并保持 HDmanager 在前台。将逐个备份；进入后台后暂停启动后续任务。重开后可继续未完成项，中断的 App 会重新备份。";
 "BATCH_DESELECT" = "取消全选";
 "BATCH_FAILED" = "失败";
 "BATCH_PENDING" = "等待";
@@ -902,7 +902,7 @@
 "DUPLICATE_TRASH_SOURCE" = "重复文件清理";
 "DUPLICATE_MULTIPLE_APPS" = "多个 App";
 "DUPLICATE_TRASH_CONFIRM_TITLE" = "移入回收站？";
-"DUPLICATE_TRASH_CONFIRM_MESSAGE" = "将把 %lu 个重复文件移入 WQManager 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 空间透镜回收站中还原。";
+"DUPLICATE_TRASH_CONFIRM_MESSAGE" = "将把 %lu 个重复文件移入 HDmanager 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 空间透镜回收站中还原。";
 "DUPLICATE_TRASHING" = "正在移入回收站…";
 "DUPLICATE_TRASH_RESULT" = "已将 %lu 项移入回收站；%lu 项未处理。";
 "DUPLICATE_TRASH_NONE" = "没有文件被移动。请先完全关闭相关 App 后重试；如果仍然失败，请刷新列表后重试。";
@@ -910,12 +910,12 @@
 "DUPLICATE_HISTORY_FAILED" = "%lu 项未移动";
 
 /* Container cleanup */
-"BROWSER_FOOTER_CLEANUP" = "这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。";
+"BROWSER_FOOTER_CLEANUP" = "这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 HDmanager 自己的 App Group 里。";
 "BROWSER_TRASH_COUNT" = "移到回收站 %lu 项";
 "BROWSER_SELECTED" = "已选中";
 "BROWSER_MOVE_TO_TRASH" = "移到回收站";
 "BROWSER_TRASH_TITLE" = "将 %lu 项移到回收站？";
-"BROWSER_TRASH_MESSAGE" = "从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。项目进入 WQManager 的回收站，可以还原。";
+"BROWSER_TRASH_MESSAGE" = "从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。项目进入 HDmanager 的回收站，可以还原。";
 "BROWSER_TRASH_WORD" = "移动";
 "BROWSER_TRASH_FINAL_TITLE" = "最终确认";
 "BROWSER_TRASH_FINAL_MESSAGE" = "这是第二次确认。请输入「%@」以移动 %lu 项。";
@@ -929,7 +929,7 @@
 "CONTAINERS_CLEANABLE_BADGE" = "可清理";
 
 "BROWSER_FOOTER_FOREIGN" = "这个容器属于别的 App：选中后同样能移到回收站，但对方 App 会立刻看不到这些文件。";
-"BROWSER_TRASH_FOREIGN_MESSAGE" = "「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；内容会进 WQManager 的回收站，可以还原。";
+"BROWSER_TRASH_FOREIGN_MESSAGE" = "「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；内容会进 HDmanager 的回收站，可以还原。";
 "CONTAINERS_CLEANABLE_SHARED_BADGE" = "可清理（别人的）";
 
 "CONTAINERS_TRUNCATED" = "容器太多，只列出前 %lu 个";
@@ -941,7 +941,7 @@
 "CONTAINERS_STAGE_IDENTIFY" = "正在确认容器标识…";
 "CONTAINERS_STAGE_MEASURE" = "正在统计共享容器大小…";
 "CONTAINERS_SUMMARY" = "共享容器 %lu 个 · 扩展 %lu 个";
-"CONTAINERS_NO_APP_GROUP" = "本构建没有可用的 App Group，所以列不出共享容器，其他 App 的数据也读不到。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager 后重装即可。";
+"CONTAINERS_NO_APP_GROUP" = "本构建没有可用的 App Group，分享导入收件箱不可用。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager.hotd0g 后重装。";
 "CONTAINERS_NO_APP_GROUP_NONE" = "无";
 "CONTAINERS_SOURCE_OWN" = "本机授权";
 "CONTAINERS_SOURCE_QUERY" = "容器查询";
@@ -1336,7 +1336,7 @@
 "APP_CACHE_LOCATION_HINT" = "切换缓存与临时文件目录";
 "APP_CACHE_FOLDER_MISSING" = "这个缓存目录尚未创建";
 "APP_STATE_UNKNOWN_TITLE" = "无法确认 App 是否已关闭";
-"APP_STATE_UNKNOWN_MESSAGE" = "系统没有告诉 WQManager 这些 App 是否在运行：%@。\n\n请在多任务界面把它们完全关闭，再继续。";
+"APP_STATE_UNKNOWN_MESSAGE" = "系统没有告诉 HDmanager 这些 App 是否在运行：%@。\n\n请在多任务界面把它们完全关闭，再继续。";
 "APP_STATE_UNKNOWN_CONTINUE" = "已关闭，继续";
 "RESTORE_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有恢复。";
 "RECOVERY_ERROR_APP_STATE_UNKNOWN" = "无法确认目标 App 是否已关闭，没有修复。";
@@ -1355,7 +1355,7 @@
 "BACKUP_STORAGE_LIBRARY_SUMMARY" = "%lu 份 · %@";
 "BACKUP_STORAGE_SECTION_LOCATION" = "位置";
 "BACKUP_STORAGE_LIBRARY" = "备份库";
-"BACKUP_STORAGE_PATH_VISIBLE" = "文件 › 我的 iPhone › WQManager › WQManager Backups";
+"BACKUP_STORAGE_PATH_VISIBLE" = "文件 › 我的 iPhone › HDmanager › WQManager Backups";
 "BACKUP_STORAGE_PATH_HIDDEN" = "App 内部 › Backups";
 "BACKUP_STORAGE_SHOW_IN_FILES" = "在“文件”App 中显示备份";
 "BACKUP_STORAGE_SHOW_IN_FILES_SUB" = "“文件”App 与电脑可见";
@@ -1367,7 +1367,7 @@
 "BACKUP_STORAGE_SYSTEM_CONFIRM_MESSAGE" = "备份会随 iCloud 或电脑备份保存，并占用相应空间。";
 "BACKUP_STORAGE_SHOW_CONFIRM" = "显示";
 "BACKUP_STORAGE_SYSTEM_CONFIRM" = "包含";
-"BACKUP_STORAGE_ERROR_EXISTS" = "“文件”App 的 WQManager 中已有名为 WQManager Backups 的文件夹，请先移走或改名。";
+"BACKUP_STORAGE_ERROR_EXISTS" = "“文件”App 的 HDmanager 中已有名为 WQManager Backups 的文件夹，请先移走或改名。";
 "BACKUP_STORAGE_ERROR_FAILED" = "没有切换成功：%@";
 "BACKUP_STORAGE_ERROR_TITLE" = "无法切换";
 "STORAGE_MIGRATION_MOVED" = "已移动 %lu %@";
@@ -1462,7 +1462,7 @@
 "CLOSE_GUIDE_CLOSED" = "已关闭";
 "CLOSE_GUIDE_STEP_2" = "找到%@，向上划走";
 "CLOSE_GUIDE_STEP_2_BOLD" = "向上划走";
-"CLOSE_GUIDE_STEP_3" = "回到 WQManager";
+"CLOSE_GUIDE_STEP_3" = "回到 HDmanager";
 "CLOSE_GUIDE_STEP_1_HOME" = "连按两次主屏幕按钮";
 "CLOSE_GUIDE_STEP_1" = "从底部上滑，在中间停一下";
 "CLOSE_GUIDE_STEP_1_HOME_BOLD" = "连按两次";
@@ -1488,7 +1488,7 @@
 "SECURITY_PAGE_4_TITLE" = "恢复前先留底";
 "SECURITY_PAGE_4_TEXT" = "恢复前自动保存当前数据，失败会退回原样。";
 "SECURITY_MIND_1" = "换手机或重签名，要用恢复密码";
-"SECURITY_MIND_2" = "删除 WQManager 会删掉备份";
+"SECURITY_MIND_2" = "删除 HDmanager 会删掉备份";
 "SECURITY_MIND_3" = "没有锁屏密码时，保护会变弱";
 "SECURITY_PAGE_5_TITLE" = "需要留意";
 "SECURITY_PAGE_5_TEXT" = "建议设置恢复密码，并开启面容 ID 验证。";
@@ -1711,7 +1711,7 @@
 /* Encryption settings and key reset (S5) */
 "KEY_ERROR_LOST" = "加密密钥已丢失。可以在 设置 › 备份加密 里生成新的加密密钥。";
 "KEY_ERROR_FAILED" = "没能完成，请再试一次。";
-"BACKUP_STORAGE_KEY_FOOTER" = "密钥只在这台手机上，删除 WQManager 会连同备份一起删除。";
+"BACKUP_STORAGE_KEY_FOOTER" = "密钥只在这台手机上，删除 HDmanager 会连同备份一起删除。";
 "KEY_CARD_TITLE" = "加密密钥";
 "KEY_CARD_DETAIL" = "只保存在这台手机";
 "KEY_CARD_PENDING" = "上次重置还没完成，完成后已有加密备份都用新密钥";
@@ -1787,7 +1787,7 @@
 "BATCH_SHEET_ENCRYPT" = "全部加密";
 "BATCH_SHEET_ENCRYPT_COST" = "另需约 %@ 空间 · 稍慢一些";
 "BATCH_SHEET_PLAIN" = "全部不加密";
-"BATCH_SHEET_STAY" = "请先关闭所选 App，并让 WQManager 留在前台；切到后台会暂停，回来后继续。";
+"BATCH_SHEET_STAY" = "请先关闭所选 App，并让 HDmanager 留在前台；切到后台会暂停，回来后继续。";
 "BATCH_SHEET_REMEMBER" = "下次批量备份默认用这次的选择";
 "BATCH_SHEET_RISK_TITLE" = "不加密这 %lu 个 App 的备份？";
 "BATCH_SHEET_RISK_DATA" = "备份里是这些 App 的原始数据";
@@ -1874,7 +1874,7 @@
 "MIGRATION_LEGACY_BODY" = "这个迁移码来自旧版本的 WQManager。请把发送的手机更新到 0.7.1 或更高版本，再重新生成迁移码。";
 "SEALED_ERROR_ALREADY" = "这份备份已经在备份列表里了。";
 "SEALED_ERROR_CHANGED" = "备份内容与记录不一致，没有导出。请先校验这份备份。";
-"SEALED_ERROR_INVALID" = "这个文件无法导入：它不是 WQManager 的备份，或已损坏、被改动。";
+"SEALED_ERROR_INVALID" = "这个文件无法导入：它不是有效的 .wqbackup 备份，或已损坏、被改动。";
 "SEALED_ERROR_IO" = "写入失败：%@";
 "SEALED_ERROR_PASSWORD" = "密码不正确，没有导入任何内容。";
 "SEALED_ERROR_SPACE" = "可用空间不足，请清理后再试。";
@@ -1884,7 +1884,7 @@
 /* Recovery password, sealed export and import, migration screens (S6, S7) */
 "EXPORT_HOLD" = "按住 3 秒，不加密导出";
 "EXPORT_PASSWORD" = "导出密码";
-"EXPORT_PASSWORD_NOTE" = "收到文件的人要输入这个密码才能导入。忘记密码就无法导入，WQManager 也无法找回。";
+"EXPORT_PASSWORD_NOTE" = "收到文件的人要输入这个密码才能导入。忘记密码就无法导入，HDmanager 也无法找回。";
 "EXPORT_PASSWORD_TITLE" = "设置导出密码";
 "EXPORT_PLAIN" = "不加密导出";
 "EXPORT_PLAIN_CONFIRM_BODY" = "谁拿到导出的文件，都能看到里面的内容。";
@@ -1921,7 +1921,7 @@
 "MIGRATION_SAVING" = "正在解开、校验全部内容并存入备份列表…";
 "MIGRATION_SCREENSHOT_DETAIL" = "只用来给你的新手机识别，不要发给别人。";
 "MIGRATION_SCREENSHOT_TITLE" = "截图里有迁移码";
-"MIGRATION_SEND_HINT_SEALED" = "内容加密后传输，只有扫了这个码的手机能解开。请保持本页打开，迁移码 15 分钟后失效。接收的手机需要 WQManager 0.7.1 或更高版本。";
+"MIGRATION_SEND_HINT_SEALED" = "内容加密后传输，只有扫了这个码的手机能解开。请保持本页打开，迁移码 15 分钟后失效。接收的手机需要 HDmanager 0.7.1 或更高版本。";
 "MIGRATION_UNPACKING" = "正在核对下载的内容…";
 "PASSWORD_AGAIN" = "再输入一次";
 "PASSWORD_HIDE" = "隐藏";
@@ -1958,7 +1958,7 @@
 "RECOVERY_SKIP_BODY" = "换签名证书重装、钥匙串被清空或换手机后，加密备份将无法打开。";
 "RECOVERY_SKIP_TITLE" = "不设置恢复密码？";
 "RECOVERY_TITLE" = "恢复密码";
-"RECOVERY_WARNING" = "忘记这个密码，WQManager 也无法找回。删除 WQManager 时备份会一起被删除，恢复密码也就用不上了；换手机请用 Wi‑Fi 迁移或带密码导出。";
+"RECOVERY_WARNING" = "忘记这个密码，HDmanager 也无法找回。删除 HDmanager 时备份会一起被删除，恢复密码也就用不上了；换手机请用 Wi‑Fi 迁移或带密码导出。";
 "RECOVER_ABOUT" = "输入设置过的恢复密码。找回后，这些备份改用这台手机现在的密钥，以后打开不再需要恢复密码。";
 "RECOVER_ACTION" = "找回";
 "RECOVER_DONE_LINE" = "恢复密码继续有效，已改为保护这台手机现在的密钥。";

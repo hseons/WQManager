@@ -60,6 +60,13 @@ settings['targets'].each do |definition|
     end
   else
     target.source_build_phase.add_file_reference(shared_source)
+    variant = group.new_variant_group('Localizable.strings')
+    Dir.glob(File.join(destination, name, '*.lproj', 'Localizable.strings')).sort.each do |path|
+      language = File.basename(File.dirname(path), '.lproj')
+      reference = variant.new_file(language + '.lproj/Localizable.strings')
+      reference.name = language
+    end
+    target.resources_build_phase.add_file_reference(variant)
   end
   targets[name] = target
 end

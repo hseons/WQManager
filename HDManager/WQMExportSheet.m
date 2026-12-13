@@ -168,7 +168,7 @@ static void WQMShareExport(NSURL *url, UIViewController *host, UIView *sourceVie
 {
     UIView *header = [self headerWithTitle:WQML(@"EXPORT_PASSWORD_TITLE", @"设置导出密码") subtitle:self.subtitle closable:YES];
     _fields = [[WQMPasswordFields alloc] initForNewPassword:YES placeholder:WQML(@"EXPORT_PASSWORD", @"导出密码")];
-    UILabel *about = WQMFlowLabel(WQML(@"EXPORT_PASSWORD_NOTE", @"收到文件的人要输入这个密码才能导入。忘记密码就无法导入，WQManager 也无法找回。"),
+    UILabel *about = WQMFlowLabel(WQML(@"EXPORT_PASSWORD_NOTE", @"收到文件的人要输入这个密码才能导入。忘记密码就无法导入，HDmanager 也无法找回。"),
                                   12.5, UIFontWeightRegular, UIColor.secondaryLabelColor);
     __weak typeof(self) weakSelf = self;
     _export = WQMFlowButton(WQML(@"EXPORT_ACTION", @"导出"), YES, ^{ [weakSelf exportSealed]; });

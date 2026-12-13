@@ -1,6 +1,6 @@
-<h1 align="center">HD Manager</h1>
+<h1 align="center">HDmanager</h1>
 
-<p align="center"><img src="docs/images/icon.png" width="120" alt="HD Manager icon"></p>
+<p align="center"><img src="docs/images/icon.png" width="120" alt="HDmanager icon"></p>
 
 <p align="center"><strong>An open-source iOS app data manager, backup tool and per-app cache cleaner for iOS 16.0 and later, powered by hotd0g.</strong></p>
 
@@ -11,7 +11,7 @@
   <a href="docs/BUILDING.md">Building</a>
 </p>
 
-HD Manager is a separate project from [WQManager](https://github.com/hseons/WQManager). They share the interface and `.wqbackup` format, but **HD Manager uses hotd0g for container access**. The apps can be installed side by side; this repository builds HD Manager only.
+HDmanager is a separate project from [WQManager](https://github.com/hseons/WQManager). They share the interface and `.wqbackup` format, but **HDmanager uses hotd0g for container access**. The apps can be installed side by side; this repository builds HDmanager only.
 
 ## What it does
 
@@ -45,18 +45,18 @@ The same 0.7.1 interface as WQManager, captured on an iPhone simulator with **sa
 The release has the same asset layout as WQManager, with the app name as the prefix and no extra build suffix:
 
 ```text
-HDManager-<version>.ipa
-HDManager-<version>.ipa.sha256
-HDManager-<version>-dSYM.zip
+HDmanager-<version>.ipa
+HDmanager-<version>.ipa.sha256
+HDmanager-<version>-dSYM.zip
 ```
 
 The app and share extension both have an **iOS 16.0 minimum deployment target**. This is not a claim that every later iOS version has been tested. A working installation needs an `application-identifier` matching the signed bundle ID. Share-sheet import additionally requires the **same App Group entitlement in both the app and its extension**. Re-signers must preserve those entitlements; see [building and signing](docs/BUILDING.md).
 
 ## hotd0g and compatibility
 
-[hotd0g](https://github.com/lostfnm/hotd0g) is the upstream access technique by Simon Münch. **Its stated iOS 15.0–27.3 RC coverage describes hotd0g, not HD Manager's tested support.** HD Manager deliberately starts at iOS 16.0 for UI adaptation. Actual access depends on the iOS build and signing environment.
+[hotd0g](https://github.com/lostfnm/hotd0g) is the upstream access technique by Simon Münch. **Its stated iOS 15.0–27.3 RC coverage describes hotd0g, not HDmanager's tested support.** HDmanager deliberately starts at iOS 16.0 for UI adaptation. Actual access depends on the iOS build and signing environment.
 
-HD Manager requests access to app data containers, `/Media`, and Mobile Documents through hotd0g. It does not switch to WQManager's worse_query backend when a hotd0g grant fails. The implementation is described in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+HDmanager requests access to app data containers, `/Media`, and Mobile Documents through hotd0g. It does not switch to WQManager's worse_query backend when a hotd0g grant fails. The implementation is described in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 Local tests, a simulator Debug build and an unsigned device-target Release build passed for this release. **Share-sheet import on iOS 16/17 devices and first-load speed on devices remain unverified.** The simulator screenshots are UI samples, not compatibility evidence.
 
@@ -64,7 +64,7 @@ Local tests, a simulator Debug build and an unsigned device-target Release build
 
 The app has Simplified Chinese and English UI; change the language in Settings. This README is in English, with a [Simplified Chinese version](README.zh-Hans.md).
 
-| | HD Manager | WQManager |
+| | HDmanager | WQManager |
 |---|---|---|
 | Access backend | hotd0g | worse_query |
 | Data focus | App data containers | App Group containers |
