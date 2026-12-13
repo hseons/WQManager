@@ -125,7 +125,7 @@
         "CURRENT_PROJECT_VERSION": "10",
         "DEVELOPMENT_TEAM": "CV5JBJWP3N",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "HEADER_SEARCH_PATHS": "$(SRCROOT)/WQManager",
+        "HEADER_SEARCH_PATHS": "$(SRCROOT)/HDManager",
         "INFOPLIST_FILE": "WQManagerShare/Info.plist",
         "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
         "LD_RUNPATH_SEARCH_PATHS": [
