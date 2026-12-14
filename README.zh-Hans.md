@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="docs/images/readme-badges.svg" width="760" alt="version 0.7.1-1 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
+</p>
+
+<p align="center">
   <strong>基于 hotd0g 沙盒逃逸的 iOS App 数据管理、备份与缓存清理工具。最低支持 iOS 16.0，无需越狱。</strong>
 </p>
 
@@ -73,6 +77,28 @@ entitlement。
 拿到的都是 `FPSandboxingURLWrapper`，`sandbox_extension_consume` 之后就是
 普通 POSIX 读写。实现细节见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。
 
+## 跨 Bundle ID 激活（blobswap）
+
+HDmanager 现在也能充当 [blobswap](https://github.com/YangJiiii/blobswap) / [Facet](https://github.com/huami1314/Facet) 这套流程里的一次性激活助手：先拿到沙盒扩展，再为 App 数据容器、`Media` 和 `Library` 三个根目录签发读写 Token，并复制到剪贴板。目标 App 导入后会在每次启动时重新消费这些 Token。
+
+关键分工是：
+
+```text
+激活助手   必须与自己的描述文件 App ID 精确匹配，并能连上 hotd0g
+目标 App   可以使用自己的签名/描述文件允许的任意 Bundle ID
+```
+
+操作路径：
+
+```text
+HDmanager 设置 → 沙盒 Token → 生成并复制 Token
+Facet 关于 → Sandbox Token (blobswap) → 从剪贴板导入
+```
+
+同一组 Token 也可以导入其他 hotd0g 工具，因此不同 Bundle ID 的工具可以共存安装。
+
+这不等于把一份显式 App ID 描述文件变成万能描述文件。助手本身仍需精确 App ID 和对应 entitlement；blobswap 说明部分系统构建要求证书带 `com.apple.developer.siri`。目标 App 仍需有能安装它自己 Bundle ID 的合法签名。分享扩展、App Group 和私有 entitlement 不会被 Token 补齐。Token 在重启、重签和不同 iOS 构建上的有效期仍需真机回归。
+
 ## 下载
 
 ```text
@@ -81,12 +107,12 @@ HDmanager-<version>.ipa.sha256
 HDmanager-<version>-dSYM.zip
 ```
 
-例如 0.7.1：
+例如 0.7.1-1：
 
 ```text
-HDmanager-0.7.1.ipa
-HDmanager-0.7.1.ipa.sha256
-HDmanager-0.7.1-dSYM.zip
+HDmanager-0.7.1-1.ipa
+HDmanager-0.7.1-1.ipa.sha256
+HDmanager-0.7.1-1-dSYM.zip
 ```
 
 `-dSYM.zip` 内含 `HDManager.app.dSYM` 和分享扩展的 `WQManagerShare.appex.dSYM`，
@@ -95,9 +121,10 @@ HDmanager-0.7.1-dSYM.zip
 ## 安装
 
 最低支持 **iOS 16.0**。hotd0g 上游的覆盖声明不等于 HDmanager 已逐版实测；
-使用证书和描述文件自签名时，需确保 **App 的 Bundle ID 与描述文件允许的 Bundle ID 匹配**。
+普通直接安装或重签时，需确保 **App 的 Bundle ID 与描述文件允许的 Bundle ID 匹配**。
 App ID 不是 Bundle ID：显式 App ID 的形式是 `<App ID Prefix>.<Bundle ID>`。
 这个前缀通常是 Team ID，但应以描述文件为准。
+如果使用下面的跨 Bundle ID Token 流程，则只有激活助手需要精确 App ID；消费 Token 的目标 App 只需匹配它自己的签名/描述文件。
 使用 **SideStore / AltStore / LiveContainer** 重签时也要核对这一点。
 从分享菜单导入 `.wqbackup` 时，
 主 App 与分享扩展必须拥有相同的 App Group。
@@ -115,7 +142,7 @@ CFBundleIdentifier      = <描述文件允许的 Bundle ID>
 application-identifier  = <描述文件的 App ID Prefix>.<同一个 Bundle ID>
 ```
 
-不需要 `com.apple.siri.VoiceShortcuts.xpc`。
+HDmanager 的直连路线不需要 `com.apple.siri.VoiceShortcuts.xpc`；但作为 blobswap 助手使用时，部分系统构建要求描述文件带 `com.apple.developer.siri`。
 
 ### 方式二：SideStore / AltStore / LiveContainer
 
@@ -134,6 +161,7 @@ grant: hotd0g opened /private/var/mobile/Containers/Data/Application
 ```text
 /private/var/mobile/Containers/Data/Application    读 + 写
 /private/var/mobile/Media                          读 + 写
+/private/var/mobile/Library                        读 + 写（激活 Token 与 Facet 工具）
 /private/var/mobile/Library/Mobile Documents       读
 /private/var/mobile/Containers/Shared/AppGroup     读
 ```

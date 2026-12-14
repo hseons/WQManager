@@ -1,4 +1,7 @@
 #import "WQMAccessDiagnostics.h"
+#ifdef HD_MANAGER
+#import "WQMSandboxTokenStore.h"
+#endif
 #import "WQMAppModel.h"
 #import "WQAccessSafety.h"
 #import "WQMLanguageManager.h"
@@ -306,6 +309,16 @@ static void WQMAccessSample(int fd, NSString *scope, NSMutableArray *checks, BOO
     environment[@"SigningEntitlementsReadable"] = @(signingReadable);
     environment[@"UsableAppGroup"] = @(usableGroup);
     environment[@"DevelopmentEntitlement"] = @(development);
+#ifdef HD_MANAGER
+    WQMSandboxTokenStore *tokenStore = WQMSandboxTokenStore.sharedStore;
+    environment[@"SandboxTokenCount"] = @(tokenStore.activePaths.count);
+    environment[@"SandboxTokenCoversAppContainers"] = @([tokenStore hasCoverageForPath:
+        @"/private/var/mobile/Containers/Data/Application"]);
+    environment[@"SandboxTokenCoversMedia"] = @([tokenStore hasCoverageForPath:
+        @"/private/var/mobile/Media"]);
+    environment[@"SandboxTokenCoversLibrary"] = @([tokenStore hasCoverageForPath:
+        @"/private/var/mobile/Library"]);
+#endif
     return environment;
 }
 @end

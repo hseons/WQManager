@@ -10,6 +10,7 @@
 #import "WQMBackupStore.h"
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
+#import "WQMSandboxTokenStore.h"
 #import "WQMPerfProbe.h"
 #import "WQMSecurityProbe.h"
 #if DEBUG
@@ -24,6 +25,9 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    // Tokens issued by a hotd0g activation helper are process-wide and must be
+    // consumed before the first container scan.
+    [WQMSandboxTokenStore.sharedStore consumeSavedTokens];
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();
     // Keychain, Secure Enclave and file protection checks, only in S0 test builds.

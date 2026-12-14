@@ -92,7 +92,8 @@
 
 - (void)configureWithCredit:(WQMCredit *)credit
 {
-    self.avatarView.image = [UIImage imageNamed:credit.avatarName];
+    UIImage *avatar = credit.avatarName.length ? [UIImage imageNamed:credit.avatarName] : nil;
+    self.avatarView.image = avatar ?: [UIImage systemImageNamed:@"person.crop.circle.fill"];
     self.nameLabel.text = credit.name;
     self.projectLabel.text = credit.project;
     self.roleLabel.text = credit.role;
@@ -179,6 +180,12 @@
     hotd0g.role = WQML(@"CREDITS_ROLE_HOTD0G", @"siriactionsd XPC 与 PhotosFileProvider 沙盒逃逸");
     hotd0g.urlString = @"https://github.com/lostfnm/hotd0g";
     hotd0g.avatarName = @"AvatarHotd0g";
+
+    WQMCredit *blobswap = [WQMCredit new];
+    blobswap.name = @"YangJiiii / rooootdev";
+    blobswap.project = @"blobswap · GPL-3.0";
+    blobswap.role = WQML(@"CREDITS_ROLE_BLOBSWAP", @"hotd0g 激活助手与跨 Bundle ID 的沙盒 Token 流程");
+    blobswap.urlString = @"https://github.com/YangJiiii/blobswap";
 #else
     WQMCredit *worseQuery = [WQMCredit new];
     worseQuery.name = @"Taj C (forcequit)";
@@ -210,7 +217,7 @@
     joihouse.avatarName = @"AvatarJoiHouse";
 
 #ifdef HD_MANAGER
-    self.sections = @[@[wqfiles, hotd0g], @[kamui, gestaltx], @[joihouse]];
+    self.sections = @[@[wqfiles, hotd0g, blobswap], @[kamui, gestaltx], @[joihouse]];
 #else
     self.sections = @[@[wqfiles, worseQuery], @[kamui, gestaltx], @[joihouse]];
 #endif

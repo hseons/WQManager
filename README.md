@@ -2,6 +2,10 @@
 
 <p align="center"><img src="docs/images/icon.png" width="120" alt="HDmanager icon"></p>
 
+<p align="center">
+  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="docs/images/readme-badges.svg" width="760" alt="version 0.7.1-1 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
+</p>
+
 <p align="center"><strong>An open-source iOS app data manager, backup tool and per-app cache cleaner for iOS 16.0 and later, powered by hotd0g.</strong></p>
 
 <p align="center">
@@ -50,7 +54,7 @@ HDmanager-<version>.ipa.sha256
 HDmanager-<version>-dSYM.zip
 ```
 
-The app and share extension both have an **iOS 16.0 minimum deployment target**. This is not a claim that every later iOS version has been tested. A working installation needs an `application-identifier` matching the signed bundle ID. Share-sheet import additionally requires the **same App Group entitlement in both the app and its extension**. Re-signers must preserve those entitlements; see [building and signing](docs/BUILDING.md).
+The app and share extension both have an **iOS 16.0 minimum deployment target**. This is not a claim that every later iOS version has been tested. A normal installation needs an `application-identifier` matching the signed bundle ID. With imported blobswap tokens, only the activation helper needs the exact profile App ID; the consuming app may use a different Bundle ID permitted by its own signature. Share-sheet import additionally requires the **same App Group entitlement in both the app and its extension**. Re-signers must preserve those entitlements; see [building and signing](docs/BUILDING.md).
 
 ## hotd0g and compatibility
 
@@ -59,6 +63,21 @@ The app and share extension both have an **iOS 16.0 minimum deployment target**.
 HDmanager requests access to app data containers, `/Media`, and Mobile Documents through hotd0g. It does not switch to WQManager's worse_query backend when a hotd0g grant fails. The implementation is described in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 Local tests, a simulator Debug build and an unsigned device-target Release build passed for this release. **Share-sheet import on iOS 16/17 devices and first-load speed on devices remain unverified.** The simulator screenshots are UI samples, not compatibility evidence.
+
+## Cross-Bundle-ID activation (blobswap)
+
+Starting with the sandbox-token bridge, HDmanager can also act as the one-time activation helper used by [blobswap](https://github.com/YangJiiii/blobswap) and [Facet](https://github.com/huami1314/Facet). The helper obtains a sandbox extension, issues read-write token strings for the app-container, `Media` and `Library` roots, and copies them to the clipboard. Each target app imports those tokens once and consumes them again on launch.
+
+The important split is:
+
+```text
+activation helper   exact profile App ID; it must be able to reach hotd0g
+target app          any Bundle ID allowed by its own signature/profile
+```
+
+Use **Settings → Sandbox Token → Generate and Copy Tokens**, then import the clipboard in Facet’s **About → Sandbox Token (blobswap)** page. The same token can be imported by another hotd0g tool, so differently named apps can coexist on one device.
+
+This does **not** turn one explicit provisioning profile into a universal profile. The helper itself still needs the matching App ID and whatever entitlement its iOS build requires; blobswap reports `com.apple.developer.siri` as necessary on some builds. A target app still needs a valid signature for its Bundle ID. Share extensions, App Groups and private entitlements are not supplied by a token. Token validity across reboots, re-signing and every iOS build still needs device testing.
 
 ## Language and project relationship
 

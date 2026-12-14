@@ -15,6 +15,7 @@
 #import "WQAccess.h"
 #ifdef HD_MANAGER
 #import "Hotd0gShim.h"
+#import "WQMSandboxTokenStore.h"
 #endif
 #import <UIKit/UIKit.h>
 #import "WQMBackupStorage.h"
@@ -353,8 +354,14 @@ static int64_t wq_hotd0g_grant(NSString *path, BOOL *tried) {
     if (unavailable) return -20;
     NSDictionary *r;
     if ([path hasPrefix:@"/private/var/mobile/Containers"] ||
-        [path hasPrefix:@"/private/var/mobile/Media"]) {
+        [path hasPrefix:@"/private/var/mobile/Media"] ||
+        [path hasPrefix:@"/private/var/mobile/Library"]) {
         r = hd_photos_grant(path);
+        // Older builds can expose Library through a normal bookmark even when
+        // the PhotosFileProvider route is refused.
+        if (![r[@"ok"] boolValue] && [path hasPrefix:@"/private/var/mobile/Library"]) {
+            r = hd_grant(path);
+        }
     } else {
         r = hd_grant(path);
     }
@@ -379,6 +386,14 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     });
     NSString *key = wq_norm(path);
     [gGrantLock lock];
+#ifdef HD_MANAGER
+    // A downloaded token grants the root to this process. The usual POSIX
+    // open/stat calls then work without another siriactionsd round trip.
+    if ([WQMSandboxTokenStore.sharedStore hasCoverageForPath:key]) {
+        [gGrantLock unlock];
+        return YES;
+    }
+#endif
     if ([gGrantTable touch:key]) {   // most recently used goes last
         [gGrantLock unlock];
         return YES;

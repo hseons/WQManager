@@ -38,6 +38,7 @@
 
 extern int64_t sandbox_extension_consume(const char *token);
 extern int sandbox_extension_release(int64_t handle);
+extern char *sandbox_extension_issue_file(const char *extensionClass, const char *path, uint32_t flags);
 
 @class FPSandboxingURLWrapper;
 
@@ -1479,6 +1480,7 @@ static NSDictionary *TraversalResolve(NSData *carrier, NSString *blob, NSString 
 NSDictionary *hd_photos_grant(NSString *path) {
     NSString *mediaRoot = @"/private/var/mobile/Media";
     NSString *containersRoot = @"/private/var/mobile/Containers";
+    NSString *libraryRoot = @"/private/var/mobile/Library";
     NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
     if (!gProxy) hd_connect();
     NSData *carrier = nil;
@@ -1493,10 +1495,16 @@ NSDictionary *hd_photos_grant(NSString *path) {
         item = @"../../../../../Media";
         if (canonical.length > mediaRoot.length)
             item = [item stringByAppendingString:[canonical substringFromIndex:mediaRoot.length]];
+    } else if ([canonical isEqualToString:libraryRoot] || [canonical hasPrefix:[libraryRoot stringByAppendingString:@"/"]]) {
+        // Library includes Mobile Documents and the Wallet/SpringBoard state
+        // files Facet edits. Blobswap uses the same five-level climb here.
+        item = @"../../../../../Library";
+        if (canonical.length > libraryRoot.length)
+            item = [item stringByAppendingString:[canonical substringFromIndex:libraryRoot.length]];
     } else if ([canonical hasPrefix:[containersRoot stringByAppendingString:@"/"]]) {
         item = [@"../../../../" stringByAppendingString:[canonical substringFromIndex:containersRoot.length + 1]];
     } else {
-        return @{ @"ok": @NO, @"error": @"path must be under /private/var/mobile/Media or /private/var/mobile/Containers" };
+        return @{ @"ok": @NO, @"error": @"path must be under /private/var/mobile/Media, /private/var/mobile/Library or /private/var/mobile/Containers" };
     }
 
     NSMutableDictionary *result = [TraversalResolve(carrier, blob, item, canonical) mutableCopy];
@@ -1504,6 +1512,43 @@ NSDictionary *hd_photos_grant(NSString *path) {
                       [result[@"urlMatches"] boolValue] && [result[@"afterOpenError"] intValue] == 0);
     return result;
 }
+
+
+#pragma mark - external token bridge
+
+NSString *hd_issue_token(NSString *path, NSString *extensionClass) {
+    if (!path.length) return nil;
+    const char *cls = extensionClass.length
+        ? extensionClass.UTF8String
+        : "com.apple.app-sandbox.read-write";
+    char *issued = sandbox_extension_issue_file(cls, path.fileSystemRepresentation, 0);
+    if (!issued) {
+        L(@"issue_token: failed class=%@ path=%@ errno=%d", @(cls), path, errno);
+        return nil;
+    }
+    NSString *token = [NSString stringWithUTF8String:issued];
+    free(issued);
+    L(@"issue_token: ok class=%@ path=%@ bytes=%lu", @(cls), path,
+      (unsigned long)token.length);
+    return token;
+}
+
+int64_t hd_consume_token(NSString *token) {
+    if (!token.length) return -1;
+    const char *utf8 = token.UTF8String;
+    int64_t handle = sandbox_extension_consume(utf8);
+    if (handle < 0) {
+        L(@"consume_token: failed errno=%d", errno);
+        return handle;
+    }
+    L(@"consume_token: ok handle=%lld", handle);
+    return handle;
+}
+
+void hd_release_token(int64_t handle) {
+    if (handle >= 0) sandbox_extension_release(handle);
+}
+
 
 // Writes a tiny marker under up to three reachable app containers, reads it back,
 // deletes it, and verifies the path is gone. Only touches tmp/Library/Caches.

@@ -1,4 +1,5 @@
 #import "WQMSettingsViewController.h"
+#import "WQMSettingsCell.h"
 #import "WQMProjectLinks.h"
 #import "WQMAppCache.h"
 #import "WQMAppIconService.h"
@@ -19,6 +20,7 @@
 #import "WQMStorageService.h"
 #import "WQMRestoreService.h"
 #import "WQMAccessViewController.h"
+#import "WQMActivationViewController.h"
 #import "WQMTextDocumentViewController.h"
 #import "WQMBackupListCells.h"
 
@@ -129,6 +131,7 @@ typedef NS_ENUM(NSInteger, WQMSettingsRow) {
     WQMSettingsRowSafety,
     WQMSettingsRowLanguage,
     WQMSettingsRowAccess,
+    WQMSettingsRowActivation,
     WQMSettingsRowIndex,
     WQMSettingsRowOperations,
     WQMSettingsRowStorage,
@@ -158,7 +161,7 @@ static NSArray<NSArray<NSNumber *> *> *WQMSettingsSections(void)
         sections = @[
             @[@(WQMSettingsRowBackupStorage), @(WQMSettingsRowRetention), @(WQMSettingsRowLoadProfile)],
             @[@(WQMSettingsRowBackupEncryption), @(WQMSettingsRowCleanConfirmation), @(WQMSettingsRowSafety)],
-            @[@(WQMSettingsRowLanguage), @(WQMSettingsRowAccess), @(WQMSettingsRowIndex), @(WQMSettingsRowOperations)],
+            @[@(WQMSettingsRowLanguage), @(WQMSettingsRowAccess), @(WQMSettingsRowActivation), @(WQMSettingsRowIndex), @(WQMSettingsRowOperations)],
             @[@(WQMSettingsRowStorage), @(WQMSettingsRowTrash)],
             @[@(WQMSettingsRowTelegram), @(WQMSettingsRowGitHub), @(WQMSettingsRowDisclaimer),
               @(WQMSettingsRowLicense), @(WQMSettingsRowNotices)],
@@ -166,124 +169,6 @@ static NSArray<NSArray<NSNumber *> *> *WQMSettingsSections(void)
     });
     return sections;
 }
-
-#pragma mark - Row
-
-/// One setting: a symbol on a white disc, a title and what it is set to.
-@interface WQMSettingsCell : UITableViewCell
-@property (nonatomic, strong, readonly) UILabel *titleLabel;
-- (void)setSymbol:(nullable NSString *)symbol image:(nullable UIImage *)image animated:(BOOL)animated;
-/// Animated, a new value slides in where the old one was.
-- (void)setDetail:(nullable NSString *)detail animated:(BOOL)animated;
-@end
-
-@implementation WQMSettingsCell {
-    UIImageView *_icon;
-    UILabel *_detailLabel;
-    NSString *_symbol;
-}
-
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
-{
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
-    if (self) {
-        self.backgroundColor = WQMSoftFillColor();
-        UIView *pressed = [UIView new];
-        pressed.backgroundColor = UIColor.tertiarySystemFillColor;
-        self.selectedBackgroundView = pressed;
-        self.separatorInset = UIEdgeInsetsMake(0, 58, 0, 14);
-
-        UIView *disc = [UIView new];
-        disc.backgroundColor = UIColor.systemBackgroundColor;
-        disc.layer.cornerRadius = 18;
-        disc.translatesAutoresizingMaskIntoConstraints = NO;
-        _icon = [UIImageView new];
-        _icon.tintColor = UIColor.labelColor;
-        _icon.contentMode = UIViewContentModeScaleAspectFit;
-        _icon.preferredSymbolConfiguration =
-            [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
-        _icon.translatesAutoresizingMaskIntoConstraints = NO;
-        [disc addSubview:_icon];
-
-        _titleLabel = [UILabel new];
-        _titleLabel.font = WQMScaledFont(16, UIFontWeightMedium, UIFontTextStyleBody, 30);
-        _titleLabel.adjustsFontForContentSizeCategory = YES;
-        _titleLabel.textColor = UIColor.labelColor;
-        _titleLabel.numberOfLines = 0;
-        _detailLabel = [UILabel new];
-        _detailLabel.font = WQMScaledFont(12.5, UIFontWeightRegular, UIFontTextStyleFootnote, 24);
-        _detailLabel.adjustsFontForContentSizeCategory = YES;
-        _detailLabel.textColor = UIColor.secondaryLabelColor;
-        _detailLabel.numberOfLines = 0;
-        UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
-        texts.axis = UILayoutConstraintAxisVertical;
-        texts.spacing = 1;
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[disc, texts]];
-        stack.spacing = 12;
-        stack.alignment = UIStackViewAlignmentCenter;
-        stack.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView addSubview:stack];
-        NSLayoutConstraint *height = [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:58];
-        height.priority = 999;
-        [NSLayoutConstraint activateConstraints:@[
-            [disc.widthAnchor constraintEqualToConstant:36],
-            [disc.heightAnchor constraintEqualToConstant:36],
-            [_icon.centerXAnchor constraintEqualToAnchor:disc.centerXAnchor],
-            [_icon.centerYAnchor constraintEqualToAnchor:disc.centerYAnchor],
-            [_icon.widthAnchor constraintLessThanOrEqualToConstant:24],
-            [_icon.heightAnchor constraintLessThanOrEqualToConstant:24],
-            [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:10],
-            [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
-            [stack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-            [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:9],
-            [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-9],
-            height,
-        ]];
-    }
-    return self;
-}
-
-- (void)setSymbol:(NSString *)symbol image:(UIImage *)image animated:(BOOL)animated
-{
-    NSString *name = symbol ?: @"";
-    UIImage *picture = image ?: (symbol.length ? [UIImage systemImageNamed:symbol] : nil);
-    BOOL changed = ![name isEqualToString:_symbol ?: @""];
-    _symbol = name;
-    if (!animated || !changed || !self.window || WQMTheme.shouldReduceMotion) {
-        _icon.image = picture;
-        return;
-    }
-    // The old symbol shrinks away and the new one pops in its place.
-    UIImageView *icon = _icon;
-    [UIView animateWithDuration:0.12 delay:0
-                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        icon.alpha = 0;
-        icon.transform = CGAffineTransformMakeScale(0.5, 0.5);
-    } completion:^(__unused BOOL finished) {
-        icon.image = picture;
-        icon.alpha = 1;
-        icon.transform = CGAffineTransformIdentity;
-        WQMMotionPopIn(icon, 0.5, 0);
-    }];
-}
-
-- (void)setDetail:(NSString *)detail animated:(BOOL)animated
-{
-    NSString *text = detail ?: @"";
-    BOOL changed = ![text isEqualToString:_detailLabel.text ?: @""];
-    BOOL wasHidden = _detailLabel.hidden;
-    _detailLabel.hidden = text.length == 0;
-    if (!changed) return;
-    if (animated && !wasHidden && text.length && self.window) {
-        UILabel *label = _detailLabel;
-        WQMMotionSwapText(label, ^{ label.text = text; });
-    } else {
-        _detailLabel.text = text;
-    }
-}
-
-@end
 
 #pragma mark - Overview
 
@@ -496,6 +381,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     BOOL _indexCleared;
     BOOL _hasAppGroup;
     BOOL _presentedFixtureDocument;
+    BOOL _presentedFixtureActivation;
     BOOL _checkingUpdate;
     WQMSettingsOverviewView *_overview;
     BOOL _stateLoaded;
@@ -629,6 +515,16 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
     }
 #endif
 #if DEBUG
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_SETTINGS_ACTIVATION"] boolValue] && !_presentedFixtureActivation) {
+        _presentedFixtureActivation = YES;
+        NSIndexPath *indexPath = [self indexPathForRow:WQMSettingsRowActivation];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [self tableView:self.tableView didSelectRowAtIndexPath:indexPath];
+        });
+    }
+#endif
+#if DEBUG
     // 0 disclaimer, 1 safety, 2 license, 3 notices.
     NSString *fixtureRow = NSProcessInfo.processInfo.environment[@"WQM_UI_SETTINGS_DOC"];
     NSArray<NSNumber *> *documents = @[@(WQMSettingsRowDisclaimer), @(WQMSettingsRowSafety),
@@ -726,29 +622,7 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
 
 - (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section
 {
-    if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
-    UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
-    UIListContentConfiguration *content;
-    if (@available(iOS 18.0, *)) {
-        content = [UIListContentConfiguration headerConfiguration];
-    } else {
-        content = [UIListContentConfiguration groupedHeaderConfiguration];
-    }
-    content.text = [self tableView:tableView titleForHeaderInSection:section];
-    content.textProperties.font = WQMScaledFont(13.5, UIFontWeightMedium, UIFontTextStyleFootnote, 26);
-    content.textProperties.color = UIColor.secondaryLabelColor;
-    content.textProperties.transform = UIListContentTextTransformNone;
-    // In line with the day headings of the other lists: a little inside the group's edge.
-    CGFloat edge = 16;
-    if ([tableView numberOfRowsInSection:section] > 0) {
-        edge = CGRectGetMinX([tableView rectForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]]);
-    }
-    content.axesPreservingSuperviewLayoutMargins = UIAxisNeither;
-    NSDirectionalEdgeInsets margins = content.directionalLayoutMargins;
-    margins.leading = edge + 4;
-    margins.trailing = edge + 4;
-    content.directionalLayoutMargins = margins;
-    header.contentConfiguration = content;
+    WQMStyleSettingsHeader(view, tableView, section, [self tableView:tableView titleForHeaderInSection:section]);
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
@@ -815,6 +689,12 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
             detail = WQML(@"SETTINGS_ACCESS_DESC", @"检查能读取哪些数据、为什么受限");
             symbol = @"stethoscope";
             cell.accessibilityIdentifier = @"settings.access";
+            break;
+        case WQMSettingsRowActivation:
+            title = WQML(@"ACTIVATION_TITLE", @"沙盒 Token");
+            detail = WQML(@"SETTINGS_ACTIVATION_DESC", @"生成、导入和管理沙盒 Token");
+            symbol = @"key.horizontal";
+            cell.accessibilityIdentifier = @"settings.activation";
             break;
         case WQMSettingsRowIndex:
             title = WQML(@"APP_INDEX", @"App 索引");
@@ -944,6 +824,9 @@ static UIImage *WQMSettingsAppIcon(NSString *name)
             return;
         case WQMSettingsRowAccess:
             [self.navigationController pushViewController:[WQMAccessViewController new] animated:YES];
+            return;
+        case WQMSettingsRowActivation:
+            [self.navigationController pushViewController:[WQMActivationViewController new] animated:YES];
             return;
         case WQMSettingsRowCleanConfirmation: {
             UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]

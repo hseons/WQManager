@@ -45,4 +45,10 @@ NSDictionary *hd_fid_grant(NSString *path);     // LocalStorage route, fid=<inod
 NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, relative traversal
 NSDictionary *hd_write_probe(void);            // write a marker under each reachable container, read it back, delete it
 
+// Blobswap/hotd0g helper compatibility. A token can be stored and imported by
+// another process, including one signed with a different Bundle ID.
+NSString *hd_issue_token(NSString *path, NSString *extensionClass);
+int64_t hd_consume_token(NSString *token);
+void hd_release_token(int64_t handle);
+
 #endif /* Hotd0gShim_h */

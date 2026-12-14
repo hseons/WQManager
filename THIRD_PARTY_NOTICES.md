@@ -39,6 +39,19 @@ complete GPL v3 text is included in `LICENSE`. No warranty is provided.
 - The full upstream copy and its `UPSTREAM-LICENSE` are kept locally under
   `research/hotd0g-probe/`, which is not part of the published repository.
 
+### blobswap
+
+- Project: blobswap
+- Repository: https://github.com/YangJiiii/blobswap
+- Authors: YangJiiii, rooootdev
+- License: GPL-3.0
+- Included/adapted: the activation-helper token flow and the idea of consuming a
+  token issued by a separately signed helper process. HDmanager's token store,
+  clipboard import and activation page are an independent Objective-C adaptation
+  of that interface.
+- Facet's token-import UI was used as a behavioral reference; its implementation
+  is not copied. See https://github.com/huami1314/Facet.
+
 ## Design and workflow references
 
 ### KAMUI

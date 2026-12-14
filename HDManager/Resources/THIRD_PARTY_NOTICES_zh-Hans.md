@@ -30,6 +30,15 @@ HDmanager 自身代码以 GNU GPL v3 或更高版本发布，完整 GPL v3 文�
 - 包含或改编：`Hotd0gShim.h` 和 `Hotd0gShim.m` 改编自上游客户端，用于 `siriactionsd` XPC 连接与 PhotosFileProvider bookmark 路线。
 - 源文件中保留上游版权声明；上游完整副本与许可证保存在未发布的 `research/hotd0g-probe/` 目录。
 
+### blobswap
+
+- 项目：blobswap
+- 作者：YangJiiii、rooootdev
+- 来源：https://github.com/YangJiiii/blobswap
+- 许可证：GPL-3.0
+- 包含或改编：激活助手签发 Token、由另一个已签名进程消费并获跨 Bundle ID 沙盒访问的流程。HDmanager 的 Token 存储、剪贴板导入和激活页面是针对该接口的独立 Objective-C 实现。
+- Token 导入交互参考了 Facet：https://github.com/huami1314/Facet，未复制其实现。
+
 ## 设计与流程参考
 
 ### KAMUI

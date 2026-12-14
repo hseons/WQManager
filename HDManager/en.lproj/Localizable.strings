@@ -1981,3 +1981,30 @@
 "VERIFY_REASON_RECOVER" = "Recover encrypted backups";
 "VERIFY_REASON_RECOVERY" = "Set the recovery password";
 "EXPORT_SHEET_RUNNING" = "Exporting";
+
+/* Sandbox token activation helper */
+"ACTIVATION_TITLE" = "Sandbox Token";
+"SETTINGS_ACTIVATION_DESC" = "Generate, import, and manage sandbox tokens";
+"ACTIVATION_SECTION_HELPER" = "Activation Helper";
+"ACTIVATION_HELP" = "Usage Notes";
+"ACTIVATION_HELP_BODY" = "Tokens cover three root directories: app containers, Media, and Library.\n\nThe helper’s App ID must match its provisioning profile. The target app can use any bundle ID.\n\nImporting tokens only affects hotd0g access. Share extensions, App Groups, and private entitlements still depend on the target app’s signature.";
+"ACTIVATION_GENERATE" = "Generate and Copy Tokens";
+"ACTIVATION_GENERATE_DESC" = "Automatically copied to the clipboard";
+"ACTIVATION_SECTION_IMPORT" = "Import Tokens";
+"ACTIVATION_IMPORT_CLIPBOARD" = "Import from Clipboard";
+"ACTIVATION_IMPORT_DESC" = "Import multiple tokens at once";
+"ACTIVATION_CLEAR" = "Clear Imported Tokens";
+"ACTIVATION_SECTION_PATHS" = "Active Paths";
+"ACTIVATION_PATH_ACTIVE" = "Read and write";
+"ACTIVATION_SECTION_LINKS" = "Related Projects";
+"ACTIVATION_GENERATE_SUCCESS" = "Copied %lu newly generated tokens to the clipboard. You can import them in Facet or another supported app.";
+"ACTIVATION_GENERATE_FAILED" = "No tokens were generated. The helper must be able to connect to hotd0g first: %@";
+"ACTIVATION_UNKNOWN_ERROR" = "Unknown error";
+"ACTIVATION_CLIPBOARD_EMPTY" = "The clipboard is empty.";
+"ACTIVATION_IMPORT_SUCCESS" = "Imported and activated %lu tokens.";
+"ACTIVATION_IMPORT_REJECTED" = "%lu more tokens were invalid or expired.";
+"ACTIVATION_IMPORT_FAILED" = "No usable token was found. Generate a fresh set and paste it again.";
+"ACTIVATION_CLEAR_TITLE" = "Clear imported tokens?";
+"ACTIVATION_CLEAR_BODY" = "This immediately releases the current process's sandbox extensions and deletes the saved tokens.";
+"ACTIVATION_CLEARED" = "The tokens were cleared.";
+"CREDITS_ROLE_BLOBSWAP" = "hotd0g activation helper and the cross-Bundle-ID sandbox-token flow";

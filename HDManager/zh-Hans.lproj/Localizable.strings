@@ -1981,3 +1981,30 @@
 "VERIFY_REASON_RECOVER" = "找回加密备份";
 "VERIFY_REASON_RECOVERY" = "设置恢复密码";
 "EXPORT_SHEET_RUNNING" = "正在导出";
+
+/* Sandbox token activation helper */
+"ACTIVATION_TITLE" = "沙盒 Token";
+"SETTINGS_ACTIVATION_DESC" = "生成、导入和管理沙盒 Token";
+"ACTIVATION_SECTION_HELPER" = "激活助手";
+"ACTIVATION_HELP" = "使用说明";
+"ACTIVATION_HELP_BODY" = "Token 涵盖 App 容器、Media 和 Library 三个根目录。\n\n助手的 App ID 需与描述文件一致，目标 App 的 Bundle ID 不限。\n\n导入仅影响 hotd0g 访问。分享扩展、App Group 和私有权限仍取决于目标 App 的签名。";
+"ACTIVATION_GENERATE" = "生成并复制 Token";
+"ACTIVATION_GENERATE_DESC" = "自动复制到剪贴板";
+"ACTIVATION_SECTION_IMPORT" = "导入 Token";
+"ACTIVATION_IMPORT_CLIPBOARD" = "从剪贴板导入";
+"ACTIVATION_IMPORT_DESC" = "支持一次导入多个 Token";
+"ACTIVATION_CLEAR" = "清除已导入 Token";
+"ACTIVATION_SECTION_PATHS" = "已激活路径";
+"ACTIVATION_PATH_ACTIVE" = "可读写";
+"ACTIVATION_SECTION_LINKS" = "相关项目";
+"ACTIVATION_GENERATE_SUCCESS" = "已生成并复制 %lu 个 Token。你可以在 Facet 或其他支持的 App 中从剪贴板导入。";
+"ACTIVATION_GENERATE_FAILED" = "没有生成 Token。助手需要先能连接 hotd0g：%@";
+"ACTIVATION_UNKNOWN_ERROR" = "未知错误";
+"ACTIVATION_CLIPBOARD_EMPTY" = "剪贴板是空的。";
+"ACTIVATION_IMPORT_SUCCESS" = "已导入并激活 %lu 个 Token。";
+"ACTIVATION_IMPORT_REJECTED" = "另有 %lu 个 Token 无效或已过期。";
+"ACTIVATION_IMPORT_FAILED" = "没有可用的 Token；请重新生成后再粘贴。";
+"ACTIVATION_CLEAR_TITLE" = "清除导入的 Token？";
+"ACTIVATION_CLEAR_BODY" = "会立即撤销当前进程的沙盒扩展，并删除已保存的 Token。";
+"ACTIVATION_CLEARED" = "已清除 Token。";
+"CREDITS_ROLE_BLOBSWAP" = "hotd0g 激活助手与跨 Bundle ID 的沙盒 Token 流程";

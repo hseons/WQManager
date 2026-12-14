@@ -17,6 +17,7 @@ wq_grant(path)
 ```text
 /private/var/mobile/Containers/Data/Application   读 + 写
 /private/var/mobile/Media                         读 + 写
+/private/var/mobile/Library                       读 + 写（激活 Token 与 Facet 工具）
 /private/var/mobile/Library/Mobile Documents      读
 ```
 
@@ -24,14 +25,20 @@ MCM 容器查询（container_query）只用于枚举路径，不再用于拿 tok
 
 ## 签名
 
-hotd0g 只要求签名合法，bundle id 与 profile 的 App ID 一致：
+hotd0g 直连路线只要求签名合法，bundle id 与 profile 的 App ID 一致：
 
 ```text
 CFBundleIdentifier        = <profile 的 App ID>
 application-identifier    = <TEAM_ID>.<profile 的 App ID>
 ```
 
-不需要 `com.apple.siri.VoiceShortcuts.xpc`。
+直连路线在已测构建上不需要 `com.apple.siri.VoiceShortcuts.xpc`；blobswap 助手在部分构建上要求描述文件带 `com.apple.developer.siri`。
+
+跨 Bundle ID 路线由 `WQMSandboxTokenStore` 管理：助手生成
+`com.apple.app-sandbox.read-write` Token，目标 App 导入后调用
+`sandbox_extension_consume`。`wq_grant` 检测到目标路径落在已消费的根目录下时，
+直接走 POSIX 访问，不再连接 `siriactionsd`。Token 只替代访问通道，不替代目标
+App 自己的 Bundle ID 签名、App Group 或扩展 entitlement。
 
 ## 已验证（iOS 27.0.1 / iPhone18,1 / 24A446）
 

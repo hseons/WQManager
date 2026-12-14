@@ -2,6 +2,15 @@
 
 All notable changes to HDmanager are documented here.
 
+## [0.7.1-1] — 2026-12-14
+
+### 跨 Bundle ID 激活
+
+- 接入 blobswap / hotd0g 激活助手 Token 流程，设置页可生成并复制 App 容器、`Media`、`Library` 三个根目录的 Token。
+- 目标 App 可从剪贴板导入 Token，启动时自动重新消费；访问层优先使用已消费根目录，不再要求目标 App 使用助手自己的 Bundle ID。
+- 增加 Token 清除、活动路径展示、blobswap 与 Facet 项目入口，并补充 GPL 归属说明。
+- README 增加胶囊式版本、系统、技术栈和许可证徽章。
+
 ## [0.7.1] — 2026-12-13
 
 首个版本。UI、备份格式和恢复校验沿用 WQManager 0.7.1。

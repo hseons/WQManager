@@ -17,7 +17,7 @@
 | App Group (share inbox) | `group.mumu.wqmanager.hotd0g` |
 | Scheme | `HDManager` |
 | Deployment target | `16.0` |
-| Marketing version | `0.7.1` (build `10`) |
+| Marketing version | `0.7.1-1` (build `11`) |
 
 If you fork the project, change the bundle identifiers and both entitlements
 templates to your own values. Keep the extension bundle id prefixed with the
@@ -97,6 +97,19 @@ container list stays empty. Verify on the device instead of guessing:
 
 - **Settings → Access diagnostics** shows whether the XPC connection is up.
 - The Xcode console prints `connect: ok=true` before the first grant.
+
+### Cross-Bundle-ID token consumers
+
+The activation-token path has a different signing rule. One helper build must be
+signed with the exact profile App ID and whatever entitlement that iOS build
+needs to reach `siriactionsd`. Open **Settings → Sandbox Token**, tap **Generate
+and Copy Tokens**, and import that clipboard in a target such as Facet.
+
+A target that successfully consumes a token does not need the helper's App ID or
+its XPC entitlement in order to use the covered roots. It still needs a valid
+signature for its own Bundle ID, and its App Group, extensions and private
+entitlements remain independent. The token store consumes saved tokens on every
+launch before the first container scan.
 
 ## Release IPA
 
@@ -184,6 +197,7 @@ only in `DEBUG` builds.
 | `WQM_UI_FIXTURES_TAB=n` | open tab `n` (0 apps, 1 backups, 2 cleaner, 3 history, 4 settings) |
 | `WQM_UI_HISTORY_EXPAND=1` | expand all history groups |
 | `WQM_UI_SETTINGS_DOC=n` | push document row `n` in Settings |
+| `WQM_UI_SETTINGS_ACTIVATION=1` | open Settings → Sandbox Token |
 | `WQM_UI_SETTINGS_SCROLL=1` | scroll Settings to the bottom |
 | `WQM_UI_BACKUP_QUERY=wx` | prefill the backup search field |
 | `WQM_UI_ACTION_PANEL=1` | open the action sheet for the first app |
