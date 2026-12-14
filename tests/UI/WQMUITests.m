@@ -110,7 +110,9 @@
     }
     [self attachScreenshot:app name:bottomTabBar ? @"tab-bar-minimized" : @"tab-bar-ipad"];
 
-    [backups swipeDown];
+    for (NSInteger attempt = 0; attempt < 4 && !clean.hittable; attempt++) {
+        [backups swipeDown];
+    }
     XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"tab bar should come back");
     [clean tap];
     XCTAssertTrue([backups waitForNonExistenceWithTimeout:10]);
@@ -1723,7 +1725,7 @@
 
     // Someone who cannot read Chinese can switch before agreeing.
     [app.buttons[@"legal.language"] tap];
-    XCTAssertTrue([app.staticTexts[@"Welcome to WQManager"] waitForExistenceWithTimeout:10], @"the screen switches to English");
+    XCTAssertTrue([app.staticTexts[@"Welcome to HDmanager"] waitForExistenceWithTimeout:10], @"the screen switches to English");
     [self attachScreenshot:app name:@"legal-gate-en"];
     [app.buttons[@"legal.agree"] tap];
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15], @"agreeing opens the app");
@@ -1848,7 +1850,7 @@
     [transfer tap];
     XCTAssertTrue([app.cells[@"wifi.share.copy"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
     XCTAssertTrue([[self element:app identifier:@"migration.qr.hidden"] exists], @"the code is not shown while recorded");
-    NSPredicate *hint = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"接收的手机需要 WQManager 0.7.1 或更高版本"];
+    NSPredicate *hint = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"接收的手机需要 HDmanager 0.7.1 或更高版本"];
     XCTAssertTrue([[app.staticTexts matchingPredicate:hint].firstMatch exists]);
     [self attachScreenshot:app name:@"migration-send-recorded"];
     [app.cells[@"wifi.share.stop"] tap];
