@@ -21,8 +21,9 @@ typedef NS_ENUM(NSInteger, WQMOperationKind) {
     WQMOperationKindDeleteFiles,
     WQMOperationKindRestoreFiles,
     /// WQManager itself quit unexpectedly last time: the crash report, recorded at the
-    /// next launch (WQMCrashRecorder). Not an operation on an app.
-    WQMOperationKindCrash,
+    /// next launch (WQMCrashRecorder). Not an operation on an app. A value of its own,
+    /// apart from the operations that follow RestoreFiles (records keep the number).
+    WQMOperationKindCrash = 100,
 };
 
 typedef NS_ENUM(NSInteger, WQMOperationStatus) {
