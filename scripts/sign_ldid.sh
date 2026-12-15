@@ -29,7 +29,11 @@ command -v ldid >/dev/null || { echo "ldid not found (brew install ldid)" >&2; e
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wqm-ldid.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-if [[ -d "$INPUT" ]]; then
+if [[ -d "$INPUT" && "$INPUT" == *.app ]]; then
+  # A built .app (as in docs/BUILDING.md): it goes inside a Payload folder.
+  mkdir "$WORK/Payload"
+  cp -R "$INPUT" "$WORK/Payload/"
+elif [[ -d "$INPUT" ]]; then
   cp -R "$INPUT" "$WORK/Payload"
 else
   INPUT="$(cd "$(dirname "$INPUT")" && pwd)/$(basename "$INPUT")"
@@ -74,7 +78,8 @@ echo "==> app group: $GROUP"
 while IFS= read -r -d '' EXT; do
   EXT_EXEC="$EXT/$(basename "$EXT" .appex)"
   [[ -f "$EXT_EXEC" ]] || continue
-  EXT_SOURCE="$ROOT/$(basename "$EXT" | sed 's/\.appex$//').entitlements"
+  EXT_NAME="$(basename "$EXT" .appex)"
+  EXT_SOURCE="$ROOT/WQManager/$EXT_NAME/$EXT_NAME.entitlements"
   write_entitlements "$EXT_SOURCE" "$WORK/extension-entitlements.plist" "$EXT_EXEC"
   echo "    signed $(basename "$EXT")"
 done < <(/usr/bin/find "$APP/PlugIns" -maxdepth 1 -name '*.appex' -print0 2>/dev/null)
@@ -86,6 +91,7 @@ MARKETING="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$AP
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
 OUTPUT="$ROOT/dist/WQManager-${MARKETING}.ipa"
 
+mkdir -p "$ROOT/dist"
 rm -f "$OUTPUT"
 ( cd "$WORK" && zip -qry "$OUTPUT" Payload )
 
