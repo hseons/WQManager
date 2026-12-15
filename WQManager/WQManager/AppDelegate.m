@@ -8,7 +8,9 @@
 #import "AppDelegate.h"
 #import "WQMFixtureNames.h"
 #import "WQMBackupStore.h"
+#import "WQMBackupStorage.h"
 #import "WQMContainerOverviewService.h"
+#import "WQMCrashRecorder.h"
 #import "WQMOperationStore.h"
 #import "WQMPerfProbe.h"
 #import "WQMSecurityProbe.h"
@@ -24,6 +26,25 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    // First, so a crash in anything after it is recorded too. The previous run's report is
+    // taken before the next one starts (WQMCrashRecorder.h).
+    NSString *crashFolder = [WQMBackupStorage.supportRoot stringByAppendingPathComponent:@"Crash"];
+    self.previousCrashReport = WQMCrashTakeReport(crashFolder);
+    WQMCrashInstall(crashFolder, WQMCrashDefaultHeader());
+#if DEBUG
+    // Crashes on purpose a moment after launch, to check the report on the next launch:
+    // exception (uncaught NSException) or signal (bad memory access).
+    NSString *crashTest = NSProcessInfo.processInfo.environment[@"WQM_UI_CRASH"];
+    if (crashTest.length) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if ([crashTest isEqualToString:@"signal"]) {
+                volatile int *nowhere = (volatile int *)(uintptr_t)8;
+                *nowhere = 1;
+            }
+            @throw [NSException exceptionWithName:@"WQMDebugCrash" reason:@"WQM_UI_CRASH" userInfo:nil];
+        });
+    }
+#endif
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();
     // Keychain, Secure Enclave and file protection checks, only in S0 test builds.

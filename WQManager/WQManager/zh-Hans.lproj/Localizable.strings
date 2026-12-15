@@ -285,6 +285,11 @@
 "OPERATION_CLEAN_CACHE" = "清理缓存";
 "OPERATION_DELETE_FILES" = "删除文件";
 "OPERATION_RESTORE_FILES" = "还原文件";
+"OPERATION_CRASH" = "意外退出";
+"CRASH_RECORD_MESSAGE" = "WQManager 上次意外退出。反馈问题时，复制下面的报告附上。";
+"CRASH_PROMPT_TITLE" = "WQManager 上次意外退出";
+"CRASH_PROMPT_MESSAGE" = "崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。";
+"CRASH_PROMPT_COPY" = "复制报告";
 "OPERATION_DELETE_BACKUP" = "删除备份";
 "OPERATION_EXPORT" = "导出备份";
 "OPERATION_HISTORY" = "操作记录";

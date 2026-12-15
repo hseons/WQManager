@@ -6,6 +6,11 @@
 //
 
 #import "SceneDelegate.h"
+#import "AppDelegate.h"
+#import "WQMAlertPresenter.h"
+#import "WQAccess.h"
+#import "WQMCrashRecorder.h"
+#import "WQMOperationStore.h"
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
 #import "WQMRecoveryPasswordSheet.h"
@@ -170,6 +175,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil];
         });
         [self applyBackupRetentionPolicy];
+        [self recordPreviousCrash];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];
     }];
@@ -340,6 +346,37 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
 #endif
+}
+
+/// The report the last run left goes into History (after the storage is ready: records may
+/// still be moving in from 0.7.0), and is offered once, ready to copy into a bug report.
+- (void)recordPreviousCrash
+{
+    AppDelegate *delegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
+    if (![delegate isKindOfClass:AppDelegate.class]) return;
+    NSString *report = delegate.previousCrashReport;
+    if (!report.length) return;
+    delegate.previousCrashReport = nil;
+    wq_log(@"previous run: %@", WQMCrashSummaryLine(report) ?: @"crash report without a summary line");
+    WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindCrash appName:@"WQManager" bundleIdentifier:@""];
+    record.status = WQMOperationStatusFailure;
+    record.message = WQML(@"CRASH_RECORD_MESSAGE", @"WQManager 上次意外退出。反馈问题时，复制下面的报告附上。");
+    record.errorMessage = report;
+    record.finishedAt = NSDate.date;
+    [WQMOperationStore updateRecord:record];
+    if (![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:WQML(@"CRASH_PROMPT_TITLE", @"WQManager 上次意外退出")
+                             message:WQML(@"CRASH_PROMPT_MESSAGE",
+                                          @"崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。")
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CRASH_PROMPT_COPY", @"复制报告") style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *action) { UIPasteboard.generalPasteboard.string = report; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleCancel handler:nil]];
+        alert.view.accessibilityIdentifier = @"crashPrompt";
+        [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 #if DEBUG

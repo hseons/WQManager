@@ -35,6 +35,7 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindExport:
         case WQMOperationKindImport:
         case WQMOperationKindDeleteBackup:
+        case WQMOperationKindCrash:
             return NO;
     }
     return NO;
@@ -77,6 +78,7 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindCleanCache: return WQML(@"OPERATION_CLEAN_CACHE", @"清理缓存");
         case WQMOperationKindDeleteFiles: return WQML(@"OPERATION_DELETE_FILES", @"删除文件");
         case WQMOperationKindRestoreFiles: return WQML(@"OPERATION_RESTORE_FILES", @"还原文件");
+        case WQMOperationKindCrash: return WQML(@"OPERATION_CRASH", @"意外退出");
     }
     return WQML(@"OPERATION", @"操作");
 }

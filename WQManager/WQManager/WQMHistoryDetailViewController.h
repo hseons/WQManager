@@ -113,7 +113,8 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
             break;
         case WQMOperationKindExport:
         case WQMOperationKindDeleteBackup:
-            // 导出/删备份结束后没有可以接着操作的对象。
+        case WQMOperationKindCrash:
+            // 导出/删备份结束后没有可以接着操作的对象；崩溃记录只在失败时有「复制」。
             break;
     }
     return actions;

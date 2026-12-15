@@ -285,6 +285,11 @@
 "OPERATION_CLEAN_CACHE" = "Clean Cache";
 "OPERATION_DELETE_FILES" = "Delete Files";
 "OPERATION_RESTORE_FILES" = "Restore Files";
+"OPERATION_CRASH" = "Unexpected Quit";
+"CRASH_RECORD_MESSAGE" = "WQManager quit unexpectedly last time. Copy the report below into your bug report.";
+"CRASH_PROMPT_TITLE" = "WQManager Quit Unexpectedly";
+"CRASH_PROMPT_MESSAGE" = "The crash report is in History. Copy it into your bug report; it has no app names or file paths.";
+"CRASH_PROMPT_COPY" = "Copy Report";
 "OPERATION_DELETE_BACKUP" = "Delete Backup";
 "OPERATION_EXPORT" = "Export Backup";
 "OPERATION_HISTORY" = "Operation History";

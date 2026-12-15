@@ -69,6 +69,7 @@ static NSString *WQMDetailKindSymbol(WQMOperationKind kind)
         case WQMOperationKindDeleteFiles: return @"trash.fill";
         case WQMOperationKindCleanCache: return @"trash";
         case WQMOperationKindRestoreFiles: return @"arrow.uturn.backward";
+        case WQMOperationKindCrash: return @"exclamationmark.triangle.fill";
     }
     return @"clock";
 }

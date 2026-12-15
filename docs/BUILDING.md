@@ -235,6 +235,7 @@ only in `DEBUG` builds.
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |
 | `WQM_UI_FORCE_SCAN=1` | scan on launch even when a recent scan is cached |
+| `WQM_UI_CRASH=exception` | crash on purpose two seconds after launch (`signal` for a bad memory access); the next launch records the report in History and offers it once |
 | `WQM_UI_SCAN_FAIL=1` | run the app listing, then treat it as failed: shows the empty state with **Copy Diagnostics** (`copy` also presses it once) |
 | `WQM_UI_WIFI_LOOPBACK=1` | let the Wi-Fi share session and the migration receiver bind `127.0.0.1`, so simulator UI tests can exercise both without a real network |
 

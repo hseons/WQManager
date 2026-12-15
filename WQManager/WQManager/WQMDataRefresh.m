@@ -80,6 +80,9 @@
                 plan.scope |= WQMDataRefreshScopeAppData | WQMDataRefreshScopeStorage;
             }
             break;
+        case WQMOperationKindCrash:
+            // A record of the last run: no data changed.
+            break;
     }
 
     if ((plan.scope & WQMDataRefreshScopeAppData) && record.bundleIdentifier.length) {
