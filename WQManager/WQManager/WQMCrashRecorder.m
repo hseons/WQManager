@@ -66,10 +66,17 @@ NSString *WQMCrashDefaultHeader(void)
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
     NSString *model = NSProcessInfo.processInfo.environment[@"SIMULATOR_MODEL_IDENTIFIER"] ?: WQMCrashSysctl("hw.machine");
+    NSString *build = WQMCrashSysctl("kern.osversion");
+#if TARGET_OS_SIMULATOR
+    // There kern.osversion is the Mac's build; the iOS runtime's is in its SystemVersion.plist.
+    NSString *runtimeRoot = NSProcessInfo.processInfo.environment[@"SIMULATOR_ROOT"];
+    NSDictionary *runtime = runtimeRoot.length ? [NSDictionary dictionaryWithContentsOfFile:
+        [runtimeRoot stringByAppendingPathComponent:@"System/Library/CoreServices/SystemVersion.plist"]] : nil;
+    if ([runtime[@"ProductBuildVersion"] isKindOfClass:NSString.class]) build = runtime[@"ProductBuildVersion"];
+#endif
     return [NSString stringWithFormat:@"WQManager %@ (%@)\niOS %ld.%ld.%ld (%@)\nDevice %@",
             info[@"CFBundleShortVersionString"] ?: @"?", info[@"CFBundleVersion"] ?: @"?",
-            (long)os.majorVersion, (long)os.minorVersion, (long)os.patchVersion,
-            WQMCrashSysctl("kern.osversion"), model];
+            (long)os.majorVersion, (long)os.minorVersion, (long)os.patchVersion, build, model];
 }
 
 #pragma mark - Writing from a signal handler
