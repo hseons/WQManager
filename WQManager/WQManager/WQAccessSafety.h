@@ -327,4 +327,25 @@ static inline int WQCreateDirectoriesNoLinks(NSString *path)
     return WQCreateDirectoriesNoLinksMode(path, 0700);
 }
 
+// Whether the iOS build `build` (kern.osversion, e.g. 24C5049d) has worse_query patched
+// away. Apple closed it in iOS 27.3 beta 2 (24C5049d); 27.3 beta 1 (24C5000-24C5048) and
+// every earlier build still have it, every later build and train is taken as patched.
+// Whether the 27.3 release keeps the fix is not confirmed (only betas were seen).
+// Adapted from WQFiles' WQWorseQueryPatchedBuild (GPL-3.0-or-later).
+static inline BOOL WQWorseQueryPatchedBuild(NSString *build)
+{
+    const char *s = build.UTF8String;
+    if (!s) return NO;
+    int major = 0, number = 0, digits = 0;
+    while (*s >= '0' && *s <= '9' && digits < 4) { major = major * 10 + (*s++ - '0'); digits++; }
+    if (!digits || *s < 'A' || *s > 'Z') return NO;
+    char train = *s++;
+    digits = 0;
+    while (*s >= '0' && *s <= '9' && digits < 6) { number = number * 10 + (*s++ - '0'); digits++; }
+    if (!digits) return NO;
+    if (major != 24) return major > 24;
+    if (train != 'C') return train > 'C';
+    return !(number >= 5000 && number < 5049);
+}
+
 #endif

@@ -32,6 +32,10 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$ROOT/tests/WQMScanDiagnosticsReportTests.m" -o "$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
 "$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
 
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$ROOT/tests/WQWorseQueryPatchedBuildTests.m" -o "$OUTPUT_DIR/WQWorseQueryPatchedBuildTests"
+"$OUTPUT_DIR/WQWorseQueryPatchedBuildTests"
+
 # Runs itself as a child that crashes, so the handlers are exercised for real.
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMCrashRecorder.m" \

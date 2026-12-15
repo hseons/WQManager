@@ -91,6 +91,12 @@ void wq_enumerate_invalidate(void);
 // NO on iOS 26: there worse_query can't reach System Data, the system groups
 // or the App Groups parent folder (only the individual containers).
 BOOL wq_system_areas_reachable(void);
+// YES on an iOS build where worse_query, the only way WQManager opens other apps'
+// data, has been patched away (27.3 beta 2 and later; WQWorseQueryPatchedBuild).
+// The scan still runs there; this only explains why it finds nothing.
+BOOL wq_worse_query_patched(void);
+// The build it judged (kern.osversion), or nil when it could not be read.
+NSString *_Nullable wq_os_build(void);
 NSArray<NSString *> *_Nullable wq_enumerate(NSString *dir, int64_t maxInode,
                                             WQScanCancellation *_Nullable cancellation,
                                             void (^_Nullable progress)(int64_t done, int64_t total, NSUInteger found));

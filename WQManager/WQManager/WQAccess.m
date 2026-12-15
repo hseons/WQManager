@@ -30,6 +30,7 @@
 #import <stdatomic.h>
 #import <sys/clonefile.h>
 #import <sys/stat.h>
+#import <sys/sysctl.h>
 #import <sys/mount.h>
 #import <sys/xattr.h>
 #import <unistd.h>
@@ -245,6 +246,43 @@ BOOL wq_system_areas_reachable(void)
     // parent only on iOS 27; on iOS 26 it reaches the individual app,
     // extension, daemon and app group containers.
     return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
+}
+
+NSString *wq_os_build(void)
+{
+    static NSString *build;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+#if DEBUG
+        // Simulator checks of the patched-system notices: pretend to be this build.
+        NSString *pretend = NSProcessInfo.processInfo.environment[@"WQM_UI_OS_BUILD"];
+        if (pretend.length) { build = [pretend copy]; return; }
+#endif
+#if TARGET_OS_SIMULATOR
+        // There kern.osversion is the Mac's build; the iOS runtime's is in its SystemVersion.plist.
+        NSString *runtimeRoot = NSProcessInfo.processInfo.environment[@"SIMULATOR_ROOT"];
+        NSDictionary *runtime = runtimeRoot.length ? [NSDictionary dictionaryWithContentsOfFile:
+            [runtimeRoot stringByAppendingPathComponent:@"System/Library/CoreServices/SystemVersion.plist"]] : nil;
+        if ([runtime[@"ProductBuildVersion"] isKindOfClass:NSString.class]) build = runtime[@"ProductBuildVersion"];
+#else
+        char value[32] = {0};
+        size_t length = sizeof(value) - 1;
+        if (sysctlbyname("kern.osversion", value, &length, NULL, 0) == 0) build = [NSString stringWithUTF8String:value];
+#endif
+    });
+    return build;
+}
+
+BOOL wq_worse_query_patched(void)
+{
+    static BOOL patched;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *build = wq_os_build();
+        patched = build && WQWorseQueryPatchedBuild(build);
+        if (patched) wq_log(@"grant: iOS build %@ has worse_query patched (27.3 beta 2 and later); other apps' data cannot be opened", build);
+    });
+    return patched;
 }
 
 static int64_t wq_query(NSString *target, BOOL altFlags)
