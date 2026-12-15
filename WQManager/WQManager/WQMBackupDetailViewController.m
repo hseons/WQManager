@@ -192,6 +192,9 @@ typedef NS_ENUM(NSInteger, WQMDetailAppState) {
                 if ([record.path.lastPathComponent isEqualToString:@(encrypted)]) record.encrypted = YES;
             }
         }
+        // WQM_UI_BACKUP_CHANGED=n: the backup shown had n files that kept changing while it was made.
+        const char *changed = getenv("WQM_UI_BACKUP_CHANGED");
+        if (changed && fresh) fresh.changedDuringBackupCount = (NSUInteger)MAX(0, atoi(changed));
 #endif
         NSArray *state = fresh ? WQMBackupVerificationStates(@[fresh])[fresh.path] : nil;
         WQMBackupCapabilityRefreshKeyState();
@@ -862,7 +865,7 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
                     : _verifiedAt ? [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_CHECK_PASSED", @"通过 · %@"), WQMBackupTimelineDayAndTime(_verifiedAt)]
                                   : WQML(@"BACKUP_DETAIL_VERIFY_NEVER", @"还没校验过");
     NSString *system = _backup.systemVersion.length ? [@"iOS " stringByAppendingString:_backup.systemVersion] : @"—";
-    NSArray<NSArray *> *pairs = @[
+    NSMutableArray<NSArray *> *pairs = [@[
         @[WQML(@"BACKUP_DETAIL_INFO_SCOPE", @"范围"), scope, WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_FOLDERS", @"文件夹"), [self foldersText].length ? [self foldersText] : @"—", WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_SOURCE", @"来源"), source, sourceColor],
@@ -870,7 +873,13 @@ static UIView *WQMDetailChip(NSString *text, NSString *_Nullable symbol, UIColor
         @[WQML(@"BACKUP_DETAIL_INFO_CHECK", @"上次校验"), check, _failedAt ? UIColor.systemRedColor : WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_SYSTEM", @"系统"), system, WQMTheme.textPrimaryColor],
         @[WQML(@"BACKUP_DETAIL_INFO_LOCATION", @"位置"), [self locationText], WQMTheme.textPrimaryColor],
-    ];
+    ] mutableCopy];
+    if (_backup.changedDuringBackupCount) {
+        // Under the folders: the backup may not be one consistent copy of them.
+        [pairs insertObject:@[WQML(@"BACKUP_DETAIL_INFO_CHANGED", @"备份时"),
+                              [NSString stringWithFormat:WQML(@"BACKUP_DETAIL_CHANGED_LINE", @"%lu 个文件一直在变化"),
+                               (unsigned long)_backup.changedDuringBackupCount], UIColor.systemOrangeColor] atIndex:2];
+    }
     NSMutableArray<UIView *> *rows = [NSMutableArray new];
     for (NSArray *pair in pairs) {
         BOOL location = pair == pairs.lastObject;

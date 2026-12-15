@@ -90,6 +90,7 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     BOOL _encrypted;
     NSArray<NSString *> *_parts;
     NSSet<NSString *> *_presentParts;
+    NSUInteger _changedCount;   // files that kept changing while the backup was made
     // Confirm
     WQMRestoreRunCheck _runCheck;
     BOOL _vouched;
@@ -125,6 +126,7 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     // An encrypted backup lists its parts once checked (the workbench did); until then
     // every requested part counts as in it.
     _presentParts = [NSSet setWithArray:(backup.parts.count || !backup.encrypted) ? backup.parts : _parts];
+    _changedCount = backup.changedDuringBackupCount;
     [self prepareSheet];
     return self;
 }
@@ -294,6 +296,16 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     UIView *notice = [self runNotice];
     if (notice) [views addObject:notice];
     [views addObject:[self changeCard]];
+    if (_changedCount) {
+        // The backup may not be one consistent copy: say so before it is put back.
+        UIView *row = WQMRestoreRow(@"exclamationmark.triangle.fill", UIColor.systemOrangeColor,
+            [NSString stringWithFormat:WQML(@"RESTORE_FLOW_CHANGED", @"备份时有 %lu 个文件一直在变化"), (unsigned long)_changedCount],
+            WQML(@"RESTORE_FLOW_CHANGED_DETAIL", @"恢复的是当时最后读到的版本"), nil);
+        UIStackView *card = WQMRestoreCard(@[row]);
+        card.backgroundColor = [UIColor.systemOrangeColor colorWithAlphaComponent:0.12];
+        card.accessibilityIdentifier = @"restoreFlow.changed";
+        [views addObject:card];
+    }
     [views addObject:[self safeNote:WQML(@"RESTORE_FLOW_SAFE", @"先保存当前数据，失败自动退回。")]];
     [views addObject:self.spacer];
     WQMFlowHoldButton *hold = [[WQMFlowHoldButton alloc] initWithTitle:WQML(@"RESTORE_FLOW_HOLD", @"按住开始恢复")
@@ -747,6 +759,7 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     NSString *page = self.debugStartPage;
     if ([page isEqualToString:@"running"]) { _runCheck = WQMRestoreRunCheckRunning; [self showConfirm]; }
     else if ([page isEqualToString:@"unknown"]) { _runCheck = WQMRestoreRunCheckUnknown; [self showConfirm]; }
+    else if ([page isEqualToString:@"changed"]) { _changedCount = 3; [self showConfirm]; }
     else if ([page isEqualToString:@"repair"]) {
         _repair = @{@"BundleID": _bundleID, @"DisplayName": _appName, @"Parts": _parts,
                     @"SafetyCreated": [NSDate dateWithTimeIntervalSinceNow:-900], @"SafetyBytes": @(89000000)};

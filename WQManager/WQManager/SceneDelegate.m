@@ -194,7 +194,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
     if (getenv("WQM_UI_BACKUP_FLOW")) {
-        // UI checks of the backup sheet: WQM_UI_BACKUP_FLOW=first|running|choice|risk|progress|done.
+        // UI checks of the backup sheet: WQM_UI_BACKUP_FLOW=first|running|choice|risk|progress|done|done-changed[-plain].
         NSString *page = @(getenv("WQM_UI_BACKUP_FLOW"));
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WQMAppModel *app = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.example.app" displayName:@"示例 App"
@@ -272,7 +272,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
     if (getenv("WQM_UI_RESTORE_FLOW")) {
-        // UI checks of the restore sheet: WQM_UI_RESTORE_FLOW=confirm|running|unknown|progress|ok|back|no|repair.
+        // UI checks of the restore sheet: WQM_UI_RESTORE_FLOW=confirm|running|unknown|changed|progress|ok|back|no|repair.
         NSString *page = @(getenv("WQM_UI_RESTORE_FLOW"));
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WQMRestoreFlowViewController *flow = [[WQMRestoreFlowViewController alloc] initForDebugWithAppName:@"示例 App" encrypted:YES];

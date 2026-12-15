@@ -549,10 +549,11 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
 
 - (void)showDone:(WQMBackupRecord *)backup
 {
-    [self showDoneWithBytes:backup.totalBytes encrypted:backup.encrypted backup:backup];
+    [self showDoneWithBytes:backup.totalBytes encrypted:backup.encrypted changed:backup.changedDuringBackupCount backup:backup];
 }
 
-- (void)showDoneWithBytes:(unsigned long long)bytes encrypted:(BOOL)encrypted backup:(nullable WQMBackupRecord *)backup
+- (void)showDoneWithBytes:(unsigned long long)bytes encrypted:(BOOL)encrypted changed:(NSUInteger)changed
+                   backup:(nullable WQMBackupRecord *)backup
 {
     UIView *mark = [UIView new];
     [mark.widthAnchor constraintEqualToConstant:76].active = YES;
@@ -604,8 +605,16 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     } else {
         [facts addArrangedSubview:[self fact:@"exclamationmark.circle" tint:UIColor.systemOrangeColor title:WQML(@"BACKUP_FLOW_DONE_PLAIN", @"未加密")
                                       detail:WQML(@"BACKUP_FLOW_PLAIN_LINE", @"拿到备份文件就能读")]];
-        [facts addArrangedSubview:[self fact:@"checkmark.circle.fill" tint:UIColor.systemGreenColor title:WQML(@"BACKUP_FLOW_DONE_CHECKED", @"已核对")
+        // Files that kept changing are not "the same as in the app": that line is left out then.
+        if (!changed) [facts addArrangedSubview:[self fact:@"checkmark.circle.fill" tint:UIColor.systemGreenColor title:WQML(@"BACKUP_FLOW_DONE_CHECKED", @"已核对")
                                       detail:WQML(@"BACKUP_FLOW_DONE_CHECKED_DETAIL", @"与 App 中的数据一致")]];
+    }
+    if (changed) {
+        UIView *row = [self fact:@"exclamationmark.triangle.fill" tint:UIColor.systemOrangeColor
+                           title:[NSString stringWithFormat:WQML(@"BACKUP_FLOW_DONE_CHANGED", @"%lu 个文件一直在变化"), (unsigned long)changed]
+                          detail:WQML(@"BACKUP_FLOW_DONE_CHANGED_DETAIL", @"保存的是最后读到的版本。关掉 App 再备份更稳妥")];
+        row.accessibilityIdentifier = @"backupFlow.done.changed";
+        [facts addArrangedSubview:row];
     }
     __weak typeof(self) weakSelf = self;
     UIButton *done = WQMFlowButton(WQML(@"DONE", @"完成"), YES, ^{ [weakSelf closeWith:backup view:NO]; });
@@ -649,6 +658,11 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     else if ([page isEqualToString:@"protect-touch"]) [self showProtectionQuestionFor:WQMDeviceProofTouchID name:WQML(@"PROOF_TOUCH_ID", @"触控 ID")];
     else if ([page isEqualToString:@"protect-code"]) [self showProtectionQuestionFor:WQMDeviceProofPasscode name:WQML(@"PROOF_PASSCODE", @"锁屏密码")];
     else if ([page isEqualToString:@"progress"] || [page isEqualToString:@"done"]) [self debugProgressEndingInDone:[page isEqualToString:@"done"]];
+    // done-changed | done-changed-plain: the done page of a backup in which 3 files kept changing.
+    else if ([page hasPrefix:@"done-changed"]) {
+        _started = [NSDate dateWithTimeIntervalSinceNow:-10];
+        [self showDoneWithBytes:1210000000 encrypted:![page hasSuffix:@"-plain"] changed:3 backup:nil];
+    }
     else if ([page hasPrefix:@"security"]) {
         [self showChoice];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self openSecurity]; });
@@ -676,7 +690,7 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
             [timer invalidate];
             if (toDone) {
                 [self->_tipTimer invalidate];
-                [self showDoneWithBytes:1210000000 encrypted:YES backup:nil];
+                [self showDoneWithBytes:1210000000 encrypted:YES changed:0 backup:nil];
             }
         }
     }];

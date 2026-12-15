@@ -1467,6 +1467,8 @@
 "BACKUP_FLOW_DONE_PLAIN" = "Not encrypted";
 "BACKUP_FLOW_DONE_CHECKED" = "Checked";
 "BACKUP_FLOW_DONE_CHECKED_DETAIL" = "Matches the data in the app";
+"BACKUP_FLOW_DONE_CHANGED" = "%lu files kept changing";
+"BACKUP_FLOW_DONE_CHANGED_DETAIL" = "The backup keeps the last version read. Close the app and back up again to be safe";
 "BACKUP_FLOW_VIEW" = "View Backup";
 "CLOSE_GUIDE_OTHER_APP" = "Other App";
 "CLOSE_GUIDE_CLOSED" = "Closed";
@@ -1538,6 +1540,8 @@
 "RESTORE_FLOW_CLEAR_DETAIL" = "Not in the backup; will be cleared";
 "RESTORE_FLOW_TITLE" = "Restore %@ to\n%@?";
 "RESTORE_FLOW_SAFE" = "Current data is saved first; a failure puts it back.";
+"RESTORE_FLOW_CHANGED" = "%lu files kept changing during this backup";
+"RESTORE_FLOW_CHANGED_DETAIL" = "They come back as last read then";
 "RESTORE_FLOW_HOLD" = "Hold to Restore";
 "RESTORE_FLOW_HOLD_DONE" = "Restoring";
 "RESTORE_REPAIR_TITLE" = "Restoring %@ Was Interrupted";
@@ -1654,6 +1658,8 @@
 "BACKUP_DETAIL_ENCRYPTED_UNSUPPORTED" = "Not yet available for encrypted backups";
 "BACKUP_DETAIL_INFO_SCOPE" = "Scope";
 "BACKUP_DETAIL_INFO_FOLDERS" = "Folders";
+"BACKUP_DETAIL_INFO_CHANGED" = "During backup";
+"BACKUP_DETAIL_CHANGED_LINE" = "%lu files kept changing";
 "BACKUP_DETAIL_INFO_SOURCE" = "Source";
 "BACKUP_DETAIL_INFO_ENCRYPTION" = "Encryption";
 "BACKUP_DETAIL_INFO_CHECK" = "Last check";
