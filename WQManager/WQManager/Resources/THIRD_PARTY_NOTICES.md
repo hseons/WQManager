@@ -14,7 +14,7 @@ complete GPL v3 text is included in `LICENSE`. No warranty is provided.
 - Included/adapted: container access, container enumeration, Launch Services
   display-name lookup, filesystem safety helpers, and related support code
   derived from `WQAccess`, `WQLaunchServices`, `WQAppsSupport`, and
-  `WQCacheSafety`.
+  `WQCacheSafety`; the crash recorder (`WQMCrashRecorder`) adapted from `WQCrash`.
 - Upstream copyright notices in the source files are preserved.
 
 ### worse_query

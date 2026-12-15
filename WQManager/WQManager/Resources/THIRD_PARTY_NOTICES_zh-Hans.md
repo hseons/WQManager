@@ -10,7 +10,7 @@ WQManager 自身代码以 GNU GPL v3 或更高版本发布，完整 GPL v3 文�
 - 作者：kolbicz
 - 来源：https://github.com/kolbicz/WQFiles
 - 许可证：GPL-3.0-or-later
-- 包含或改编：容器访问、容器枚举、Launch Services 显示名称查询、文件系统安全检查及相关支持代码，涉及 `WQAccess`、`WQLaunchServices`、`WQAppsSupport` 和 `WQCacheSafety`。
+- 包含或改编：容器访问、容器枚举、Launch Services 显示名称查询、文件系统安全检查及相关支持代码，涉及 `WQAccess`、`WQLaunchServices`、`WQAppsSupport` 和 `WQCacheSafety`；崩溃记录（`WQMCrashRecorder`）改编自 `WQCrash`。
 - 原项目在源文件中保留的版权与许可声明继续保留。
 
 ### worse_query
