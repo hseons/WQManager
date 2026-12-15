@@ -150,6 +150,33 @@ way, so crash logs still symbolicate.
 `WQMReleaseVersion` in `Info.plist` follows `MARKETING_VERSION`, so a build that
 only bumps the build number still reports the same release revision.
 
+### Check before publishing
+
+Run the release check on the signed IPA before it is uploaded:
+
+```sh
+scripts/check_release.sh dist/WQManager-0.7.2.ipa                  # App Group group.mumu.wqmanager
+scripts/check_release.sh dist/WQManager-0.7.2.ipa group.you.own     # signed for another group
+```
+
+It fails, and says why, unless all of these hold:
+
+- `tests/check_project.py` and `tests/run_tests.sh` pass. `WQM_SKIP_TESTS=1`
+  skips them with a warning; the build is then only checked for its packaging.
+- The app and the share extension have the project's bundle identifiers,
+  `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and minimum iOS, and
+  `WQMReleaseVersion` matches the version.
+- Each binary is signed with exactly the entitlements of its `.entitlements` file
+  in the repository: nothing dropped (the App Group the recycle bin, share inbox
+  and backup keys need) and nothing added (an `application-identifier` or
+  `keychain-access-groups` from a re-signing tool moves the keychain items, the
+  backup encryption key among them).
+- It is a Release build: no Debug switches (`WQM_UI_*`) and no timing code.
+- `CHANGELOG.md` has a dated `## [version] — YYYY-MM-DD` section.
+
+It reads entitlements with `ldid -e` (or `codesign` for a build signed with a
+certificate), so it needs `ldid` like `scripts/sign_ldid.sh`.
+
 ## Tests
 
 ```sh
