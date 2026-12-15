@@ -382,11 +382,13 @@
 "SCAN_DIAG_HINT" = "反馈问题时粘贴给开发者。不含 App 名称和文件路径。";
 "SCAN_DIAG_COPIED" = "已复制诊断信息";
 "SCAN_ENUMERATION_FAILED" = "无法枚举 App 容器，请查看日志或稍后重试。";
+"SCAN_SYSTEM_PATCHED" = "这个 iOS 版本已不允许 WQManager 读取其他 App 的数据，所以找不到 App。";
 "SCAN_FINDING_CONTAINERS" = "正在查找 App 容器…";
 "SCAN_FINDING_FOUND" = "正在查找 App… 已找到 %lu 个";
 "SCAN_FINDING_PROGRESS" = "正在查找 App… %lld%%";
 "SCAN_FIXTURE_STATUS" = "%lu 个 App · UI 测试数据";
 "SCAN_LIMITED_STATUS" = "%lu 个 App · %lu 个项目的访问、身份或大小受限";
+"SCAN_LIMITED_PATCHED_STATUS" = "%lu 个 App · 这个 iOS 版本已不允许读取它们的数据";
 "SCAN_READING_NAMES" = "正在读取 App 名称…";
 "SCAN_DEFERRED_PROGRESS" = "正在统计大型 App %lu/%lu…";
 "SCAN_READING_PROGRESS" = "正在读取 %lu/%lu…";
@@ -782,6 +784,7 @@
 "ACCESS_PROTECTION" = "受保护数据";
 "ACCESS_SIMULATOR" = "模拟器 · 仅用于 UI／服务验证";
 "ACCESS_DEVICE_RUNTIME" = "真机 · 以本次观察结果为准";
+"ACCESS_SYSTEM_PATCHED" = "这个 iOS 版本已不允许读取其他 App 的数据";
 "ACCESS_GROUP_OK" = "签名包含 App Group，且共享目录可打开。";
 "ACCESS_GROUP_UNREACHABLE" = "签名包含 App Group，但共享目录打开失败；请检查签名配置。";
 "ACCESS_GROUP_MISSING" = "当前签名未保留 App Group；请保留该权限重新签名。它是 WQ 访问的前置条件。";

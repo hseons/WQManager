@@ -172,7 +172,8 @@
         if (!_environment) content.secondaryText = WQML(@"DETECTING", @"检测中");
         else if (row == 0) content.secondaryText = [NSString stringWithFormat:@"%@ · iOS %@ (%@)\n%@",
             _environment[@"Hardware"] ?: @"—", _environment[@"OSVersion"], _environment[@"OSBuild"] ?: @"—",
-            [_environment[@"Simulator"] boolValue] ? WQML(@"ACCESS_SIMULATOR", @"模拟器 · 仅用于 UI／服务验证") : WQML(@"ACCESS_DEVICE_RUNTIME", @"真机 · 以本次观察结果为准")];
+            wq_worse_query_patched() ? WQML(@"ACCESS_SYSTEM_PATCHED", @"这个 iOS 版本已不允许读取其他 App 的数据")
+            : [_environment[@"Simulator"] boolValue] ? WQML(@"ACCESS_SIMULATOR", @"模拟器 · 仅用于 UI／服务验证") : WQML(@"ACCESS_DEVICE_RUNTIME", @"真机 · 以本次观察结果为准")];
         else if (row == 1) content.secondaryText = ![_environment[@"SigningEntitlementsReadable"] boolValue]
             ? WQML(@"ACCESS_SIGNING_UNKNOWN", @"本次未取得完整签名权限信息；请以真机检查和实际目录访问结果为准。")
             : [_environment[@"UsableAppGroup"] boolValue]

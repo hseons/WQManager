@@ -369,7 +369,10 @@ static dispatch_queue_t WQMScanQueue(void)
         if (!containers) {
             result.enumerationFailed = YES;
             result.fullScanDeclined = wq_full_scan_was_declined();
-            result.status = result.fullScanDeclined
+            // On an iOS build that closed the way in, say so: an empty list there is not a fault.
+            result.status = wq_worse_query_patched()
+                ? WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 WQManager 读取其他 App 的数据，所以找不到 App。")
+                : result.fullScanDeclined
                 ? WQML(@"SCAN_DATABASE_UNAVAILABLE",
                        @"未找到可用的 App 数据库；本阶段不启动耗时的全盘扫描。")
                 : WQML(@"SCAN_ENUMERATION_FAILED", @"无法枚举 App 容器，请查看日志或稍后重试。");
@@ -542,7 +545,12 @@ static dispatch_queue_t WQMScanQueue(void)
             }];
             result.apps = [apps copy];
             result.limitedCount = limited;
-            if (limited > 0) {
+            if (limited > 0 && wq_worse_query_patched()) {
+                result.status = [NSString stringWithFormat:
+                                 WQML(@"SCAN_LIMITED_PATCHED_STATUS",
+                                      @"%lu 个 App · 这个 iOS 版本已不允许读取它们的数据"),
+                                 (unsigned long)apps.count];
+            } else if (limited > 0) {
                 result.status = [NSString stringWithFormat:
                                  WQML(@"SCAN_LIMITED_STATUS",
                                       @"%lu 个 App · %lu 个项目的访问、身份或大小受限"),

@@ -51,6 +51,7 @@ int main(void)
         WQMAssertContains(text, @"iOS: 27.0.1 (24A350)   Device: iPhone16,1");
         WQMAssertContains(text, @"Install location: inside another app");
         WQMAssertContains(text, @"App Group: entitled 1, usable yes");
+        WQMAssert(![text containsString:@"worse_query:"], @"no worse_query line when the caller did not say");
         WQMAssertContains(text, @"Finding apps (last attempt 09:40)");
         WQMAssertContains(text, @"1 Container list: own container only (1)");
         WQMAssertContains(text, @"2 LaunchServices API: 0 apps (not used on this iOS)");
@@ -100,6 +101,17 @@ int main(void)
         WQMAssertContains(text, @"0 App data folder: missing\n1 Container list: not reached");
         WQMAssertContains(text, @"7 Full scan: not reached\nResult: failed");
 
+        // A build where worse_query is patched away says so (A1), and one where it isn't, too.
+        NSMutableDictionary *patchedEnv = [environment mutableCopy];
+        patchedEnv[@"AccessPatched"] = @YES;
+        text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:patchedEnv
+                                                         now:NSDate.date timeZone:shanghai];
+        WQMAssertContains(text, @"worse_query: patched in this iOS build\n");
+        patchedEnv[@"AccessPatched"] = @NO;
+        text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:patchedEnv
+                                                         now:NSDate.date timeZone:shanghai];
+        WQMAssertContains(text, @"worse_query: not patched\n");
+
         // No attempt yet.
         text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:environment
                                                          now:NSDate.date timeZone:shanghai];
@@ -113,6 +125,7 @@ int main(void)
             @"OSVersion": path, @"OSBuild": uuid, @"Hardware": @"某人的 iPhone", @"AppVersion": @"com.ten*.xin",  // 某社交软件的包名（已打码）
             @"AppBuild": @"group.0123456789abcdef.1", @"Configuration": @"ABCDE12345.*",
             @"InstallLocation": path, @"AppGroupEntitlementCount": @"group.com.example", @"UsableAppGroup": path,
+            @"AccessPatched": path,
         };
         NSMutableDictionary *poison = [NSMutableDictionary new];
         for (NSString *key in @[@"appFolder", @"containerManager", @"launchServicesAPI", @"storeRemembered", @"storeSearch",

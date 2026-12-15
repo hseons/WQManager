@@ -15,7 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// enumeration: wq_enumeration_report(); launchServices: wq_ls_last_container_read();
 /// environment: OSVersion, OSBuild, Hardware, AppVersion, AppBuild, Configuration,
-/// InstallLocation, AppGroupEntitlementCount, UsableAppGroup (other keys are ignored).
+/// InstallLocation, AppGroupEntitlementCount, UsableAppGroup, AccessPatched
+/// (wq_worse_query_patched) (other keys are ignored).
 + (NSString *)textWithEnumeration:(NSDictionary<NSString *, id> *)enumeration
                    launchServices:(NSDictionary<NSString *, id> *)launchServices
                       environment:(NSDictionary<NSString *, id> *)environment

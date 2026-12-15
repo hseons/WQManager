@@ -382,11 +382,13 @@
 "SCAN_DIAG_HINT" = "Paste it when you report the problem. It has no app names or file paths.";
 "SCAN_DIAG_COPIED" = "Diagnostics copied";
 "SCAN_ENUMERATION_FAILED" = "Could not enumerate app containers. Check the logs or try again later.";
+"SCAN_SYSTEM_PATCHED" = "This iOS version no longer lets WQManager read other apps' data, so no apps can be found.";
 "SCAN_FINDING_CONTAINERS" = "Finding app containers…";
 "SCAN_FINDING_FOUND" = "Finding apps… %lu found";
 "SCAN_FINDING_PROGRESS" = "Finding apps… %lld%%";
 "SCAN_FIXTURE_STATUS" = "%lu Apps · UI fixture data";
 "SCAN_LIMITED_STATUS" = "%lu Apps · Access, identity, or size is restricted for %lu items";
+"SCAN_LIMITED_PATCHED_STATUS" = "%lu Apps · This iOS version no longer lets WQManager read their data";
 "SCAN_READING_NAMES" = "Reading app names…";
 "SCAN_DEFERRED_PROGRESS" = "Measuring large apps %lu/%lu…";
 "SCAN_READING_PROGRESS" = "Reading %lu/%lu…";
@@ -782,6 +784,7 @@
 "ACCESS_PROTECTION" = "Protected data";
 "ACCESS_SIMULATOR" = "Simulator · UI and service validation only";
 "ACCESS_DEVICE_RUNTIME" = "Physical device · based on observations in this check";
+"ACCESS_SYSTEM_PATCHED" = "This iOS version no longer allows reading other apps' data";
 "ACCESS_GROUP_OK" = "The signature contains an App Group and its shared directory can be opened.";
 "ACCESS_GROUP_UNREACHABLE" = "The signature contains an App Group, but its directory could not be opened. Check the signing configuration.";
 "ACCESS_GROUP_MISSING" = "The current signature has no App Group. Re-sign while preserving this entitlement; it is required for WQ access.";

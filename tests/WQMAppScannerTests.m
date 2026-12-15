@@ -2,6 +2,7 @@
 #import "WQMAppScanner.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
+#import "WQMLanguageManager.h"
 #import <sys/stat.h>
 static NSArray<NSString *> *paths;
 static dispatch_semaphore_t deferredGate;
@@ -15,7 +16,8 @@ static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithT
 @end
 BOOL wq_grant(NSString *path) { return YES; }
 void wq_drop_grant(NSString *path) { drops++; }
-BOOL wq_grant_acquire(NSString *path) { borrows++; return YES; }
+static BOOL grantsRefused;
+BOOL wq_grant_acquire(NSString *path) { borrows++; return !grantsRefused; }
 void wq_grant_release(NSString *path) { drops++; }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return labelsValid ? [@"com.fixture." stringByAppendingString:path.lastPathComponent] : @"com.fixture.changed"; }
@@ -23,6 +25,8 @@ BOOL wq_display_names_loaded(void) { return YES; }
 void wq_load_display_names(void) { }
 NSString *wq_display_name(NSString *bundle) { return bundle; }
 BOOL wq_full_scan_was_declined(void) { return NO; }
+static BOOL systemPatched;
+BOOL wq_worse_query_patched(void) { return systemPatched; }
 NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t max, WQScanCancellation *cancel, void (^progress)(int64_t, int64_t, NSUInteger)) { return paths; }
 WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes, WQMeasureBudget budget) { *bytes = 10; return WQMeasureResultBudgetExceeded; }
 WQMeasureResult wq_measure_tree(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes) {
@@ -62,5 +66,26 @@ int main(void) { @autoreleasepool {
     // Cancellation remains deterministic even if the tiny synthetic scan already finished.
     [cancel cancel];
     Check(Wait(^BOOL{ return finished; }) && result.cancelled && result.apps.count == 0, @"cancelled scan does not publish a persistable final index");
+    // On a build with worse_query patched away, an empty or restricted listing says why.
+    __block WQMAppScanResult *patchedResult = nil;
+    void (^scan)(void) = ^{
+        patchedResult = nil;
+        [scanner scanWithCancellation:[WQScanCancellation new] progress:nil partial:nil
+                           completion:^(WQMAppScanResult *value) { patchedResult = value; }];
+        Wait(^BOOL{ return patchedResult != nil; });
+    };
+    paths = nil; systemPatched = NO; scan();
+    Check(patchedResult.enumerationFailed &&
+          [patchedResult.status isEqualToString:WQML(@"SCAN_ENUMERATION_FAILED", @"无法枚举 App 容器，请查看日志或稍后重试。")],
+          @"an unpatched system keeps the old message when nothing is listed");
+    systemPatched = YES; scan();
+    Check(patchedResult.enumerationFailed &&
+          [patchedResult.status isEqualToString:WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 WQManager 读取其他 App 的数据，所以找不到 App。")],
+          @"a patched system says why nothing is listed");
+    paths = @[one, two]; grantsRefused = YES; scan();
+    Check(patchedResult.limitedCount == 2 && [patchedResult.status isEqualToString:
+          [NSString stringWithFormat:WQML(@"SCAN_LIMITED_PATCHED_STATUS", @"%lu 个 App · 这个 iOS 版本已不允许读取它们的数据"), 2UL]],
+          [NSString stringWithFormat:@"a patched system says why apps are restricted (%@)", patchedResult.status]);
+    systemPatched = NO; grantsRefused = NO;
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 } printf("WQM app scanner tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }

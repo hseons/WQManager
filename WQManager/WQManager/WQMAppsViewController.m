@@ -1371,6 +1371,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 #else
     environment[@"Configuration"] = @"Release";
 #endif
+    environment[@"AccessPatched"] = @(wq_worse_query_patched());
     environment[@"InstallLocation"] = [WQMScanDiagnosticsReport installLocationForBundlePath:NSBundle.mainBundle.bundlePath
                                                                                  simulator:TARGET_OS_SIMULATOR];
     NSString *text = [WQMScanDiagnosticsReport textWithEnumeration:wq_enumeration_report()
