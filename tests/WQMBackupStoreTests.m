@@ -75,6 +75,17 @@ int main(void)
         WQMAssert([record.parts isEqualToArray:@[@"Documents"]], @"parts should round-trip");
         WQMAssert([record.scopeCode isEqualToString:@"quick"], @"scope code should round-trip");
         WQMAssert(record.totalBytes == 7, @"backup size should come from the manifest");
+        WQMAssert(record.changedDuringBackupCount == 0, @"no changed-file count when the manifest has none");
+        NSMutableDictionary *changing = [manifest mutableCopy];
+        changing[@"ChangedDuringBackupCount"] = @4;
+        changing[@"ChangedDuringBackup"] = @[@"Documents/a.db", @"Documents/a.db-wal", @"Library/x", @"Library/y"];
+        WQMAssert([WQMBackupRecord recordFromManifest:changing path:backup checkPayload:NO error:nil].changedDuringBackupCount == 4,
+                  @"files that kept changing are counted from the manifest");
+        for (id odd in @[@"4", @(-2), @YES]) {
+            changing[@"ChangedDuringBackupCount"] = odd;
+            WQMAssert([WQMBackupRecord recordFromManifest:changing path:backup checkPayload:NO error:nil].changedDuringBackupCount == 0,
+                      [NSString stringWithFormat:@"an invalid changed-file count (%@) reads as none", odd]);
+        }
         WQMAssert(record.manifestFingerprint.length > 0, @"manifest fingerprint should be captured");
         WQMAssert([record.manifestFingerprint isEqualToString:
                    [WQMBackupRecord recordAtPath:backup error:nil].manifestFingerprint],

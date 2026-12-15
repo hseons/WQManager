@@ -146,6 +146,9 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
         if ([item isKindOfClass:NSString.class]) [excluded addObject:item];
     }
     record.excludedPaths = excluded;
+    NSNumber *changed = manifest[@"ChangedDuringBackupCount"];
+    record.changedDuringBackupCount = WQAppsSupportIsInteger(changed) && changed.longLongValue > 0
+        ? (NSUInteger)changed.unsignedLongLongValue : 0;
     record.safetyFor = [manifest[@"SafetyFor"] isKindOfClass:NSString.class] && [manifest[@"SafetyFor"] length]
         ? manifest[@"SafetyFor"] : nil;
     record.sourceDevice = [manifest[@"SourceDevice"] isKindOfClass:NSNumber.class] ? [manifest[@"SourceDevice"] longLongValue] : 0;
@@ -189,6 +192,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
         record.totalBytes = entry.totalBytes;
         record.note = entry.note;
         record.protectedBackup = entry.protectedBackup;
+        record.changedDuringBackupCount = entry.changedDuringBackupCount;
         return record;
     }
     // Not registered, or changed since: nothing about it is shown before it is opened (§5.4).
@@ -288,6 +292,7 @@ static NSArray<NSString *> *WQMCanonicalParts(NSArray<NSString *> *parts)
     entry.totalBytes = record.totalBytes;
     entry.note = record.note ?: @"";
     entry.protectedBackup = record.protectedBackup;
+    entry.changedDuringBackupCount = record.changedDuringBackupCount;
     record.origin = origin;
     return [WQMBackupRegistry registerEntry:entry];
 }

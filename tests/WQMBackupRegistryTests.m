@@ -2,6 +2,12 @@
 #import "WQMBackupRegistry.h"
 #import "WQMBackupStorage.h"
 
+// The row form the registry file keeps (private to WQMBackupRegistry.m).
+@interface WQMBackupRegistryEntry (Testing)
+- (NSDictionary *)dictionary;
++ (instancetype)entryWithKey:(NSString *)key dictionary:(NSDictionary *)row;
+@end
+
 static NSUInteger gFailures = 0;
 
 static void WQMAssert(BOOL condition, NSString *message)
@@ -58,6 +64,17 @@ int main(void)
                   @"display fields are kept");
         WQMAssert([[WQMBackupRegistry entryForPath:one].relativePath isEqualToString:@"com.example.app/20261201-100000-000"],
                   @"entries are keyed relative to the library");
+        // Files that kept changing during the backup: kept, and absent when there were none.
+        WQMBackupRegistryEntry *changing = WQMEntry(two, WQMBackupOriginLocal, @"cc");
+        changing.changedDuringBackupCount = 3;
+        WQMAssert(![WQMEntry(one, WQMBackupOriginLocal, @"aa").dictionary objectForKey:@"ChangedDuringBackup"],
+                  @"no changed-file count is written when there was none");
+        WQMBackupRegistryEntry *back = [WQMBackupRegistryEntry entryWithKey:@"k" dictionary:changing.dictionary];
+        WQMAssert(back.changedDuringBackupCount == 3, @"the changed-file count survives a round trip");
+        NSMutableDictionary *odd = [changing.dictionary mutableCopy];
+        odd[@"ChangedDuringBackup"] = @"3";
+        WQMAssert([WQMBackupRegistryEntry entryWithKey:@"k" dictionary:odd].changedDuringBackupCount == 0,
+                  @"a changed-file count that is not a number reads as none");
 
         // Read again from disk.
         [WQMBackupRegistry setPathForTesting:nil];

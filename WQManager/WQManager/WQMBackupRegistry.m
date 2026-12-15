@@ -35,6 +35,7 @@ static BOOL gWQMRegistryUnsaved;
                                   @"Bytes": @(self.totalBytes), @"Note": self.note ?: @"",
                                   @"Protected": @(self.protectedBackup)} mutableCopy];
     if (self.safetyFor.length) row[@"SafetyFor"] = self.safetyFor;
+    if (self.changedDuringBackupCount) row[@"ChangedDuringBackup"] = @(self.changedDuringBackupCount);
     return row;
 }
 
@@ -66,6 +67,9 @@ static BOOL gWQMRegistryUnsaved;
     entry.totalBytes = [row[@"Bytes"] unsignedLongLongValue];
     entry.note = string(@"Note");
     entry.protectedBackup = [row[@"Protected"] boolValue];
+    NSNumber *changed = row[@"ChangedDuringBackup"];
+    entry.changedDuringBackupCount = [changed isKindOfClass:NSNumber.class] && changed.longLongValue > 0
+        ? (NSUInteger)changed.unsignedLongLongValue : 0;
     return entry;
 }
 

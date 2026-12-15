@@ -35,6 +35,9 @@ typedef NS_ENUM(NSInteger, WQMBackupOrigin) {
 @property (nonatomic) unsigned long long totalBytes;
 @property (nonatomic, copy) NSString *note;
 @property (nonatomic) BOOL protectedBackup;
+/// WQMBackupRecord's changedDuringBackupCount, so an encrypted backup's listing can say
+/// so before it is opened. Stored only when not 0.
+@property (nonatomic) NSUInteger changedDuringBackupCount;
 @end
 
 /// The registry of backups this app wrote, in Application Support where neither the
