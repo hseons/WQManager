@@ -373,6 +373,9 @@
 "SCANNING_APPS_A11Y" = "Scanning apps";
 "SCAN_CANCELLED" = "Scan cancelled";
 "SCAN_DATABASE_UNAVAILABLE" = "No usable App database was found; this stage does not start a time-consuming full-disk scan.";
+"SCAN_DIAG_COPY" = "Copy Diagnostics";
+"SCAN_DIAG_HINT" = "Paste it when you report the problem. It has no app names or file paths.";
+"SCAN_DIAG_COPIED" = "Diagnostics copied";
 "SCAN_ENUMERATION_FAILED" = "Could not enumerate app containers. Check the logs or try again later.";
 "SCAN_FINDING_CONTAINERS" = "Finding app containers…";
 "SCAN_FINDING_FOUND" = "Finding apps… %lu found";

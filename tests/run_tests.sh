@@ -27,6 +27,11 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$ROOT/tests/WQMAccessDiagnosticsTests.m" -o "$OUTPUT_DIR/WQMAccessDiagnosticsTests"
 "$OUTPUT_DIR/WQMAccessDiagnosticsTests"
 
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMScanDiagnosticsReport.m" \
+  "$ROOT/tests/WQMScanDiagnosticsReportTests.m" -o "$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
+"$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
+
 clang \
   -fobjc-arc \
   -fblocks \

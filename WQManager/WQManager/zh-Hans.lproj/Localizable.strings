@@ -373,6 +373,9 @@
 "SCANNING_APPS_A11Y" = "正在扫描应用";
 "SCAN_CANCELLED" = "扫描已取消";
 "SCAN_DATABASE_UNAVAILABLE" = "未找到可用的 App 数据库；本阶段不启动耗时的全盘扫描。";
+"SCAN_DIAG_COPY" = "复制诊断信息";
+"SCAN_DIAG_HINT" = "反馈问题时粘贴给开发者。不含 App 名称和文件路径。";
+"SCAN_DIAG_COPIED" = "已复制诊断信息";
 "SCAN_ENUMERATION_FAILED" = "无法枚举 App 容器，请查看日志或稍后重试。";
 "SCAN_FINDING_CONTAINERS" = "正在查找 App 容器…";
 "SCAN_FINDING_FOUND" = "正在查找 App… 已找到 %lu 个";

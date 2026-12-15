@@ -1177,12 +1177,39 @@ static BOOL wq_is_ls_store_name(const char *path)
     return len > 33 && strncmp(name, "com.apple.LaunchServices-", 25) == 0 && strcmp(name + len - 8, ".csstore") == 0;
 }
 
+#pragma mark - Enumeration report
+
+// What the last app-container listing did, step by step, for the scan
+// diagnostics a user can copy when no app is found. Fixed tokens, counts and
+// durations only: never a path, an identifier or a name.
+static NSMutableDictionary<NSString *, id> *gEnumerationReport;
+
+static void wq_report_begin(void)
+{
+    @synchronized (NSNull.null) {
+        gEnumerationReport = [@{@"at": NSDate.date, @"systemAreas": @(wq_system_areas_reachable())} mutableCopy];
+    }
+}
+
+static void wq_report(BOOL record, NSString *key, id value)
+{
+    if (!record || !value) return;
+    @synchronized (NSNull.null) { gEnumerationReport[key] = value; }
+}
+
+NSDictionary<NSString *, id> *wq_enumeration_report(void)
+{
+    @synchronized (NSNull.null) { return [gEnumerationReport copy] ?: @{}; }
+}
+
 // The LaunchServices database is rewritten on every app install or update, so
 // its id is among the newest: scan down from the top and stop at the first.
 static const CFTimeInterval kWQStoreSearchLimit = 20;
 
-static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t qos, WQScanProgress progress)
+static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t qos, WQScanProgress progress,
+                                      int64_t *checkedOut, BOOL *timedOutOut)
 {
+    __block BOOL timedOut = NO;
     CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
     const int64_t chunk = 32768;
     int64_t chunks = (maxInode + chunk - 1) / chunk;
@@ -1204,7 +1231,13 @@ static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t
             if (c >= chunks) return;
             // Normally found among the newest ids within seconds; past the
             // limit the full scan is the better way (and asks first).
-            if (CFAbsoluteTimeGetCurrent() - started > kWQStoreSearchLimit) { [stop cancel]; return; }
+            if (CFAbsoluteTimeGetCurrent() - started > kWQStoreSearchLimit) {
+                [lock lock];
+                timedOut = YES;
+                [lock unlock];
+                [stop cancel];
+                return;
+            }
             int64_t last = maxInode - c * chunk, first = MAX((int64_t)1, last - chunk + 1);
             for (int64_t ino = last; ino >= first; ino--) {
                 if ((ino & 127) == 0 && stop.isCancelled) return;
@@ -1222,6 +1255,8 @@ static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t
             if (progress && !stop.isCancelled) progress(nowDone, maxInode, none);
         }
     });
+    if (checkedOut) *checkedOut = done;
+    if (timedOutOut) *timedOutOut = timedOut && !found;
     return found;
 }
 
@@ -1243,15 +1278,29 @@ static NSArray<NSString *> *wq_existing_containers(NSArray<NSString *> *paths, N
 static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_store(NSArray<NSString *> *roots, fsid_t fsid,
                                                                                    qos_class_t qos, WQScanProgress progress)
 {
-    if (!gContainerListProvider) return nil;
+    if (!gContainerListProvider) {
+        wq_report(YES, @"storeSearch", @"unavailable");
+        return nil;
+    }
     CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
     NSArray<NSString *> *paths = gContainerListProvider(nil);
+    wq_report(YES, @"storeRemembered", paths.count >= 2 ? @"listed" : @"none");
     NSString *how = @"remembered location";
     if (paths.count < 2) {
         int64_t probeInode = 0;
         int64_t maxInode = wq_volume_max_inode(fsid, &probeInode);
-        if (maxInode <= 0) return nil;
-        NSString *store = wq_scan_for_ls_store(fsid, maxInode, qos, progress);
+        if (maxInode <= 0) {
+            wq_report(YES, @"storeSearch", @"no-id-bound");
+            return nil;
+        }
+        int64_t checked = 0;
+        BOOL timedOut = NO;
+        NSString *store = wq_scan_for_ls_store(fsid, maxInode, qos, progress, &checked, &timedOut);
+        wq_report(YES, @"storeSearch", store ? @"found" : timedOut ? @"time-limit" : @"not-found");
+        wq_report(YES, @"storeSearchSeconds", @(CFAbsoluteTimeGetCurrent() - started));
+        wq_report(YES, @"storeSearchChecked", @(checked));
+        wq_report(YES, @"storeSearchTotal", @(maxInode));
+        wq_report(YES, @"storeSearchLimit", @(kWQStoreSearchLimit));
         if (!store) {
             wq_log(@"scan: no LaunchServices database found by id (%.1f s)", CFAbsoluteTimeGetCurrent() - started);
             return nil;
@@ -1262,6 +1311,8 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_st
             wq_log(@"scan: the LaunchServices database at %@ lists no containers", store);
             return nil;
         }
+    } else {
+        wq_report(YES, @"storeSearch", @"not-needed");
     }
     NSUInteger stale = 0;
     NSMutableArray *normalized = [NSMutableArray arrayWithCapacity:paths.count];
@@ -1271,6 +1322,9 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_st
     NSMutableDictionary<NSString *, NSMutableArray *> *byRoot = [NSMutableDictionary new];
     for (NSString *root in roots) byRoot[root] = [NSMutableArray new];
     for (NSString *path in paths) [byRoot[path.stringByDeletingLastPathComponent] addObject:path];
+    wq_report(YES, @"storeApps", @([byRoot[roots[0]] count]));
+    wq_report(YES, @"storeExtensions", @([byRoot[roots[1]] count]));
+    wq_report(YES, @"storeStale", @(stale));
     if ([byRoot[roots[0]] count] < 2) return nil;
     NSMutableDictionary *result = [NSMutableDictionary new];
     for (NSString *root in roots) result[root] = [byRoot[root] sortedArrayUsingSelector:@selector(compare:)];
@@ -1286,6 +1340,9 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_run_shared_scan(fsid_
 {
     NSArray<NSString *> *roots = wq_shared_scan_roots();
     atomic_store(&gFullScanDeclined, NO);
+    // Only the app listing is reported; the iOS 26 daemon id scan is its own run.
+    BOOL record = !inodeOnly;
+    if (record) wq_report_begin();
     if (inodeOnly) goto inodeScan;
     {
     NSString *mcmSummary = nil;
@@ -1293,19 +1350,29 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_run_shared_scan(fsid_
     NSDictionary<NSString *, NSArray<NSString *> *> *listed = wq_mcm_list_containers(roots, &mcmSummary);
     WQM_PERF_END(perfStep, @"containers.mcm", @"%lu apps", (unsigned long)[listed[roots[0]] count]);
     wq_log(@"scan: %@", mcmSummary);
+    wq_report(record, @"containerManager", listed ? @"queried" : @"unavailable");
+    wq_report(record, @"containerManagerApps", @([listed[roots[0]] count]));
     // Other apps' containers listed: no scan needed. A list with only this
     // app's own container is not enough.
-    if ([listed[roots[0]] count] > 1) return listed;
+    if ([listed[roots[0]] count] > 1) {
+        wq_report(record, @"source", @"container-manager");
+        wq_report(record, @"result", @"listed");
+        return listed;
+    }
     NSString *lsSummary = nil;
     WQM_PERF_RESTART(perfStep);
     NSDictionary<NSString *, NSArray<NSString *> *> *lsListed = wq_lsapi_list_containers(roots, &lsSummary);
     WQM_PERF_END(perfStep, @"containers.lsapi", @"%lu apps", (unsigned long)[lsListed[roots[0]] count]);
     wq_log(@"scan: %@", lsSummary);
+    wq_report(record, @"launchServicesAPI", lsListed ? @"queried" : @"unavailable");
+    wq_report(record, @"launchServicesAPIApps", @([lsListed[roots[0]] count]));
     if (!wq_system_areas_reachable() && [lsListed[roots[0]] count] > 1) {
         // The API doesn't list daemon containers; those still need the scan
         // on releases where it works, so only skip it when apps are covered.
         NSMutableDictionary *merged = [lsListed mutableCopy];
         if (![merged[roots[2]] count]) merged[roots[2]] = @[];
+        wq_report(record, @"source", @"launchservices-api");
+        wq_report(record, @"result", @"listed");
         return merged;
     }
     {
@@ -1319,7 +1386,11 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_run_shared_scan(fsid_
         WQM_PERF_RESTART(perfStep);
         NSDictionary *fromStore = wq_containers_from_ls_store(roots, fsid, qos, report);
         WQM_PERF_END(perfStep, @"containers.lsstore", @"%lu apps", (unsigned long)[fromStore[roots[0]] count]);
-        if (fromStore) return fromStore;
+        if (fromStore) {
+            wq_report(record, @"source", @"database");
+            wq_report(record, @"result", @"listed");
+            return fromStore;
+        }
     }
     }
 inodeScan:;
@@ -1329,10 +1400,14 @@ inodeScan:;
     WQM_PERF_END(perfProbe, @"containers.inode-probe", @"max id %lld%@", maxInode, inodeOnly ? @" (ids only)" : @"");
     if (maxInode <= 0) {
         wq_log(@"enumerate containers: dynamic inode limit unavailable; refusing to present a fixed-range partial scan as complete");
+        wq_report(record, @"idScan", @"no-id-bound");
+        wq_report(record, @"result", @"failed");
         return nil;
     }
     if (maxInode > INT64_MAX - 32768) {
         wq_log(@"enumerate containers: inode bound is too large to scan safely");
+        wq_report(record, @"idScan", @"id-bound-too-large");
+        wq_report(record, @"result", @"failed");
         return nil;
     }
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
@@ -1350,15 +1425,25 @@ inodeScan:;
         fullAt = [cache[@"fullAt"] doubleValue];
     }
     double sampleRate = 0;
-    if (!cache && !wq_fsgetpath_sees_others(fsid, maxInode, &sampleRate)) {
-        wq_log(@"scan: on this iOS version fsgetpath only resolves WQ Files' own files, so containers can't be found by scanning");
-        return nil;
+    wq_report(record, @"idScanCache", cache ? @"saved" : @"none");
+    if (!cache) {
+        BOOL seesOthers = wq_fsgetpath_sees_others(fsid, maxInode, &sampleRate);
+        wq_report(record, @"otherFilesById", seesOthers ? @"visible" : @"own-only");
+        if (!seesOthers) {
+            wq_log(@"scan: on this iOS version fsgetpath only resolves WQ Files' own files, so containers can't be found by scanning");
+            wq_report(record, @"result", @"failed");
+            return nil;
+        }
     }
     WQScanCancellation *stop = nil;
     if (!cache) {
         stop = wq_full_scan_begin(inodeOnly ? @"Internal Daemons" : @"the app folders", maxInode,
                                   wq_full_scan_estimate(maxInode, sampleRate));
-        if (!stop) return nil;
+        wq_report(record, @"fullScan", stop ? @"started" : @"not-offered");
+        if (!stop) {
+            wq_report(record, @"result", @"failed");
+            return nil;
+        }
         qos = QOS_CLASS_USER_INITIATED;
     }
     CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
@@ -1371,7 +1456,12 @@ inodeScan:;
     };
     NSArray *lists = wq_scan_children(fsid, firstId, maxInode, roots, stop, qos, stop != nil, report);
     if (stop) wq_full_scan_end(stop);
-    if (!lists) return nil;
+    if (!lists) {
+        wq_report(record, @"result", @"failed");
+        return nil;
+    }
+    wq_report(record, @"source", @"id-scan");
+    wq_report(record, @"result", @"listed");
     NSMutableDictionary *saved = [NSMutableDictionary new];
     NSMutableDictionary *scan = [NSMutableDictionary new];
     for (NSUInteger i = 0; i < roots.count; i++) {
@@ -1498,14 +1588,18 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, WQScanCancell
 {
     if (cancellation.isCancelled) return nil;
     NSString *base = wq_norm(dir);  // /private/var/... form
+    // The app listing's own early exits go into the scan diagnostics too.
+    BOOL appListing = maxInode <= 0 && [base isEqualToString:wq_shared_scan_roots()[0]];
     struct stat baseStat = {0};
     int baseError = lstat(base.fileSystemRepresentation, &baseStat);
     if (baseError == 0 && !S_ISDIR(baseStat.st_mode)) {
         wq_log(@"enumerate %@: base is not a directory", dir);
+        if (appListing) { wq_report_begin(); wq_report(YES, @"appFolder", @"not-a-folder"); wq_report(YES, @"result", @"failed"); }
         return nil;
     }
     if (baseError != 0 && errno != EACCES && errno != EPERM) {
         wq_log(@"enumerate %@: base is missing (%@)", dir, wq_errno(errno));
+        if (appListing) { wq_report_begin(); wq_report(YES, @"appFolder", @"missing"); wq_report(YES, @"result", @"failed"); }
         return nil;
     }
     struct statfs sfs;
@@ -1515,6 +1609,7 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, WQScanCancell
         // the work; a denied parent is not the same thing as a missing parent.
         if (statfs("/private/var/mobile", &sfs) != 0) {
             wq_log(@"enumerate %@: statfs failed (%@)", dir, wq_errno(errno));
+            if (appListing) { wq_report_begin(); wq_report(YES, @"appFolder", @"volume-unreadable"); wq_report(YES, @"result", @"failed"); }
             return nil;
         }
     }

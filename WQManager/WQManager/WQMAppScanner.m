@@ -361,7 +361,13 @@ static dispatch_queue_t WQMScanQueue(void)
             return;
         }
 
+#if DEBUG
+        // Screenshots of the scan-failed state: the listing above really ran
+        // (so the diagnostics are real), and its result is dropped.
+        if (getenv("WQM_UI_SCAN_FAIL")) containers = nil;
+#endif
         if (!containers) {
+            result.enumerationFailed = YES;
             result.fullScanDeclined = wq_full_scan_was_declined();
             result.status = result.fullScanDeclined
                 ? WQML(@"SCAN_DATABASE_UNAVAILABLE",

@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *status;
 @property (nonatomic) BOOL cancelled;
 @property (nonatomic) BOOL fullScanDeclined;
+/// No app containers could be listed; the scan diagnostics say why.
+@property (nonatomic) BOOL enumerationFailed;
 @property (nonatomic) NSUInteger limitedCount;
 
 @end

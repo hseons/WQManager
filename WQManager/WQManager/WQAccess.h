@@ -205,6 +205,10 @@ void wq_set_full_scan_ui(BOOL (*_Nullable confirm)(NSString *what, int64_t ids, 
 void wq_full_scan_stop(void);
 // Whether the last listing failed because a full scan wasn't confirmed.
 BOOL wq_full_scan_was_declined(void);
+// What the last app-container listing tried and how each step went, for the
+// scan diagnostics: fixed tokens, counts and durations, never a path, an
+// identifier or a name. Empty before the first listing.
+NSDictionary<NSString *, id> *wq_enumeration_report(void);
 void wq_set_container_list_provider(NSArray<NSString *> *_Nullable (*_Nullable provider)(NSString *_Nullable storeHint));
 void wq_set_container_label_resolver(NSString *_Nullable (*_Nullable resolver)(NSString *path));
 

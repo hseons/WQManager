@@ -341,10 +341,13 @@ static void wq_ls_log_summary(const uint8_t *b, size_t n, NSString *layout, NSUI
     wq_log(@"names: layout hint (record size@container offset): %@", [parts componentsJoinedByString:@", "]);
 }
 
+// *noteOut: a fixed token for the scan diagnostics, the layout label when
+// it parses ("layout 27.0") or why it didn't. Never a path or a name.
 static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
                               NSDictionary **bundleNameOut, NSDictionary **containersOut,
-                              NSDictionary **bundlePathsOut)
+                              NSDictionary **bundlePathsOut, NSString **noteOut)
 {
+    if (noteOut) *noteOut = nil;
     if (bundlePathsOut) *bundlePathsOut = nil;
     if (displayOut) *displayOut = nil;
     if (bundleNameOut) *bundleNameOut = nil;
@@ -354,6 +357,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     size_t n = data.length;
     if (n < kWQLSMinStoreBytes || !b || memcmp(b, "bdsl", 4) != 0) {
         wq_log(@"names: not a LaunchServices store");
+        if (noteOut) *noteOut = @"not-a-store";
         return NO;
     }
     NSRange heapRange = [data rangeOfData:[NSData dataWithBytes:"<string>" length:8]
@@ -374,6 +378,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
         free(need);
         free(inHeap);
         wq_log(@"names: LaunchServices parser allocation failed");
+        if (noteOut) *noteOut = @"parser-allocation";
         return NO;
     }
 
@@ -412,6 +417,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
         free(need);
         free(inHeap);
         wq_log(@"names: LaunchServices store exceeds record limit");
+        if (noteOut) *noteOut = @"record-limit";
         return NO;
     }
 
@@ -455,6 +461,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     free(inHeap);
     if (tooManyStrings) {
         wq_log(@"names: LaunchServices store exceeds string limit");
+        if (noteOut) *noteOut = @"string-limit";
         return NO;
     }
     NSUInteger anyRecords = 0, anyPlugins = 0;
@@ -465,6 +472,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     if (!anyRecords) {
         wq_ls_log_summary(b, n, @"none", 0, anyPlugins, 0, 0);
         wq_log(@"names: LaunchServices store contains no bundle records");
+        if (noteOut) *noteOut = @"no-bundle-records";
         return NO;
     }
 
@@ -575,6 +583,7 @@ static BOOL wq_parse_ls_store(NSData *data, NSDictionary **displayOut,
     if (displayOut) *displayOut = [display copy];
     if (bundleNameOut) *bundleNameOut = [bundleName copy];
     if (containersOut) *containersOut = [containers copy];
+    if (noteOut) *noteOut = [@"layout " stringByAppendingString:@(kWQLSLayouts[chosen].label)];
     return YES;
 }
 
@@ -677,7 +686,7 @@ static void wq_load_ls_names_locked(void)
     }
 
     NSDictionary *display = nil, *bundleName = nil, *containers = nil, *bundlePaths = nil;
-    BOOL parsed = wq_parse_ls_store(data, &display, &bundleName, &containers, &bundlePaths);
+    BOOL parsed = wq_parse_ls_store(data, &display, &bundleName, &containers, &bundlePaths, NULL);
     WQM_PERF_END(perfParse, @"ls.read+parse", @"names, %lu bytes", (unsigned long)data.length);
     if (!parsed) {
         wq_ls_clear_snapshot_if_changed(snapshotChanged);
@@ -826,24 +835,54 @@ NSString *wq_display_name(NSString *bundleID)
     }
 }
 
+// The last wq_ls_container_paths call, for the scan diagnostics.
+static NSDictionary<NSString *, id> *gLSLastContainerRead;
+
+static void wq_ls_note_container_read(BOOL hinted, NSString *outcome, NSString *_Nullable layout, NSUInteger containers)
+{
+    NSMutableDictionary *read = [@{@"source": hinted ? @"found" : @"remembered", @"outcome": outcome,
+                                   @"containers": @(containers)} mutableCopy];
+    if (layout) read[@"layout"] = layout;
+    @synchronized (NSNull.null) { gLSLastContainerRead = [read copy]; }
+}
+
+NSDictionary<NSString *, id> *wq_ls_last_container_read(void)
+{
+    @synchronized (NSNull.null) { return gLSLastContainerRead ?: @{}; }
+}
+
 NSArray<NSString *> *wq_ls_container_paths(NSString *storeHint)
 {
     // No lock and no scan here: the container scan calls this while a name
     // load may be waiting for that scan.
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSString *path = storeHint.length ? storeHint : [defaults stringForKey:kWQLSStoreKey];
-    if (!path.length) return nil;
+    BOOL hinted = storeHint.length > 0;
+    NSString *path = hinted ? storeHint : [defaults stringForKey:kWQLSStoreKey];
+    if (!path.length) {
+        wq_ls_note_container_read(hinted, @"no-location", nil, 0);
+        return nil;
+    }
     NSString *error = nil;
     WQM_PERF_BEGIN(perfParse);
     NSData *data = wq_read(path, kWQLSMaxStoreBytes + 1, &error);
     if (!data || data.length > kWQLSMaxStoreBytes) {
         wq_log(@"names: cannot read %@ (%@)", path, error ?: @"too large");
+        wq_ls_note_container_read(hinted, data ? @"too-large" : @"unreadable", nil, 0);
         return nil;
     }
     NSDictionary *containers = nil;
-    BOOL parsed = wq_parse_ls_store(data, NULL, NULL, &containers, NULL);
+    NSString *note = nil;
+    BOOL parsed = wq_parse_ls_store(data, NULL, NULL, &containers, NULL, &note);
     WQM_PERF_END(perfParse, @"ls.read+parse", @"container list, %lu bytes", (unsigned long)data.length);
-    if (!parsed || containers.count < 2) return nil;
+    if (!parsed) {
+        wq_ls_note_container_read(hinted, note ?: @"unparsed", nil, 0);
+        return nil;
+    }
+    if (containers.count < 2) {
+        wq_ls_note_container_read(hinted, @"few-containers", note, containers.count);
+        return nil;
+    }
+    wq_ls_note_container_read(hinted, @"listed", note, containers.count);
     if (storeHint.length) {
         [defaults setObject:storeHint forKey:kWQLSStoreKey];
         [defaults removeObjectForKey:kWQLSMissKey];
