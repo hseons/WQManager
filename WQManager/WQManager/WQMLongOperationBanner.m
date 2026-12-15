@@ -137,11 +137,14 @@ static BOOL WQMBannerHidesSpinner(void) { return NO; }
 
     if (wasHidden) {
         [self resetExpandedState];
-        self.capsule.transform = CGAffineTransformMakeTranslation(0, -70);
         self.capsule.alpha = 0;
         if (UIAccessibilityIsReduceMotionEnabled()) {
+            // Fade in place. The slide's start offset must not be left behind here, or the
+            // capsule stays 70pt up, under the Dynamic Island (hseons/WQManager#10).
+            self.capsule.transform = CGAffineTransformIdentity;
             [UIView animateWithDuration:0.2 animations:^{ self.capsule.alpha = 1; }];
         } else {
+            self.capsule.transform = CGAffineTransformMakeTranslation(0, -70);
             [UIView animateWithDuration:0.34 delay:0
                  usingSpringWithDamping:0.86 initialSpringVelocity:0.4
                                 options:UIViewAnimationOptionBeginFromCurrentState

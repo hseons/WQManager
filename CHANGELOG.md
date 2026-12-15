@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+## [0.7.2] — 未发布
+
+### 修复
+
+- 修复了开启「减弱动态效果」时，顶部进度提示被灵动岛挡住的问题（#10）。
+
 ## [0.7.1] — 2026-12-10
 
 Version 0.7.1, build 10.
