@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "WQMBackupStore.h"
+#import "WQAppsSupport.h"
+#import "WQMLanguageManager.h"
 
 static NSUInteger gFailures = 0;
 
@@ -77,6 +79,29 @@ int main(void)
         WQMAssert([record.manifestFingerprint isEqualToString:
                    [WQMBackupRecord recordAtPath:backup error:nil].manifestFingerprint],
                   @"manifest fingerprint should be stable across reloads");
+
+        // Format 4 is kept for App Group backups (docs/BACKUP_ENCRYPTION_PLAN.md §6.8). A
+        // version that does not know it refuses it, wherever the manifest comes from (a
+        // folder, an encrypted container's summary, an import), instead of taking it for
+        // an app's backup and restoring a group into an app container.
+        NSMutableDictionary *groupManifest = [manifest mutableCopy];
+        groupManifest[@"Format"] = @4;
+        groupManifest[@"Kind"] = @"appGroup";
+        groupManifest[@"BundleID"] = @"group.com.example.shared";
+        NSString *unsupported = WQML(@"BACKUP_ERROR_UNSUPPORTED_FORMAT", @"不支持的备份格式");
+        NSString *formatError = nil;
+        WQMAssert([WQMBackupRecord recordFromManifest:groupManifest path:backup checkPayload:NO error:&formatError] == nil &&
+                  [formatError isEqualToString:unsupported], @"a Format 4 summary must be refused as an unsupported format");
+        [groupManifest writeToFile:[backup stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+        formatError = nil;
+        WQMAssert([WQMBackupRecord recordAtPath:backup error:&formatError] == nil && [formatError isEqualToString:unsupported],
+                  @"a Format 4 backup folder must be refused as an unsupported format");
+        [manifest writeToFile:[backup stringByAppendingPathComponent:@"manifest.plist"] atomically:YES];
+        WQMAssert([WQMBackupRecord recordAtPath:backup error:nil] != nil, @"the fixture loads again once its manifest is back");
+        // The library's own folders have no dot, so no bundle id can name them (§6.1).
+        for (NSString *reserved in @[@"_encrypted", @"_keys", @"_groups"]) {
+            WQMAssert(!WQAppsSupportBundleIDValid(reserved), [NSString stringWithFormat:@"%@ must not pass as a bundle id", reserved]);
+        }
 
         NSString *unexpected = [backup stringByAppendingPathComponent:@"Unexpected"];
         [fm createDirectoryAtPath:unexpected withIntermediateDirectories:NO attributes:nil error:nil];
