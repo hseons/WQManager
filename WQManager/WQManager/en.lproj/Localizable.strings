@@ -154,6 +154,7 @@
 "APP_INDEX_UPDATED" = "App Index · Updated %@";
 "APP_INDEX_UPDATE_CANCELLED" = "Update cancelled; showing the cached index";
 "APP_INDEX_STALE_HINT_FORMAT" = "%@ · Pull to retry";
+"APP_INDEX_SYSTEM_PATCHED" = "This iOS version no longer lets WQManager read other apps' data; showing the previous index";
 "APP_SEARCH_COUNT" = "%lu / %lu Apps";
 "ARCHIVE_DELETED" = "Backup deleted";
 "ARCHIVE_DELETE_FAILED" = "Could not delete backup";

@@ -641,6 +641,11 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             [self->_animatedApps removeAllObjects];
             dispatch_async(WQMIndexSaveQueue(), ^{ [WQMAppCache saveResult:result]; });
             [self updateRecentGrowthForApps:result.apps];
+        } else if (self->_apps.count && !result.cancelled && result.enumerationFailed && wq_worse_query_patched()) {
+            // Updated to a build that closed the way in, with the last index still listed: say why,
+            // not "pull to retry", which would never work there.
+            self->_status = WQML(@"APP_INDEX_SYSTEM_PATCHED", @"这个 iOS 版本已不允许读取其他 App 的数据，显示的是上次的索引");
+            self->_statusStale = NO;
         } else if (self->_apps.count) {
             self->_status = result.cancelled
                 ? WQML(@"APP_INDEX_UPDATE_CANCELLED", @"更新已取消，继续显示缓存索引")

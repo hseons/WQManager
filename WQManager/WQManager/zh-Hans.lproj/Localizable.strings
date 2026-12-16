@@ -154,6 +154,7 @@
 "APP_INDEX_UPDATED" = "App 索引 · %@更新";
 "APP_INDEX_UPDATE_CANCELLED" = "更新已取消，继续显示缓存索引";
 "APP_INDEX_STALE_HINT_FORMAT" = "%@ · 下拉可重试";
+"APP_INDEX_SYSTEM_PATCHED" = "这个 iOS 版本已不允许读取其他 App 的数据，显示的是上次的索引";
 "APP_SEARCH_COUNT" = "%lu / %lu 个 App";
 "ARCHIVE_DELETED" = "备份已删除";
 "ARCHIVE_DELETE_FAILED" = "删除备份失败";
