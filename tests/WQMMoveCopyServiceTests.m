@@ -316,6 +316,27 @@ int main(void)
         result = WQMRun(request);
         WQMAssert(WQMCount(result.failures, WQMMoveCopyFailureItemChanged) == 1, @"changed item refused");
 
+        // 5a. The folder it was in went after it was confirmed: changed, not a path problem.
+        NSString *goneFolder = [aDocs stringByAppendingPathComponent:@"Gone"];
+        WQMWrite(goneFolder, @"inside.txt", @"inside");
+        request = WQMRequest(WQMMoveCopyModeMove, a, goneFolder, @[@"inside.txt"], b, @"Documents");
+        [WQMFM() removeItemAtPath:goneFolder error:NULL];
+        result = WQMRun(request);
+        WQMAssert(WQMCount(result.failures, WQMMoveCopyFailureItemChanged) == 1 &&
+                  WQMCount(result.failures, WQMMoveCopyFailureUnsafePath) == 0, @"a vanished parent folder counts as changed");
+
+        // 5b. A link in its place stays a path problem.
+        NSString *linkedFolder = [aDocs stringByAppendingPathComponent:@"Linked"];
+        WQMWrite(linkedFolder, @"inside.txt", @"inside");
+        request = WQMRequest(WQMMoveCopyModeMove, a, linkedFolder, @[@"inside.txt"], b, @"Documents");
+        NSString *elsewhere = [scratch stringByAppendingPathComponent:@"Elsewhere"];
+        [WQMFM() moveItemAtPath:linkedFolder toPath:elsewhere error:NULL];
+        [WQMFM() createSymbolicLinkAtPath:linkedFolder withDestinationPath:elsewhere error:NULL];
+        result = WQMRun(request);
+        WQMAssert(WQMCount(result.failures, WQMMoveCopyFailureUnsafePath) == 1 &&
+                  WQMExists([elsewhere stringByAppendingPathComponent:@"inside.txt"]), @"a folder turned into a link is refused as a path problem");
+        [WQMFM() removeItemAtPath:linkedFolder error:NULL];
+
         // 6. Cancelled before the first item: nothing happens.
         request = WQMRequest(WQMMoveCopyModeMove, a, aDocs, @[@"run.txt"], b, @"Documents");
         result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL { return YES; }];

@@ -220,8 +220,14 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
         return -1;
     }
     int parent = WQOpenDirectoryBelow(root, relative);
+    int openError = errno;
     close(root);
-    if (parent < 0) { *outcome = WQMSafeTrashOutcomeUnsafePath; return -1; }
+    if (parent < 0) {
+        // A folder on the way is gone: changed since it was confirmed. Anything else stays a
+        // path problem, a link included (a link and a file both give ENOTDIR here).
+        *outcome = openError == ENOENT ? WQMSafeTrashOutcomeItemChanged : WQMSafeTrashOutcomeUnsafePath;
+        return -1;
+    }
 
     struct stat st;
     if (fstatat(parent, leaf.fileSystemRepresentation, &st, AT_SYMLINK_NOFOLLOW) != 0 || ![item matchesStat:&st]) {
