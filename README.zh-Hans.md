@@ -484,10 +484,14 @@ WQManager/
     WQMSettingsViewController.m  设置、许可、致谢
     WQMCreditsViewController.m   第三方致谢（含头像）
     Base.lproj/, zh-Hans.lproj/, en.lproj/   界面与文案
+    HD/                          只属于 HD Manager：Info.plist、entitlements、文档、图片
   WQManagerShare/                分享扩展（.wqbackup 收件箱）
 tests/run_tests.sh               可移植的安全测试
 docs/                            架构、构建、FAQ、截图
+docs/hd/                         HD Manager：说明、构建、更新记录、发布说明
 ```
+
+同一个工程还会编出 **HD Manager**（target `HDManager` 和 `HDManagerShare`，iOS 16.0 起，容器访问走 hotd0g）。它和上面共用源码，自己的代码只在 `HD_MANAGER=1` 时编译。详见 [docs/hd/README.zh-Hans.md](docs/hd/README.zh-Hans.md)。
 
 ## 工作原理
 

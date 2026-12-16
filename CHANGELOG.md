@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+This file covers WQManager. HD Manager, built from the same project, keeps its
+own log in [docs/hd/CHANGELOG.md](docs/hd/CHANGELOG.md).
+
 ## [0.7.2] — 未发布
 
 ### 新增

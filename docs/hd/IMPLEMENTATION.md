@@ -1,0 +1,113 @@
+# HDManager
+
+独立 App，访问层只走 hotd0g。`WQAccess.m` 里的 worse_query 分支在 `HD_MANAGER` 下不参与编译，也没有运行时回落。
+
+## 访问层
+
+```text
+wq_grant(path)
+  -> hd_photos_grant(path)   /Containers、/Media 走 PhotosFileProvider 路径穿越
+  -> hd_grant(path)          其他路径走普通 bookmark
+```
+
+`WQManager/WQManager/WQAccess.m` 在 `HD_MANAGER` 下只调用 hotd0g。拿不到 token 就是失败。
+
+## 覆盖范围
+
+```text
+/private/var/mobile/Containers/Data/Application   读 + 写
+/private/var/mobile/Media                         读 + 写
+/private/var/mobile/Library                       读 + 写（激活 Token 与 Facet 工具）
+/private/var/mobile/Library/Mobile Documents      读
+```
+
+MCM 容器查询（container_query）只用于枚举路径，不再用于拿 token。
+
+## 签名
+
+hotd0g 直连路线只要求签名合法，bundle id 与 profile 的 App ID 一致：
+
+```text
+CFBundleIdentifier        = <profile 的 App ID>
+application-identifier    = <TEAM_ID>.<profile 的 App ID>
+```
+
+直连路线在已测构建上不需要 `com.apple.siri.VoiceShortcuts.xpc`；blobswap 助手在部分构建上要求描述文件带 `com.apple.developer.siri`。
+
+跨 Bundle ID 路线由 `WQMSandboxTokenStore` 管理：助手生成
+`com.apple.app-sandbox.read-write` Token，目标 App 导入后调用
+`sandbox_extension_consume`。`wq_grant` 检测到目标路径落在已消费的根目录下时，
+直接走 POSIX 访问，不再连接 `siriactionsd`。Token 只替代访问通道，不替代目标
+App 自己的 Bundle ID 签名、App Group 或扩展 entitlement。
+
+## 已验证（iOS 27.0.1 / iPhone18,1 / 24A446）
+
+```text
+/Data/Application   read-write   listed 372 entries
+/Media              read-write   listed 15 entries
+/Mobile Documents   read         listed 178 entries
+write probe         attempted=3 written=3 readback=3 removed=3 -> PASS
+```
+
+## 构建
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project WQManager/WQManager.xcodeproj \
+  -target HDManager -configuration Release -sdk iphoneos -arch arm64 \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+```
+
+产物：`WQManager/build/Release-iphoneos/HDManager.app`
+
+## 签名后确认
+
+启动后日志里应出现：
+
+```text
+grant: hotd0g opened /private/var/mobile/Containers/Data/Application
+```
+
+没有这行，或者容器列表只有自己，说明 hotd0g 没连上，先检查 bundle id 是否匹配 profile。
+
+
+## 最低系统
+
+`IPHONEOS_DEPLOYMENT_TARGET = 16.0`。改这一项不够：源码用了 60+ 处 iOS 17/18/26
+的 API，逐个加了 `@available` 保护，低版本走降级实现。
+
+```text
+iOS 17   UITraitUserInterfaceStyle / UITraitPreferredContentSizeCategory
+         registerForTraitChanges -> 17 以下不注册
+         UITextItem               -> 方法标注 API_AVAILABLE(ios(17.0))
+         sceneCaptureState        -> 17 以下按未录制处理
+
+iOS 18   listCellConfiguration   -> clearConfiguration
+         headerConfiguration     -> groupedHeaderConfiguration
+         isTabBarHidden          -> 18 以下按未隐藏处理
+
+iOS 26   glassButtonConfiguration / prominentGlassButtonConfiguration
+                                 -> filledButtonConfiguration
+         UIGlassEffect           -> UIBlurEffectStyleSystemThinMaterial
+         hidesSharedBackground   -> 26 以下跳过
+         UIBarButtonItemBadge    -> 26 以下跳过
+         searchBarPlacement*     -> 26 以下跳过
+         UIScrollEdge*           -> 26 以下跳过
+         tabBarMinimizeBehavior  -> 26 以下跳过
+         UIBarButtonItemStyleProminent -> Plain
+```
+
+编译后 `clean build` 零 `-Wunguarded-availability-new` 警告。16/17 真机未验证，
+27.0.1 已验证。
+
+## 与 WQManager 的关系
+
+界面、备份格式、恢复校验和清理规则沿用 WQManager 的既有设计，但 HDmanager
+在独立仓库维护、构建和发布。本仓库只构建 HDManager target；访问层在编译期选择
+hotd0g，不会运行时回落到 worse_query：
+
+```text
+HDManager target   hotd0g，覆盖 App 数据容器、Media、Mobile Documents
+```
+
+两个 App 可以同时安装，备份互读。

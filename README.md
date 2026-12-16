@@ -584,10 +584,17 @@ WQManager/
     WQMSettingsViewController.m  settings, licenses, credits
     WQMCreditsViewController.m   third-party credits with avatars
     Base.lproj/, zh-Hans.lproj/, en.lproj/   storyboard + strings
+    HD/                          HD Manager only: Info.plist, entitlements, documents, images
   WQManagerShare/                share extension (.wqbackup inbox)
 tests/run_tests.sh               portable C/Objective-C safety tests
 docs/                            architecture, building, FAQ, screenshots
+docs/hd/                         HD Manager: README, building, changelog, releases
 ```
+
+The same project also builds **HD Manager** (targets `HDManager` and
+`HDManagerShare`, iOS 16.0+, container access through hotd0g). It shares the
+sources above; its own code is compiled only with `HD_MANAGER=1`. See
+[docs/hd/README.md](docs/hd/README.md).
 
 ## How it works
 
