@@ -117,8 +117,10 @@ static const CGFloat kWQMPickerIconSide = 44;
             [_texts.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-11],
             [_line.widthAnchor constraintLessThanOrEqualToAnchor:_texts.widthAnchor],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitPreferredContentSizeCategory.class]
-                           withAction:@selector(traitsDidChange)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class, UITraitPreferredContentSizeCategory.class]
+                                       withAction:@selector(traitsDidChange)];
+        }
         [self traitsDidChange];
     }
     return self;

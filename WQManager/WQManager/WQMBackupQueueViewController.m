@@ -99,8 +99,10 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
             [_checkMark.centerXAnchor constraintEqualToAnchor:_checkRing.centerXAnchor],
             [_checkMark.centerYAnchor constraintEqualToAnchor:_checkRing.centerYAnchor],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMBatchTile *tile, __unused UITraitCollection *previous) { [tile updateColors]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMBatchTile *tile, __unused UITraitCollection *previous) { [tile updateColors]; }];
+        }
     }
     return self;
 }
@@ -868,7 +870,13 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 
 - (void)buildRunDock
 {
-    _runDock = [[UIVisualEffectView alloc] initWithEffect:[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular]];
+    UIVisualEffect *runDockEffect;
+    if (@available(iOS 26.0, *)) {
+        runDockEffect = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+    } else {
+        runDockEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
+    }
+    _runDock = [[UIVisualEffectView alloc] initWithEffect:runDockEffect];
     _runDock.layer.cornerRadius = 33;
     _runDock.layer.cornerCurve = kCACornerCurveContinuous;
     _runDock.clipsToBounds = YES;
@@ -983,7 +991,13 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 
 - (void)buildDock
 {
-    _dock = [[UIVisualEffectView alloc] initWithEffect:[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular]];
+    UIVisualEffect *dockEffect;
+    if (@available(iOS 26.0, *)) {
+        dockEffect = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+    } else {
+        dockEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
+    }
+    _dock = [[UIVisualEffectView alloc] initWithEffect:dockEffect];
     _dock.layer.cornerRadius = 28;
     _dock.layer.cornerCurve = kCACornerCurveContinuous;
     _dock.clipsToBounds = YES;

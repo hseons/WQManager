@@ -273,6 +273,12 @@ clang \
 
 "$OUTPUT_DIR/WQMTrashStoreTests"
 
+# HD Manager falls back to its own App Group.
+clang -DHD_MANAGER=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMTrashStore.m" "$SOURCE_DIR/WQMSharedInbox.m" "$ROOT/tests/WQMTrashStoreTests.m" \
+  "$SOURCE_DIR/WQMBackupStorage.m" -o "$OUTPUT_DIR/WQMTrashStoreTests-HD"
+"$OUTPUT_DIR/WQMTrashStoreTests-HD"
+
 # Moving into the bin: identity, link, change and running checks before a rename.
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMSafeTrashMover.m" \
@@ -362,6 +368,20 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   -o "$OUTPUT_DIR/WQMAppScannerTests"
 "$OUTPUT_DIR/WQMAppScannerTests"
 
+# HD Manager scans in two passes: names first, then sizes.
+clang -DHD_MANAGER=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
+  "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMScanHistory.m" \
+  "$SOURCE_DIR/WQMAppScanner.m" "$SOURCE_DIR/WQMScanConcurrency.m" "$ROOT/tests/WQMAppScannerTests.m" \
+  -o "$OUTPUT_DIR/WQMAppScannerTests-HD"
+"$OUTPUT_DIR/WQMAppScannerTests-HD"
+
+# HD Manager only: the hotd0g direct App Data listing.
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQDirectContainerList.m" "$ROOT/tests/WQDirectContainerListTests.m" \
+  -o "$OUTPUT_DIR/WQDirectContainerListTests"
+"$OUTPUT_DIR/WQDirectContainerListTests"
+
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQBulkListing.m" "$SOURCE_DIR/WQMDirectorySnapshot.m" \
   "$ROOT/tests/WQMDirectorySnapshotTests.m" -o "$OUTPUT_DIR/WQMDirectorySnapshotTests"
@@ -389,6 +409,20 @@ clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -frame
   "$SOURCE_DIR/WQMBackupArchiveService.m" \
   "$ROOT/tests/WQMMigrationCardReaderTests.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMSealedPackage.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
 "$OUTPUT_DIR/WQMMigrationCardReaderTests"
+
+# The same checks as HD Manager builds them (its own scheme, plus codes from WQManager).
+clang -DDEBUG=1 -DHD_MANAGER=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+  -framework Network -framework CoreGraphics -framework CoreImage -framework ImageIO -framework Vision \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
+  "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMRestoreService.m" \
+  "$SOURCE_DIR/WQMBackupService.m" "$SOURCE_DIR/WQMBackupStore.m" \
+  "$SOURCE_DIR/WQMLoadController.m" "$SOURCE_DIR/WQMPreferences.m" \
+  "$SOURCE_DIR/WQMOperationStore.m" "$SOURCE_DIR/WQMStorageService.m" \
+  "$SOURCE_DIR/WQMSharedInbox.m" -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" \
+  "$SOURCE_DIR/WQMMigrationTransfer.m" "$SOURCE_DIR/WQMMigrationCardReader.m" \
+  "$SOURCE_DIR/WQMBackupArchiveService.m" \
+  "$ROOT/tests/WQMMigrationCardReaderTests.m" "$SOURCE_DIR/WQMBackupStorage.m" "$SOURCE_DIR/WQMBackupRegistry.m" "$SOURCE_DIR/WQMEncryptedBackup.m" "$SOURCE_DIR/WQMEncryptedBackupReader.m" "$SOURCE_DIR/WQMKeyChange.m" "$SOURCE_DIR/WQMRecoveryPassword.m" "$SOURCE_DIR/WQMSealedPackage.m" "$SOURCE_DIR/WQMPasswordKey.m" "$SOURCE_DIR/WQMPasswordStrength.m" "$SOURCE_DIR/WQMKeyStore.m" "$SWIFT_OUT/WQManagerSwift.o" -fmodules -I"$SWIFT_OUT" -framework Security -framework LocalAuthentication -L"$SWIFT_LIBS" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests-HD"
+"$OUTPUT_DIR/WQMMigrationCardReaderTests-HD"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMOperationStore.m" \

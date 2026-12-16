@@ -27,6 +27,7 @@
 #import "WQMLanguageManager.h"
 #import "WQMMainTabBarController.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMProjectLinks.h"
 #import "WQMSharedInbox.h"
 #import "WQMTheme.h"
 #import "WQMHousekeeping.h"
@@ -358,9 +359,9 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
     if (!report.length) return;
     delegate.previousCrashReport = nil;
     wq_log(@"previous run: %@", WQMCrashSummaryLine(report) ?: @"crash report without a summary line");
-    WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindCrash appName:@"WQManager" bundleIdentifier:@""];
+    WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindCrash appName:WQM_APP_NAME bundleIdentifier:@""];
     record.status = WQMOperationStatusFailure;
-    record.message = WQML(@"CRASH_RECORD_MESSAGE", @"WQManager 上次意外退出。反馈问题时，复制下面的报告附上。");
+    record.message = WQML(@"CRASH_RECORD_MESSAGE", @"{APP} 上次意外退出。反馈问题时，复制下面的报告附上。");
     record.errorMessage = report;
     record.finishedAt = NSDate.date;
     [WQMOperationStore updateRecord:record];
@@ -369,7 +370,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
     if (![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:WQML(@"CRASH_PROMPT_TITLE", @"WQManager 上次意外退出")
+            alertControllerWithTitle:WQML(@"CRASH_PROMPT_TITLE", @"{APP} 上次意外退出")
                              message:WQML(@"CRASH_PROMPT_MESSAGE",
                                           @"崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。")
                       preferredStyle:UIAlertControllerStyleAlert];
@@ -467,7 +468,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
 /// 记录一条外部链接的意图。返回 YES 表示它是迁移码，扫描应立即结束。
 - (BOOL)classifyOpenURL:(NSURL *)url
 {
-    if ([url.scheme caseInsensitiveCompare:@"wqmanager"] == NSOrderedSame) {
+    if ([url.scheme caseInsensitiveCompare:WQM_URL_SCHEME] == NSOrderedSame) {
         if ([url.host caseInsensitiveCompare:@"receive"] == NSOrderedSame) {
             // 系统相机扫到的迁移码以 deep link 进来；只接受 WQMMigrationCode 能校验通过的，
             // 否则任意链接都能把接收页顶到用户面前。

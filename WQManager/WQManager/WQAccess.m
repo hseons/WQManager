@@ -13,6 +13,11 @@
 //
 
 #import "WQAccess.h"
+#ifdef HD_MANAGER
+#import "Hotd0gShim.h"
+#import "WQMSandboxTokenStore.h"
+#import "WQDirectContainerList.h"
+#endif
 #import <UIKit/UIKit.h>
 #import "WQMBackupStorage.h"
 #import "WQMFileCopy.h"
@@ -378,6 +383,35 @@ BOOL wq_grant(NSString *path)
     return wq_grant_with_diagnostics(path, NULL, NULL);
 }
 
+#ifdef HD_MANAGER
+// hotd0g is the only backend in the WQManager target. Every grant is one
+// bookmark resolve against siriactionsd.
+static int64_t wq_hotd0g_grant(NSString *path, BOOL *tried) {
+    if (tried) *tried = NO;
+    static BOOL unavailable = NO;
+    if (unavailable) return -20;
+    NSDictionary *r;
+    if ([path hasPrefix:@"/private/var/mobile/Containers"] ||
+        [path hasPrefix:@"/private/var/mobile/Media"] ||
+        [path hasPrefix:@"/private/var/mobile/Library"]) {
+        r = hd_photos_grant(path);
+        // Older builds can expose Library through a normal bookmark even when
+        // the PhotosFileProvider route is refused.
+        if (![r[@"ok"] boolValue] && [path hasPrefix:@"/private/var/mobile/Library"]) {
+            r = hd_grant(path);
+        }
+    } else {
+        r = hd_grant(path);
+    }
+    if (tried) *tried = YES;
+    if (![r[@"ok"] boolValue]) {
+        if ([r[@"stage"] isEqualToString:@"connect"]) unavailable = YES;
+        return -21;
+    }
+    return [r[@"handle"] longLongValue];
+}
+#endif
+
 BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *systemError)
 {
     if (failureCode) *failureCode = 0;
@@ -390,18 +424,44 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
     });
     NSString *key = wq_norm(path);
     [gGrantLock lock];
+#ifdef HD_MANAGER
+    // A downloaded token grants the root to this process. The usual POSIX
+    // open/stat calls then work without another siriactionsd round trip.
+    if ([WQMSandboxTokenStore.sharedStore hasCoverageForPath:key]) {
+        [gGrantLock unlock];
+        return YES;
+    }
+#endif
     if ([gGrantTable touch:key]) {   // most recently used goes last
         [gGrantLock unlock];
         return YES;
     }
     [gGrantTable makeRoom];
     struct stat st;
-    if (lstat(key.fileSystemRepresentation, &st) != 0) {
+    int statResult = lstat(key.fileSystemRepresentation, &st);
+#ifdef HD_MANAGER
+    // A sandbox denial can hide the parent before hotd0g grants it.
+    // Missing paths are still rejected here; denied paths are checked
+    // again after the extension has been consumed.
+    BOOL rejectPath = statResult != 0 && errno != EPERM && errno != EACCES;
+#else
+    BOOL rejectPath = statResult != 0;
+#endif
+    if (rejectPath) {
         if (failureCode) *failureCode = -11;
         if (systemError) *systemError = errno;
         [gGrantLock unlock];
-        return NO;  // worse_query needs an existing target
+        return NO;
     }
+#ifdef HD_MANAGER
+    int64_t handle = wq_hotd0g_grant(key, NULL);
+    if (handle >= 0 && lstat(key.fileSystemRepresentation, &st) != 0) {
+        if (failureCode) *failureCode = -11;
+        if (systemError) *systemError = errno;
+        wq_release_handle(handle);
+        handle = -11;
+    }
+#else
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
@@ -443,6 +503,7 @@ BOOL wq_grant_with_diagnostics(NSString *path, NSInteger *failureCode, int *syst
         if (usedAlt != !wq_system_areas_reachable())
             wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
     }
+#endif
     if (handle >= 0) [gGrantTable store:handle forKey:key];  // failures are retried next time
     if (handle < 0 && failureCode) *failureCode = (NSInteger)handle;
     if (handle == -10 && systemError) *systemError = EPERM;
@@ -1650,6 +1711,26 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, WQScanCancell
     NSString *base = wq_norm(dir);  // /private/var/... form
     // The app listing's own early exits go into the scan diagnostics too.
     BOOL appListing = maxInode <= 0 && [base isEqualToString:wq_shared_scan_roots()[0]];
+#ifdef HD_MANAGER
+    if (maxInode <= 0 && [base isEqualToString:@"/private/var/mobile/Containers/Data/Application"]) {
+        NSArray<NSString *> *children = WQDirectContainerList(base, ^BOOL { return cancellation.isCancelled; });
+        BOOL borrowed = NO;
+        if (!children && !cancellation.isCancelled && wq_is_denied(errno)) {
+            borrowed = wq_grant_acquire(base);
+            if (borrowed) children = WQDirectContainerList(base, ^BOOL { return cancellation.isCancelled; });
+        }
+        int listError = errno;
+        if (borrowed) wq_grant_release(base);
+        if (!children || cancellation.isCancelled) {
+            wq_log(@"enumerate %@: hotd0g parent listing failed (%@)", base,
+                   cancellation.isCancelled ? @"cancelled" : wq_errno(listError));
+            return nil;
+        }
+        wq_log(@"enumerate %@: %lu app containers from hotd0g parent listing", base, (unsigned long)children.count);
+        if (progress) progress(1, 1, children.count);
+        return children;
+    }
+#endif
     struct stat baseStat = {0};
     int baseError = lstat(base.fileSystemRepresentation, &baseStat);
     if (baseError == 0 && !S_ISDIR(baseStat.st_mode)) {

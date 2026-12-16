@@ -1,4 +1,5 @@
 #import "WQMCrashRecorder.h"
+#import "WQMProjectLinks.h"
 
 #import <dlfcn.h>
 #import <fcntl.h>
@@ -98,7 +99,7 @@ NSString *WQMCrashDefaultHeader(void)
         [runtimeRoot stringByAppendingPathComponent:@"System/Library/CoreServices/SystemVersion.plist"]] : nil;
     if ([runtime[@"ProductBuildVersion"] isKindOfClass:NSString.class]) build = runtime[@"ProductBuildVersion"];
 #endif
-    return [NSString stringWithFormat:@"WQManager %@ (%@)\niOS %ld.%ld.%ld (%@)\nDevice %@",
+    return [NSString stringWithFormat:WQM_APP_NAME @" %@ (%@)\niOS %ld.%ld.%ld (%@)\nDevice %@",
             info[@"CFBundleShortVersionString"] ?: @"?", info[@"CFBundleVersion"] ?: @"?",
             (long)os.majorVersion, (long)os.minorVersion, (long)os.patchVersion, build, model];
 }

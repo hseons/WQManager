@@ -212,7 +212,7 @@ static BOOL WQMRestoreVerifyBackupIn(WQMBackupRecord *record, NSString *rootPath
     NSString *path = record.path.stringByStandardizingPath;
     if (![path hasPrefix:[root stringByAppendingString:@"/"]]) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT",
-                                   @"备份不在 WQManager 的备份目录内");
+                                   @"备份不在 {APP} 的备份目录内");
         return NO;
     }
     int directory = WQOpenDirectoryNoLinks(path);
@@ -271,7 +271,7 @@ static BOOL WQMRestoreSafetyBackupIntact(WQMBackupRecord *record, NSString **rea
     if (!record.manifestFingerprint ||
         ![path hasPrefix:[root stringByAppendingString:@"/"]]) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT",
-                                   @"备份不在 WQManager 的备份目录内");
+                                   @"备份不在 {APP} 的备份目录内");
         return NO;
     }
     NSString *loadError = nil;

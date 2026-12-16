@@ -241,7 +241,7 @@ static void WQMKeyForOffer(void (^completion)(NSMutableData *key, NSUInteger ver
     UILabel *about = WQMFlowLabel(WQML(@"RECOVERY_ABOUT", @"密钥丢失时，用它重新打开这台手机上的加密备份。它和备份一起保存：备份被拷走后，这个密码是唯一的防线。"),
                                   13.5, UIFontWeightRegular, UIColor.secondaryLabelColor);
     _fields = [[WQMPasswordFields alloc] initForNewPassword:YES placeholder:WQML(@"RECOVERY_PLACEHOLDER", @"恢复密码")];
-    UILabel *warning = WQMFlowLabel(WQML(@"RECOVERY_WARNING", @"忘记这个密码，WQManager 也无法找回。删除 WQManager 时备份会一起被删除，恢复密码也就用不上了；换手机请用 Wi‑Fi 迁移或带密码导出。"),
+    UILabel *warning = WQMFlowLabel(WQML(@"RECOVERY_WARNING", @"忘记这个密码，{APP} 也无法找回。删除 {APP} 时备份会一起被删除，恢复密码也就用不上了；换手机请用 Wi‑Fi 迁移或带密码导出。"),
                                     12.5, UIFontWeightRegular, UIColor.tertiaryLabelColor);
     __weak typeof(self) weakSelf = self;
     _save = WQMFlowButton(WQML(@"SAVE", @"保存"), YES, ^{ [weakSelf save]; });

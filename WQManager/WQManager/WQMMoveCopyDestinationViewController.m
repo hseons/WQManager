@@ -166,8 +166,11 @@
 
     self.title = _relative.length ? _relative.lastPathComponent : _endpoint.displayName;
     self.tableView.accessibilityIdentifier = @"movecopy.folders";
+    // Prominent where iOS 26 has it; HD Manager also runs on earlier systems.
+    UIBarButtonItemStyle hereStyle = UIBarButtonItemStylePlain;
+    if (@available(iOS 26.0, *)) hereStyle = UIBarButtonItemStyleProminent;
     _hereItem = [[UIBarButtonItem alloc] initWithTitle:move ? WQML(@"MOVE_HERE", @"移动到这里") : WQML(@"COPY_HERE", @"复制到这里")
-                                                 style:UIBarButtonItemStyleProminent
+                                                 style:hereStyle
                                                 target:self action:@selector(chooseHere)];
     _hereItem.accessibilityIdentifier = @"movecopy.here";
     _newFolderItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"folder.badge.plus"]
@@ -400,7 +403,7 @@
 {
     if ([self isAppPage]) {
         if (section == 1 && _loaded && !_visibleApps.count) return WQML(@"MOVE_PICK_NO_APPS", @"没有其他可以放入的 App。");
-        return section == 1 ? WQML(@"MOVE_PICK_APPS_FOOTER", @"只列出 WQManager 能确认容器的 App。共享容器和扩展容器不能作为目标。") : nil;
+        return section == 1 ? WQML(@"MOVE_PICK_APPS_FOOTER", @"只列出 {APP} 能确认容器的 App。共享容器和扩展容器不能作为目标。") : nil;
     }
     if (!_loaded) return nil;
     if (!_unreadable && !_folders.count) return WQML(@"MOVE_PICK_NO_FOLDERS", @"这里没有子文件夹。");

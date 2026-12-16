@@ -47,8 +47,10 @@
         ]];
         self.isAccessibilityElement = NO;
         self.accessibilityContainerType = UIAccessibilityContainerTypeSemanticGroup;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMSlidingSegmentView *view, __unused UITraitCollection *previous) { [view updateColors]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMSlidingSegmentView *view, __unused UITraitCollection *previous) { [view updateColors]; }];
+        }
         [self updateColors];
     }
     return self;

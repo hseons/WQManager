@@ -103,7 +103,9 @@ static const CGFloat kWQMStackRing = 4;
         [_badgeSymbol.centerXAnchor constraintEqualToAnchor:_badge.centerXAnchor],
         [_badgeSymbol.centerYAnchor constraintEqualToAnchor:_badge.centerYAnchor],
     ]];
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    }
     [self updateColors];
     self.isAccessibilityElement = NO;
     return self;
@@ -378,7 +380,9 @@ static const CGFloat kWQMStackRing = 4;
         [_rule.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
         [_rule.heightAnchor constraintEqualToConstant:0.5],
     ]];
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    }
     [self updateColors];
     self.isAccessibilityElement = NO;
     return self;

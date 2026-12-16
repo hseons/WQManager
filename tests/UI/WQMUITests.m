@@ -1,4 +1,16 @@
 #import <XCTest/XCTest.h>
+
+/// The app under test. run_ui_tests.sh reads both from the installed .app and passes
+/// them as TEST_RUNNER_ variables, so the same flows run against WQManager and HD Manager.
+static NSString *WQMUITargetBundle(void)
+{
+    return NSProcessInfo.processInfo.environment[@"WQM_UI_TARGET_BUNDLE"] ?: @"mumu.pduola.WQManager";
+}
+static NSString *WQMUITargetName(void)
+{
+    return NSProcessInfo.processInfo.environment[@"WQM_UI_TARGET_NAME"] ?: @"WQManager";
+}
+
 @interface WQMUITests : XCTestCase
 @end
 @implementation WQMUITests
@@ -26,7 +38,7 @@
                        environment:(NSDictionary<NSString *, NSString *> *)environment
 {
     self.continueAfterFailure = NO;
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     NSMutableDictionary *launchEnvironment = [@{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_FEATURE":feature,
         @"WQM_UI_APPEARANCE":[language isEqual:@"en"] ? @"dark" : @"light", @"WQM_ICON_REMOTE":@"0"} mutableCopy];
     [launchEnvironment addEntriesFromDictionary:environment];
@@ -48,6 +60,20 @@
     XCTNSPredicateExpectation *enabled = [[XCTNSPredicateExpectation alloc]
         initWithPredicate:[NSPredicate predicateWithFormat:@"exists == YES AND enabled == YES"] object:element];
     return [XCTWaiter waitForExpectations:@[enabled] timeout:timeout] == XCTWaiterResultCompleted;
+}
+/// Waits until an element is on screen and can receive a tap.
+- (BOOL)waitUntilHittable:(XCUIElement *)element timeout:(NSTimeInterval)timeout
+{
+    XCTNSPredicateExpectation *ready = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"exists == YES AND hittable == YES"] object:element];
+    return [XCTWaiter waitForExpectations:@[ready] timeout:timeout] == XCTWaiterResultCompleted;
+}
+/// Waits until an element is off screen or covered.
+- (BOOL)waitUntilNotHittable:(XCUIElement *)element timeout:(NSTimeInterval)timeout
+{
+    XCTNSPredicateExpectation *ready = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:[NSPredicate predicateWithFormat:@"hittable == NO"] object:element];
+    return [XCTWaiter waitForExpectations:@[ready] timeout:timeout] == XCTWaiterResultCompleted;
 }
 /// From the backup list: the newest backup's detail page, then the check before restoring it.
 - (XCUIElement *)openInspectionFromBackupsIn:(XCUIApplication *)app
@@ -77,20 +103,29 @@
     XCUIApplication *app = [self launchFeature:@"" language:@"en"
         environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
     XCUIElement *backups = app.tables[@"backups.table"];
-    XCUIElement *clean = [[app descendantsMatchingType:XCUIElementTypeAny]
-        matchingPredicate:[NSPredicate predicateWithFormat:@"label == %@", @"Clean"]].firstMatch;
+    XCUIElement *clean = app.tabBars.buttons[@"Clean"];
+    if (![clean waitForExistenceWithTimeout:5]) {
+        clean = [[app descendantsMatchingType:XCUIElementTypeAny]
+            matchingPredicate:[NSPredicate predicateWithFormat:@"label == %@", @"Clean"]].firstMatch;
+    }
     XCTAssertTrue([backups.cells.firstMatch waitForExistenceWithTimeout:15]);
     [self attachScreenshot:app name:@"tab-bar-expanded"];
-    XCTAssertTrue(clean.hittable, @"%@", app.debugDescription);
+    XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"clean: %@\napp: %@", clean.debugDescription, app.debugDescription);
     CGRect window = app.frame;
     BOOL bottomTabBar = clean.frame.origin.y > window.origin.y + window.size.height / 2;
 
     [backups swipeUp];
-    XCTAssertEqual(clean.hittable, !bottomTabBar);
+    if (bottomTabBar) {
+        XCTAssertTrue([self waitUntilNotHittable:clean timeout:15], @"tab bar should minimize");
+    } else {
+        XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"tab bar stays visible on iPad");
+    }
     [self attachScreenshot:app name:bottomTabBar ? @"tab-bar-minimized" : @"tab-bar-ipad"];
 
-    [backups swipeDown];
-    XCTAssertTrue(clean.hittable);
+    for (NSInteger attempt = 0; attempt < 4 && !clean.hittable; attempt++) {
+        [backups swipeDown];
+    }
+    XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"tab bar should come back");
     [clean tap];
     XCTAssertTrue([backups waitForNonExistenceWithTimeout:10]);
     XCTAssertTrue([app.buttons[@"Backups"] waitForExistenceWithTimeout:10]);
@@ -287,7 +322,7 @@
 }
 - (void)testAppActionPanelShowsAllActions
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_ACTION_PANEL":@"1",
         @"WQM_UI_APPEARANCE":@"light", @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", @"zh-Hans"];
@@ -513,7 +548,7 @@
 /// or a hang on that path is caught before a device build.
 - (void)testContainersRealPathSmoke
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2",
                             @"-WQManagerLanguage", @"zh-Hans"];
@@ -554,7 +589,7 @@
 /// the whole thing over. The scan now keeps running; this pins that down.
 - (void)testAppsScanSurvivesTabSwitch
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_SLOW_SCAN":@"25",
                               @"WQM_UI_SCAN_TAG":@"1", @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2",
@@ -643,7 +678,7 @@
 
 - (void)testAppsSortAndFilterMenus
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_APPEARANCE":@"light", @"WQM_ICON_REMOTE":@"0"};
     // Start from no filter and the scan order whatever an earlier run left behind.
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", @"zh-Hans",
@@ -754,7 +789,7 @@
 - (void)testAppsHomeCardsAndSearch
 {
     self.continueAfterFailure = NO;
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_ICON_REMOTE":@"0", @"WQM_UI_APPEARANCE":@"light"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", @"zh-Hans",
                             @"-WQMAppSizeFilter", @"0", @"-WQMAppSourceFilter", @"0", @"-WQMAppSortOrder", @"0"];
@@ -971,7 +1006,7 @@
 - (void)testCleanerRingSelectionAndHoldToConfirm
 {
     self.continueAfterFailure = NO;
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES": @"1", @"WQM_UI_FEATURE": @"", @"WQM_UI_APPEARANCE": @"light",
                               @"WQM_ICON_REMOTE": @"0", @"WQM_UI_FIXTURES_TAB": @"2"};
     // The hold is the default; pin it so another test's setting cannot change it.
@@ -1078,8 +1113,10 @@
 
     // The search in the bar narrows both views to the matching apps.
     // A lone system search button in the bar does not carry its identifier; find it by its label.
-    XCUIElement *searchButton = app.navigationBars.buttons[@"搜索"];
-    XCTAssertTrue([searchButton waitForExistenceWithTimeout:10]);
+    // iOS 27 keeps the system search button's label in English inside a Chinese app.
+    NSPredicate *searchLabels = [NSPredicate predicateWithFormat:@"label IN %@", @[@"搜索", @"Search"]];
+    XCUIElement *searchButton = [app.navigationBars.buttons matchingPredicate:searchLabels].firstMatch;
+    XCTAssertTrue([searchButton waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
     [searchButton tap];
     XCUIElement *field = app.searchFields.firstMatch;
     XCTAssertTrue([field waitForExistenceWithTimeout:10]);
@@ -1276,7 +1313,7 @@
 - (void)testCleanerKeepsCleaningAfterLeavingTab
 {
     self.continueAfterFailure = NO;
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES": @"1", @"WQM_UI_FEATURE": @"", @"WQM_UI_APPEARANCE": @"light",
                               @"WQM_ICON_REMOTE": @"0", @"WQM_UI_FIXTURES_TAB": @"2"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2", @"-WQManagerLanguage", @"zh-Hans",
@@ -1538,7 +1575,7 @@
 
 - (void)testContainersEntryFromToolsMenu
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_APPEARANCE":@"light",
                               @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2",
@@ -1763,7 +1800,7 @@
 
 - (void)testLegalGateAgreementFlow
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_APPEARANCE":@"light", @"WQM_ICON_REMOTE":@"0"};
     // Accepting an older text does not count: the updated disclaimer shows again.
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1", @"-WQManagerLanguage", @"zh-Hans"];
@@ -1787,7 +1824,7 @@
 
     // Someone who cannot read Chinese can switch before agreeing.
     [app.buttons[@"legal.language"] tap];
-    XCTAssertTrue([app.staticTexts[@"Welcome to WQManager"] waitForExistenceWithTimeout:10], @"the screen switches to English");
+    XCTAssertTrue([app.staticTexts[[@"Welcome to " stringByAppendingString:WQMUITargetName()]] waitForExistenceWithTimeout:10], @"the screen switches to English");
     [self attachScreenshot:app name:@"legal-gate-en"];
     [app.buttons[@"legal.agree"] tap];
     XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15], @"agreeing opens the app");
@@ -1912,7 +1949,7 @@
     [transfer tap];
     XCTAssertTrue([app.cells[@"wifi.share.copy"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
     XCTAssertTrue([[self element:app identifier:@"migration.qr.hidden"] exists], @"the code is not shown while recorded");
-    NSPredicate *hint = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"接收的手机需要 WQManager 0.7.1 或更高版本"];
+    NSPredicate *hint = [NSPredicate predicateWithFormat:@"label CONTAINS %@", [NSString stringWithFormat:@"接收的手机需要 %@ 0.7.1 或更高版本", WQMUITargetName()]];
     XCTAssertTrue([[app.staticTexts matchingPredicate:hint].firstMatch exists]);
     [self attachScreenshot:app name:@"migration-send-recorded"];
     [app.cells[@"wifi.share.stop"] tap];

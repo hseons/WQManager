@@ -1,8 +1,14 @@
 #import "WQMSharedInbox.h"
 #import "WQAppsSupport.h"
+#import "WQMProjectLinks.h"
 #import <dlfcn.h>
 
+// Used when the signed entitlements name no group with a container. Each app keeps its own.
+#ifdef HD_MANAGER
+static NSString *const kWQMDefaultAppGroup = @"group.mumu.wqmanager.hotd0g";
+#else
 static NSString *const kWQMDefaultAppGroup = @"group.mumu.wqmanager";
+#endif
 static NSString *const kWQMInboxDirectory = @"Library/WQMImportInbox";
 static NSString *const kWQMBackupExtension = @"wqbackup";
 
@@ -51,7 +57,7 @@ NSString *WQMSharedAppGroupIdentifier(void)
         if (error) {
             *error = [NSError errorWithDomain:@"WQMSharedInbox" code:1
                                      userInfo:@{NSLocalizedDescriptionKey:
-                                                    @"WQManager App Group 不可用"}];
+                                                    WQM_APP_NAME @" App Group 不可用"}];
         }
         return nil;
     }

@@ -1,4 +1,5 @@
 #import "WQMScanDiagnosticsReport.h"
+#import "WQMProjectLinks.h"
 
 // The only values that reach the text: fixed phrases per token, numbers, and
 // short version-like strings.
@@ -81,7 +82,7 @@ static NSString *WQMDiagPlural(NSNumber *number, NSString *one, NSString *many)
         : [NSString stringWithFormat:@"UTC%+ld", (long)(offset / 3600)];
 
     NSMutableArray<NSString *> *lines = [NSMutableArray new];
-    [lines addObject:@"WQManager scan diagnostics"];
+    [lines addObject:WQM_APP_NAME @" scan diagnostics"];
     [lines addObject:[NSString stringWithFormat:@"Time: %@ (%@)", [formatter stringFromDate:now], zone]];
     [lines addObject:[NSString stringWithFormat:@"App: %@ (%@) %@", WQMDiagShaped(env[@"AppVersion"], kWQMDiagVersion),
                       WQMDiagShaped(env[@"AppBuild"], kWQMDiagVersion),

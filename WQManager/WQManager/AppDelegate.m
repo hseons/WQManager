@@ -16,6 +16,9 @@
 #import "WQMMoveCopyProbe.h"
 #import "WQMMoveCopyService.h"
 #import "WQMSecurityProbe.h"
+#ifdef HD_MANAGER
+#import "WQMSandboxTokenStore.h"
+#endif
 #if DEBUG
 #import "WQAppsSupport.h"
 #endif
@@ -46,6 +49,11 @@
             @throw [NSException exceptionWithName:@"WQMDebugCrash" reason:@"WQM_UI_CRASH" userInfo:nil];
         });
     }
+#endif
+#ifdef HD_MANAGER
+    // Tokens issued by a hotd0g activation helper are process-wide and must be
+    // consumed before the first container scan.
+    [WQMSandboxTokenStore.sharedStore consumeSavedTokens];
 #endif
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();

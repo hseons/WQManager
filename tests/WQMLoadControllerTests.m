@@ -84,6 +84,26 @@ int main(void)
             WQMAssert(sleeps == 1, @"relaxed automatic run must stop resting");
         }
 
+        // Automatic, hot, fast storage: the rest is bounded by the work that
+        // earned it, so a 200 GB read is not paced down to ~13 MB/s.
+        {
+            __block NSTimeInterval now = 0;
+            __block NSTimeInterval slept = 0;
+            __block NSProcessInfoThermalState thermal = NSProcessInfoThermalStateNominal;
+            WQMLoadController *load = [[WQMLoadController alloc]
+                initWithPlan:[WQMLoadController planForProfile:WQMLoadProfileAutomatic]
+                       clock:^NSTimeInterval { return now; }
+                       sleep:^(NSTimeInterval seconds) { slept += seconds; }
+                     thermal:^NSProcessInfoThermalState { return thermal; }];
+            [load consumeBytes:64ull * 1024 * 1024];
+            thermal = NSProcessInfoThermalStateSerious;
+            now = 6.001;
+            [load consumeBytes:1024];
+            now = 6.003;
+            [load consumeBytes:2ull * 1024 * 1024];
+            WQMAssert(fabs(slept - 0.002) < 0.0001, @"a fast hot run rests only as long as it worked");
+        }
+
         // Automatic, critical: wait in slices until the device cools.
         {
             __block NSTimeInterval now = 0;

@@ -364,7 +364,7 @@
     unsigned long long bytes = 0;
     for (WQMAuditFile *file in selected) bytes += file.bytes;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"DUPLICATE_TRASH_CONFIRM_TITLE", @"移入回收站？")
-        message:[NSString stringWithFormat:WQML(@"DUPLICATE_TRASH_CONFIRM_MESSAGE", @"将把 %lu 个重复文件移入 WQManager 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 数据中还原。"),
+        message:[NSString stringWithFormat:WQML(@"DUPLICATE_TRASH_CONFIRM_MESSAGE", @"将把 %lu 个重复文件移入 {APP} 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 数据中还原。"),
                  (unsigned long)selected.count, WQMFormatBytes(bytes)]
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];

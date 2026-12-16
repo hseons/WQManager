@@ -400,7 +400,7 @@ static WQMMoveCopyFailure WQMMoveCopyFailureForOutcome(WQMSafeTrashOutcome outco
         @"MOVE_OUTCOME_CHANGED", @"%lu 项未移动：确认之后它已被修改、替换或删除。请刷新后重试。",
         @"COPY_OUTCOME_CHANGED", @"%lu 项未复制：确认之后它已被修改、替换或删除。请刷新后重试。");
     add(WQMMoveCopyFailureCrossDevice,
-        @"MOVE_OUTCOME_VOLUME", @"%lu 项未移动：两个 App 的容器不在同一个磁盘卷上，WQManager 不会改用复制再删除。",
+        @"MOVE_OUTCOME_VOLUME", @"%lu 项未移动：两个 App 的容器不在同一个磁盘卷上，{APP} 不会改用复制再删除。",
         @"COPY_OUTCOME_VOLUME", @"%lu 项未复制：两个 App 的容器不在同一个磁盘卷上。");
     add(WQMMoveCopyFailureNameTaken,
         @"MOVE_OUTCOME_NAME_TAKEN", @"%lu 项未移动：目标处出现了同名项目，没有覆盖它。",

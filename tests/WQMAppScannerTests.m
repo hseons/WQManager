@@ -3,10 +3,12 @@
 #import "WQMAppModel.h"
 #import "WQAccess.h"
 #import "WQMLanguageManager.h"
+#import <stdatomic.h>
 #import <sys/stat.h>
 static NSArray<NSString *> *paths;
 static dispatch_semaphore_t deferredGate;
 static NSUInteger failures, drops, measured, borrows;
+static _Atomic NSUInteger quickMeasured;
 static BOOL labelsValid = YES;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -28,7 +30,7 @@ BOOL wq_full_scan_was_declined(void) { return NO; }
 static BOOL systemPatched;
 BOOL wq_worse_query_patched(void) { return systemPatched; }
 NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t max, WQScanCancellation *cancel, void (^progress)(int64_t, int64_t, NSUInteger)) { return paths; }
-WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes, WQMeasureBudget budget) { *bytes = 10; return WQMeasureResultBudgetExceeded; }
+WQMeasureResult wq_measure_tree_budgeted(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes, WQMeasureBudget budget) { quickMeasured++; *bytes = 10; return WQMeasureResultBudgetExceeded; }
 WQMeasureResult wq_measure_tree(NSString *dir, WQScanCancellation *cancel, unsigned long long *bytes) {
     measured++;
     if (deferredGate) dispatch_semaphore_wait(deferredGate, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
@@ -42,17 +44,32 @@ int main(void) { @autoreleasepool {
     paths = @[one, two]; deferredGate = dispatch_semaphore_create(0);
     __block BOOL finished = NO;
     __block NSArray *initial;
+    // Read when the first list arrives: the worker is still parked in that delivery,
+    // so a later read would race the measuring that starts once it returns.
+    __block NSUInteger measuredBeforeInitial = NSUIntegerMax;
     __block WQMAppScanResult *result;
     WQMAppScanner *scanner = [WQMAppScanner new]; WQScanCancellation *cancel = [WQScanCancellation new];
     [scanner scanWithCancellation:cancel progress:nil partial:^(NSArray *apps) {
         Check(NSThread.isMainThread, @"partial snapshots arrive on main thread");
-        if (!initial) initial = apps;
+        if (!initial) { initial = apps; measuredBeforeInitial = quickMeasured; }
     } completion:^(WQMAppScanResult *value) { result = value; finished = YES; }];
+#ifdef HD_MANAGER
+    // HD Manager identifies every container before it measures any of them.
+    Check(Wait(^BOOL{ return initial != nil; }) && !finished && measuredBeforeInitial == 0,
+          @"app list is published before any tree measurement starts");
+#else
     Check(Wait(^BOOL{ return initial != nil; }) && !finished, @"app list is published before slow measurement completes");
+#endif
     dispatch_semaphore_signal(deferredGate); dispatch_semaphore_signal(deferredGate);
     Check(Wait(^BOOL{ return finished; }) && result.apps.count == 2, @"final scan completes");
+#ifdef HD_MANAGER
+    Check(![initial[0] sizeKnown] && [initial[0] dataSize] == 0 && result.apps[0].sizeKnown,
+          @"partial models stay detached when worker measurements change");
+    Check(drops == 6 && borrows == 6, @"every identify, quick and deferred grant borrowed is given back");
+#else
     Check(![initial[0] sizeKnown] && [initial[0] dataSize] == 10 && result.apps[0].sizeKnown, @"partial models stay detached when worker measurements change");
     Check(drops == 4 && borrows == 4, @"every quick and deferred grant borrowed is given back");
+#endif
     deferredGate = nil; finished = NO;
     WQMAppModel *app = result.apps[0];
     [scanner refreshApp:app cancellation:[WQScanCancellation new] completion:^(WQMAppModel *value) { Check(value.sizeKnown && value.dataSize == 100, @"single-app refresh returns a known measurement"); finished = YES; }];
@@ -80,7 +97,7 @@ int main(void) { @autoreleasepool {
           @"an unpatched system keeps the old message when nothing is listed");
     systemPatched = YES; scan();
     Check(patchedResult.enumerationFailed &&
-          [patchedResult.status isEqualToString:WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 WQManager 读取其他 App 的数据，所以找不到 App。")],
+          [patchedResult.status isEqualToString:WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 {APP} 读取其他 App 的数据，所以找不到 App。")],
           @"a patched system says why nothing is listed");
     paths = @[one, two]; grantsRefused = YES; scan();
     Check(patchedResult.limitedCount == 2 && [patchedResult.status isEqualToString:

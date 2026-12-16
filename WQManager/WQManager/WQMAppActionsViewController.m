@@ -171,9 +171,11 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
     [_summaryLoader loadForApp:_app progress:apply completion:apply];
     [self buildContent];
     // The tiles change from three to two columns at accessibility text sizes.
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
-                       withTarget:self
-                           action:@selector(buildContent)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
+                               withTarget:self
+                                   action:@selector(buildContent)];
+    }
 }
 
 - (void)viewIsAppearing:(BOOL)animated

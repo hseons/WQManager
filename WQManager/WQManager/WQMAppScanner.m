@@ -394,7 +394,7 @@ static dispatch_queue_t WQMScanQueue(void)
             result.fullScanDeclined = wq_full_scan_was_declined();
             // On an iOS build that closed the way in, say so: an empty list there is not a fault.
             result.status = wq_worse_query_patched()
-                ? WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 WQManager 读取其他 App 的数据，所以找不到 App。")
+                ? WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 {APP} 读取其他 App 的数据，所以找不到 App。")
                 : result.fullScanDeclined
                 ? WQML(@"SCAN_DATABASE_UNAVAILABLE",
                        @"未找到可用的 App 数据库；本阶段不启动耗时的全盘扫描。")
@@ -422,6 +422,10 @@ static dispatch_queue_t WQMScanQueue(void)
         // Several apps are read at once (WQMScanWidth): the grant, label and size of
         // one app do not depend on another's. Everything shared below is changed
         // under `gate`; the list is still sorted at the end.
+        // HD Manager reads in two passes: it identifies every container first, so the
+        // names appear before any tree measurement, then fills sizes into the same
+        // models (partial snapshots are detached). WQManager measures each app as it
+        // identifies it.
         NSObject *gate = [NSObject new];
         __block NSUInteger reached = 0;
         __block BOOL stopped = NO;
@@ -465,8 +469,25 @@ static dispatch_queue_t WQMScanQueue(void)
                                                                      dataSize:0];
             app.accessAvailable = granted;
             app.identityKnown = hasIdentity;
+            app.sizeKnown = NO;
             app.containerDevice = hasIdentity ? identity.st_dev : 0;
             app.containerInode = hasIdentity ? identity.st_ino : 0;
+#ifdef HD_MANAGER
+
+            WQMScanDiagSetStage(index, @"drop");
+            if (granted) wq_grant_release(container);
+            WQMScanDiagAppend([NSString stringWithFormat:
+                @"%lu/%lu grant=%.0fms label=%.0fms ok=%d %@\n",
+                (unsigned long)index, (unsigned long)containers.count,
+                (t1 - t0) * 1000.0, (t2 - t1) * 1000.0,
+                granted, container.lastPathComponent]);
+            WQM_PERF_ITEM(perfItem, @"apps.identify", bundleID ?: container.lastPathComponent,
+                          @"grant %.0f label %.0f ms", (t1 - t0) * 1000.0, (t2 - t1) * 1000.0);
+            @synchronized (gate) {
+                [apps addObject:app];
+                if (apps.count % 12 == 0) publish([apps copy]);
+            }
+#else
 
             unsigned long long bytes = 0;
             BOOL overBudget = NO;
@@ -512,12 +533,64 @@ static dispatch_queue_t WQMScanQueue(void)
                 if (overBudget) [deferred addObject:app];
                 if (apps.count % 12 == 0) publish([apps copy]);
             }
+#endif
         });
         if (cancellation.isCancelled || stopped) result.cancelled = YES;
+#ifdef HD_MANAGER
+        WQM_PERF_FLUSH(perfStage, @"apps.identify", @"%lu apps, %lu at a time",
+                       (unsigned long)apps.count, (unsigned long)width);
+        if (!result.cancelled && partial && !cancellation.cancelled) {
+            NSMutableArray<WQMAppModel *> *identified = [NSMutableArray arrayWithCapacity:apps.count];
+            for (WQMAppModel *app in apps) [identified addObject:[app snapshotCopy]];
+            // Deliver the complete name list before the worker starts measuring trees.
+            dispatch_sync(dispatch_get_main_queue(), ^{ if (!cancellation.cancelled) partial(identified); });
+        }
+
+        WQM_PERF_RESTART(perfStage);
+        if (!result.cancelled) {
+            __block NSUInteger measuredCount = 0;
+            NSArray<WQMAppModel *> *identified = [apps copy];
+            WQMRunConcurrently(identified.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+                WQMAppModel *app = identified[offset];
+                if (!app.accessAvailable || !app.identityKnown) return;
+                NSString *path = app.containerPath;
+                WQMScanDiagSetStage(offset + 1, @"measure");
+                BOOL borrowed = wq_grant_acquire(path);
+                struct stat identity = {0};
+                BOOL same = borrowed && wq_stat(path, &identity) && S_ISDIR(identity.st_mode) &&
+                    identity.st_dev == app.containerDevice && identity.st_ino == app.containerInode;
+                unsigned long long bytes = 0;
+                WQMeasureResult measured = WQMeasureResultLimited;
+                if (same) {
+                    // A slow tree cannot delay the first list; it is revisited below.
+                    WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
+                    measured = wq_measure_tree_budgeted(path, cancellation, &bytes, budget);
+                }
+                if (borrowed) wq_grant_release(path);
+                if (measured == WQMeasureResultCancelled) {
+                    @synchronized (gate) { stopped = YES; }
+                    return;
+                }
+                @synchronized (gate) {
+                    if (!same) { app.accessAvailable = NO; app.identityKnown = NO; }
+                    app.dataSize = bytes;
+                    app.sizeKnown = measured == WQMeasureResultKnown;
+                    if (measured == WQMeasureResultBudgetExceeded) [deferred addObject:app];
+                    if (++measuredCount % 12 == 0) publish([apps copy]);
+                }
+            });
+            if (cancellation.isCancelled || stopped) result.cancelled = YES;
+            WQM_PERF_FLUSH(perfStage, @"apps.quick-size", @"%lu measured, %lu deferred",
+                           (unsigned long)measuredCount, (unsigned long)deferred.count);
+            publish([apps copy]);
+        }
+
+#else
         WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget, %lu at a time",
                        (unsigned long)apps.count, (unsigned long)deferred.count, (unsigned long)width);
         publish([apps copy]);
 
+#endif
         WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
             __block NSUInteger done = 0;
@@ -540,8 +613,10 @@ static dispatch_queue_t WQMScanQueue(void)
                         @synchronized (gate) { stopped = YES; }
                         return;
                     }
-                    app.dataSize = bytes;
-                    app.sizeKnown = measured != WQMeasureResultLimited;
+                    @synchronized (gate) {
+                        app.dataSize = bytes;
+                        app.sizeKnown = measured == WQMeasureResultKnown;
+                    }
                 }
                 WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
                 @synchronized (gate) { publish([apps copy]); }

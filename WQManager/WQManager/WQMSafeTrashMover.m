@@ -332,7 +332,7 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
     }
     if (counts[WQMSafeTrashOutcomeCrossDevice]) {
         [lines addObject:[NSString stringWithFormat:WQML(@"TRASH_OUTCOME_VOLUME",
-            @"%lu 项未移动：它和回收站不在同一个磁盘卷上，WQManager 不会改用复制再删除。"),
+            @"%lu 项未移动：它和回收站不在同一个磁盘卷上，{APP} 不会改用复制再删除。"),
             (unsigned long)counts[WQMSafeTrashOutcomeCrossDevice]]];
     }
     if (counts[WQMSafeTrashOutcomeNameTaken]) {

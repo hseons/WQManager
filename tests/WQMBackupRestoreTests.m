@@ -2,6 +2,7 @@
 #import "WQMBackupService.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMProjectLinks.h"
 #import "WQMWiFiShareSession.h"
 #import "WQMRestoreService.h"
 #import "WQMBackupStore.h"
@@ -215,7 +216,7 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     // 系统相机扫到的迁移码会以 deep link 进来，SceneDelegate 只放行 parse 通过的字符串。
     if (valid) {
         NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest transferKey:transferKey];
-        Check([validCode hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
+        Check([validCode hasPrefix:WQM_URL_SCHEME @"://receive?"] && [WQMMigrationCode parse:validCode] != nil,
               @"a receive deep link round-trips through the code parser");
         NSURLComponents *keyed = [NSURLComponents componentsWithString:validCode];
         NSString *keyText = nil;

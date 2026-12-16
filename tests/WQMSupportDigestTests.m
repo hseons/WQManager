@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "WQAppsSupport.h"
 #import "WQMFileCopy.h"
+#import "legacy/WQAppsSupport_v0.6.2.h"
 #import <unistd.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
@@ -15,10 +16,107 @@ static void WQMAssert(BOOL condition, NSString *message)
     fprintf(stderr, "FAIL: %s\n", message.UTF8String);
 }
 
+static void CheckLargeContentHash(NSFileManager *fm)
+{
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                      [@"wqm-large-hash-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    WQMAssert([fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil],
+              @"large hash fixture should be created");
+    NSString *file = [root stringByAppendingPathComponent:@"a.bin"];
+    NSMutableData *data = [NSMutableData dataWithLength:256 * 1024 + 37];
+    uint8_t *bytes = data.mutableBytes;
+    for (NSUInteger i = 0; i < data.length; i++) bytes[i] = (uint8_t)(i * 31 + 7);
+    WQMAssert([data writeToFile:file atomically:NO], @"multi-chunk fixture should be written");
+
+    __block unsigned long long consumed = 0;
+    __block NSUInteger calls = 0, largest = 0, last = 0;
+    BOOL exists = NO;
+    NSString *error = nil;
+    NSString *hash = WQAppsSupportTreeContentSignaturePaced(root, &exists, ^(unsigned long long count) {
+        consumed += count;
+        calls++;
+        largest = MAX(largest, (NSUInteger)count);
+        last = (NSUInteger)count;
+    }, &error);
+    WQMAssert(exists && hash.length == CC_SHA256_DIGEST_LENGTH * 2, error ?: @"large hash should succeed");
+    WQMAssert(consumed == data.length, @"content hashing consumes every byte, including the tail");
+    // Byte counts alone also pass with an accidental sizeof(pointer) read.
+    WQMAssert(calls == 5 && largest == 64 * 1024 && last == 37,
+              @"content reads use the real 64 KiB capacity, not sizeof a buffer pointer");
+    WQMAssert([hash isEqualToString:WQAppsSupportLegacy062_TreeContentSignature(root, NULL, NULL)],
+              @"multi-chunk content hashes remain compatible with existing backups");
+
+    NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
+    consumed = 0;
+    WQMAssert(WQAppsSupportTreeContentSignatureCancellable(root, NULL, ^(unsigned long long count) {
+        consumed += count;
+        [progress cancel];
+    }, progress, NULL) == nil && consumed == 64 * 1024,
+              @"a multi-chunk hash still stops at cancellation");
+
+    // The error is created inside a per-entry pool. It must survive that pool
+    // before being written through the caller's autoreleasing error pointer.
+    NSString *vanishing = [root stringByAppendingPathComponent:@"z-gone.bin"];
+    for (NSUInteger run = 0; run < 3; run++) {
+        WQMAssert([data writeToFile:vanishing atomically:NO], @"vanishing fixture should be written");
+        __block BOOL removed = NO;
+        error = nil;
+        hash = WQAppsSupportTreeContentSignaturePaced(root, NULL, ^(unsigned long long count) {
+            (void)count;
+            if (!removed) {
+                removed = YES;
+                [fm removeItemAtPath:vanishing error:nil];
+            }
+        }, &error);
+        WQMAssert(hash == nil && [error containsString:@"z-gone.bin"],
+                  @"a per-entry error survives draining its autorelease pool");
+    }
+    [fm removeItemAtPath:root error:nil];
+}
+
+static void CheckRepeatedDirectoryWalks(NSFileManager *fm)
+{
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                      [@"wqm-many-paths-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSData *payload = [@"payload" dataUsingEncoding:NSUTF8StringEncoding];
+    for (NSUInteger folder = 0; folder < 16; folder++) {
+        @autoreleasepool {
+            NSString *directory = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"d%02lu", (unsigned long)folder]];
+            WQMAssert([fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil],
+                      @"directory walk fixture should be created");
+            for (NSUInteger file = 0; file < 32; file++) {
+                NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"项目-%02lu.txt", (unsigned long)file]];
+                WQMAssert([payload writeToFile:path atomically:NO], @"directory walk file should be written");
+            }
+        }
+    }
+    NSString *legacyHash = WQAppsSupportLegacy062_TreeContentSignature(root, NULL, NULL);
+    for (NSUInteger run = 0; run < 4; run++) {
+        @autoreleasepool {
+            NSString *error = nil, *identity = nil, *shape = nil;
+            unsigned long long total = 0;
+            NSArray<NSString *> *paths = WQAppsSupportCompleteTreePaths(root, nil, &error);
+            WQMAssert(paths.count == 16 + 512 && [paths isEqualToArray:[paths sortedArrayUsingSelector:@selector(compare:)]],
+                      @"repeated enumeration retains every path in the same sorted order");
+            WQMAssert(WQAppsSupportTreeDigests(root, NULL, &identity, &shape, &total, &error) && total == 512 * payload.length,
+                      error ?: @"repeated metadata hashing retains the correct byte count");
+            WQMAssert([identity isEqualToString:WQAppsSupportTreeSignature(root, YES, NULL, &error)] &&
+                      [shape isEqualToString:WQAppsSupportTreeSignature(root, NO, NULL, &error)],
+                      @"per-entry pools do not alter metadata signatures");
+            WQMAssert([WQAppsSupportTreeContentSignature(root, NULL, &error) isEqualToString:legacyHash],
+                      error ?: @"repeated content hashing is compatible with existing backups");
+            WQMAssert(WQMAppsSupportTreeSize(root) == total, @"pooled size enumeration keeps the total");
+        }
+    }
+    [fm removeItemAtPath:root error:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
         NSFileManager *fm = NSFileManager.defaultManager;
+        CheckLargeContentHash(fm);
+        CheckRepeatedDirectoryWalks(fm);
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
                           [@"wqm-digest-" stringByAppendingString:NSUUID.UUID.UUIDString]];
         NSString *sub = [root stringByAppendingPathComponent:@"sub"];

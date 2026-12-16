@@ -40,6 +40,7 @@ static const NSTimeInterval kWQMThermalPauseSlice = 2.0;
     NSUInteger _pendingEntries;
     NSTimeInterval _lastSample;
     NSTimeInterval _coolSince;
+    NSTimeInterval _batchWorkStarted;
     BOOL _sampledOnce;
     WQMLoadTier _tier;
 }
@@ -172,6 +173,7 @@ static const NSTimeInterval kWQMThermalPauseSlice = 2.0;
     _coolSince = _clock();
     _pendingBytes = 0;
     _pendingEntries = 0;
+    _batchWorkStarted = _clock();
 }
 
 - (NSTimeInterval)currentPause
@@ -187,14 +189,27 @@ static const NSTimeInterval kWQMThermalPauseSlice = 2.0;
     if (_tier == WQMLoadTierPaused) [self waitUntilCool];
     NSTimeInterval pause = [self currentPause];
     if (pause <= 0) return;
+    NSTimeInterval now = _clock();
+    if (_pendingBytes == 0 && _pendingEntries == 0) _batchWorkStarted = now;
     _pendingBytes += bytes;
     _pendingEntries += entries;
     BOOL bytesReady = self.plan.batchBytes && _pendingBytes >= self.plan.batchBytes;
     BOOL filesReady = self.plan.batchFiles && _pendingEntries >= self.plan.batchFiles;
     if (!bytesReady && !filesReady) return;
+    // Rest at most as long as the work that earned it. At a fixed 0.15 s per
+    // 2 MiB this paced a fast device down to about 13 MB/s, which turns a
+    // 200 GB backup into hours and makes an interruption far more likely than
+    // the heat it was meant to avoid. Slow media still get the full pause.
+    NSTimeInterval worked = now - _batchWorkStarted;
+    NSTimeInterval rest = (worked > 0) ? MIN(pause, worked) : pause;
     _pendingBytes = 0;
     _pendingEntries = 0;
-    _sleep(pause);
+    if (rest > 0) {
+        _sleep(rest);
+        _batchWorkStarted = _clock();
+    } else {
+        _batchWorkStarted = now;
+    }
 }
 
 - (void)consumeBytes:(unsigned long long)bytes

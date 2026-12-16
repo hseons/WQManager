@@ -803,10 +803,12 @@ static NSAttributedString *WQMBackupBadges(WQMBackupRecord *backup, UIFont *font
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;
         // The badge's ring is a CGColor; follow light and dark by hand.
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMBackupTimelineCell *cell, __unused UITraitCollection *previous) {
-            cell->_badge.layer.borderColor = [WQMSoftFillColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMBackupTimelineCell *cell, __unused UITraitCollection *previous) {
+                        cell->_badge.layer.borderColor = [WQMSoftFillColor() resolvedColorWithTraitCollection:cell.traitCollection].CGColor;
+                    }];
+        }
     }
     return self;
 }

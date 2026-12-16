@@ -320,7 +320,7 @@ static UILabel *WQMTextLabel(NSString *text, CGFloat size, UIFontWeight weight, 
 {
     UIView *art = WQMRounded(UIColor.secondarySystemBackgroundColor, 20);
     NSArray<NSString *> *lines = @[WQML(@"SECURITY_MIND_1", @"换手机或重签名，要用恢复密码"),
-                                   WQML(@"SECURITY_MIND_2", @"删除 WQManager 会删掉备份"),
+                                   WQML(@"SECURITY_MIND_2", @"删除 {APP} 会删掉备份"),
                                    WQML(@"SECURITY_MIND_3", @"没有锁屏密码时，保护会变弱")];
     UIStackView *stack = [UIStackView new];
     stack.axis = UILayoutConstraintAxisVertical;

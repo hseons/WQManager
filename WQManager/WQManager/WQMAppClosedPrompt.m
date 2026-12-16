@@ -26,7 +26,7 @@
         alertControllerWithTitle:WQML(@"APP_STATE_UNKNOWN_TITLE", @"无法确认 App 是否已关闭")
                          message:[NSString stringWithFormat:
                                   WQML(@"APP_STATE_UNKNOWN_MESSAGE",
-                                       @"系统没有告诉 WQManager 这些 App 是否在运行：%@。\n\n请在多任务界面把它们完全关闭，再继续。"),
+                                       @"系统没有告诉 {APP} 这些 App 是否在运行：%@。\n\n请在多任务界面把它们完全关闭，再继续。"),
                                   [labels componentsJoinedByString:WQML(@"LIST_SEPARATOR", @"、")]]
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel

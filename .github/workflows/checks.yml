@@ -52,6 +52,13 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath "$RUNNER_TEMP/WQManager"
           CODE_SIGNING_ALLOWED=NO build
+      - name: Build HD Manager and its share extension
+        run: >-
+          xcodebuild -project "$RUNNER_TEMP/WQManager-CI/WQManager.xcodeproj"
+          -scheme HDManager -configuration Debug -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/WQManager"
+          CODE_SIGNING_ALLOWED=NO build
       - name: Boot an isolated UI test simulator
         run: |
           python3 - <<'PY'

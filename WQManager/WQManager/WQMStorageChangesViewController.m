@@ -101,8 +101,10 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         _ring.opacity = 0;
         _endDot = [CAShapeLayer layer];
         for (CALayer *layer in @[_baseline, _fill, _line, _dots, _ring, _endDot]) [self.layer addSublayer:layer];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMStorageTrendView *view, __unused UITraitCollection *previous) { [view setNeedsLayout]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMStorageTrendView *view, __unused UITraitCollection *previous) { [view setNeedsLayout]; }];
+        }
     }
     return self;
 }
@@ -568,8 +570,10 @@ static NSString *WQMChangesSignedBytes(long long bytes)
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _nodeColor = UIColor.tertiaryLabelColor;
         // The node's border is a CGColor and has to be resolved again in the other appearance.
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMChangeTimelineCell *cell, __unused UITraitCollection *previous) { [cell updateNode]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMChangeTimelineCell *cell, __unused UITraitCollection *previous) { [cell updateNode]; }];
+        }
         _upper = [UIView new];
         _lower = [UIView new];
         for (UIView *rule in @[_upper, _lower]) {

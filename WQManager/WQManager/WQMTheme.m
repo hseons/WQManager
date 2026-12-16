@@ -193,9 +193,11 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
         self.layer.cornerRadius = WQMTheme.mediumRadius;
         self.layer.borderWidth = 1;
         [self updateAppearance];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withTarget:self
-                               action:@selector(updateAppearance)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                       withTarget:self
+                                           action:@selector(updateAppearance)];
+        }
         [NSNotificationCenter.defaultCenter addObserver:self
                                                selector:@selector(updateAppearance)
                                                    name:UIAccessibilityDarkerSystemColorsStatusDidChangeNotification
@@ -256,10 +258,12 @@ static UIColor *WQMDynamicColor(UIColor *light, UIColor *dark)
         self.layer.shadowColor = UIColor.blackColor.CGColor;
         self.layer.shadowOffset = CGSizeMake(0, 2);
         self.layer.shadowRadius = 5;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMHeroCardView *card, __unused UITraitCollection *previous) {
-            [card updateAppearance];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMHeroCardView *card, __unused UITraitCollection *previous) {
+                        [card updateAppearance];
+                    }];
+        }
         [self updateAppearance];
     }
     return self;
@@ -347,8 +351,14 @@ UIView *WQMMakeSymbolDisc(CGFloat diameter, UIColor *fill, NSString *symbol,
 UIButtonConfiguration *WQMPillConfiguration(BOOL primary, NSString *title, CGFloat titleSize,
                                             UIFontTextStyle style, CGFloat maximum)
 {
-    UIButtonConfiguration *pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
-                                          : [UIButtonConfiguration plainButtonConfiguration];
+    UIButtonConfiguration *pill;
+    if (@available(iOS 26.0, *)) {
+        pill = primary ? [UIButtonConfiguration glassButtonConfiguration]
+                       : [UIButtonConfiguration plainButtonConfiguration];
+    } else {
+        pill = primary ? [UIButtonConfiguration filledButtonConfiguration]
+                       : [UIButtonConfiguration plainButtonConfiguration];
+    }
     pill.title = title;
     pill.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     pill.baseForegroundColor = UIColor.labelColor;
