@@ -1,5 +1,6 @@
 #import "WQMCrashRecorder.h"
 
+#import <dlfcn.h>
 #import <fcntl.h>
 #import <mach-o/dyld.h>
 #import <signal.h>
@@ -192,6 +193,28 @@ static void WQMCrashException(NSException *exception)
     if (gWQMPreviousExceptionHandler) gWQMPreviousExceptionHandler(exception);
 }
 
+/// "Code loaded at 0x… (slide 0x…, WQManager)" for the image this code is in. Not image 0:
+/// in LiveContainer that is the host, which loads WQManager afterwards.
+static NSString *WQMCrashLoadedLine(void)
+{
+    const struct mach_header *base = _dyld_get_image_header(0);
+    intptr_t slide = _dyld_get_image_vmaddr_slide(0);
+    NSString *name = nil;
+    Dl_info image;
+    if (dladdr((const void *)&WQMCrashInstall, &image) && image.dli_fbase) {
+        for (uint32_t index = 0; index < _dyld_image_count(); index++) {
+            if (_dyld_get_image_header(index) != image.dli_fbase) continue;
+            base = _dyld_get_image_header(index);
+            slide = _dyld_get_image_vmaddr_slide(index);
+            // The file name only: the folder can say where the app is installed.
+            if (image.dli_fname) name = @(image.dli_fname).lastPathComponent;
+            break;
+        }
+    }
+    return [NSString stringWithFormat:@"Code loaded at 0x%lx (slide 0x%lx%@)", (unsigned long)(uintptr_t)base,
+            (unsigned long)slide, name.length ? [@", " stringByAppendingString:name] : @""];
+}
+
 void WQMCrashInstall(NSString *directory, NSString *header)
 {
     static dispatch_once_t once;
@@ -201,9 +224,7 @@ void WQMCrashInstall(NSString *directory, NSString *header)
         gWQMCrashFD = open(pending.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
         if (gWQMCrashFD < 0) return;   // nowhere to write: every handler stays as it was
         // Where the app's code was loaded: with it, addresses can be matched to the build's dSYM.
-        NSString *top = [NSString stringWithFormat:@"%@\nCode loaded at 0x%lx (slide 0x%lx)\n", header,
-                         (unsigned long)(uintptr_t)_dyld_get_image_header(0),
-                         (unsigned long)_dyld_get_image_vmaddr_slide(0)];
+        NSString *top = [NSString stringWithFormat:@"%@\n%@\n", header, WQMCrashLoadedLine()];
         const char *utf8 = top.UTF8String ?: "";
         gWQMCrashHeaderLength = MIN(strlen(utf8), sizeof(gWQMCrashHeader));
         memcpy(gWQMCrashHeader, utf8, gWQMCrashHeaderLength);

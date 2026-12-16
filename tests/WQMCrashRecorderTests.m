@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <dlfcn.h>
 #import <fcntl.h>
 #import <spawn.h>
 #import <sys/wait.h>
@@ -76,6 +77,17 @@ int main(int argc, char *argv[])
         NSString *report = WQMCrashTakeReport(thrown);
         WQMAssert([report hasPrefix:@"WQManager 9.9.9 (99)"], @"the report starts with the header");
         WQMAssert([report containsString:@"Code loaded at 0x"], @"the report says where the code was loaded");
+        // The image the recorder is in (here this test binary), by its file name only, never a
+        // folder. The address differs per process, so only its form is checked.
+        Dl_info image;
+        dladdr((const void *)&WQMCrashInstall, &image);
+        NSString *imageName = @(image.dli_fname).lastPathComponent;
+        NSString *pattern = [NSString stringWithFormat:@"(?m)^Code loaded at 0x[0-9a-f]+ \\(slide 0x[0-9a-f]+, %@\\)$",
+                             [NSRegularExpression escapedPatternForString:imageName]];
+        WQMAssert(report && [report rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound,
+                  @"the load line names the recorder's own image");
+        WQMAssert(![report containsString:@(image.dli_fname).stringByDeletingLastPathComponent],
+                  @"the report never carries the image's folder");
         WQMAssert([report containsString:@"Uncaught exception WQMTestException"], @"the report names the exception");
         WQMAssert([report containsString:@"Stack where it was raised:"], @"the report carries the stack");
         WQMAssert(![report containsString:@"com.example.private"] && ![report containsString:@"secret.db"] &&
