@@ -290,16 +290,19 @@ static WQMMoveCopyFailure WQMMoveCopyFailureForOutcome(WQMSafeTrashOutcome outco
 - (instancetype)initWithSubpath:(NSString *)subpath
               sourceIsDirectory:(BOOL)sourceIsDirectory
          destinationIsDirectory:(BOOL)destinationIsDirectory
+         destinationHoldsSource:(BOOL)destinationHoldsSource
 {
     if ((self = [super init])) {
         _subpath = [subpath copy];
         _sourceIsDirectory = sourceIsDirectory;
         _destinationIsDirectory = destinationIsDirectory;
+        _destinationHoldsSource = destinationHoldsSource;
     }
     return self;
 }
 
-- (BOOL)canMerge { return self.sourceIsDirectory && self.destinationIsDirectory; }
+- (BOOL)canReplace { return !self.destinationHoldsSource; }
+- (BOOL)canMerge { return self.sourceIsDirectory && self.destinationIsDirectory && !self.destinationHoldsSource; }
 
 @end
 
@@ -405,6 +408,9 @@ static WQMMoveCopyFailure WQMMoveCopyFailureForOutcome(WQMSafeTrashOutcome outco
     add(WQMMoveCopyFailureReplaceFailed,
         @"MOVE_OUTCOME_REPLACE", @"%lu 项未移动：目标处原来的项目没能移入回收站，所以没有替换。",
         @"COPY_OUTCOME_REPLACE", @"%lu 项未复制：目标处原来的项目没能移入回收站，所以没有替换。");
+    add(WQMMoveCopyFailureHoldsSource,
+        @"MOVE_OUTCOME_HOLDS_SOURCE", @"%lu 项未移动：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。",
+        @"COPY_OUTCOME_HOLDS_SOURCE", @"%lu 项未复制：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。");
     add(WQMMoveCopyFailureCopyFailed,
         @"MOVE_OUTCOME_COPY", @"%lu 项未移动：读取或写入失败，目标处没有留下改动。",
         @"COPY_OUTCOME_COPY", @"%lu 项未复制：读取来源或写入目标失败，目标处没有留下改动。");
@@ -428,6 +434,8 @@ static NSString *gJournalRootForTesting;
 @property (nonatomic, copy) BOOL (^isCancelled)(void);
 @property (nonatomic, copy) void (^progress)(NSUInteger done, NSUInteger total, NSString *name);
 @property (nonatomic) NSUInteger topDone;
+/// The folders the items are in (WQMMoveCopySourceFolders).
+@property (nonatomic, copy) NSSet<NSString *> *sourceFolders;
 @end
 
 @implementation WQMMoveCopyRun
@@ -548,7 +556,9 @@ static NSString *gJournalRootForTesting;
     if (root < 0) return -1;
     NSString *normalized = WQMMoveCopyNormalizedRelative(relative);
     int folder = normalized ? WQOpenDirectoryBelow(root, normalized) : -1;
+    int openError = normalized ? errno : EINVAL;
     close(root);
+    errno = openError;   // for callers that tell a vanished folder from a path problem
     return folder;
 }
 
@@ -571,6 +581,49 @@ static NSString *gJournalRootForTesting;
 
 #pragma mark Conflicts
 
+static NSString *WQMMoveCopyIdentity(const struct stat *st)
+{
+    return [NSString stringWithFormat:@"%lld:%llu", (long long)st->st_dev, (unsigned long long)st->st_ino];
+}
+
+/// Whether the destination's item `st` is one of the items or a folder they are in. By
+/// identity, not by name: case and Unicode forms can differ between two spellings.
+static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQMSafeTrashItem *> *items,
+                                   const struct stat *st)
+{
+    if ([sourceFolders containsObject:WQMMoveCopyIdentity(st)]) return YES;
+    for (WQMSafeTrashItem *item in items) if ([item matchesStat:st]) return YES;
+    return NO;
+}
+
+/// Every folder from the container's top folder down to the one the items are in, as
+/// identities; nil when one of them cannot be opened, with `failure` saying why: gone
+/// (changed since confirmed) or a path problem (a link on the way, say).
++ (nullable NSSet<NSString *> *)sourceFoldersForRequest:(WQMMoveCopyRequest *)request
+                                                failure:(WQMMoveCopyFailure *)failure
+{
+    if (failure) *failure = WQMMoveCopyFailureUnsafePath;
+    NSString *relative = request.sourceRelative;
+    if (!relative) return nil;
+    NSMutableSet<NSString *> *folders = [NSMutableSet new];
+    NSString *prefix = @"";
+    for (NSString *part in [relative componentsSeparatedByString:@"/"]) {
+        if (!part.length) continue;
+        prefix = prefix.length ? [prefix stringByAppendingPathComponent:part] : part;
+        int folder = [self openFolder:prefix inContainer:request.source.container];
+        if (folder < 0) {
+            if (failure && errno == ENOENT) *failure = WQMMoveCopyFailureItemChanged;
+            return nil;
+        }
+        struct stat st;
+        BOOL known = fstat(folder, &st) == 0;
+        close(folder);
+        if (!known) return nil;
+        [folders addObject:WQMMoveCopyIdentity(&st)];
+    }
+    return folders;
+}
+
 + (NSArray<WQMMoveCopyConflict *> *)conflictsForRequest:(WQMMoveCopyRequest *)request atSubpath:(NSString *)subpath
 {
     NSString *normalized = WQMMoveCopyNormalizedRelative(subpath);
@@ -579,6 +632,8 @@ static NSString *gJournalRootForTesting;
     NSString *destinationFolder = normalized.length
         ? (request.destinationRelative.length ? [request.destinationRelative stringByAppendingPathComponent:normalized] : normalized)
         : request.destinationRelative;
+    NSSet<NSString *> *sourceFolders = [self sourceFoldersForRequest:request failure:NULL];
+    if (!sourceFolders) return nil;
     int destination = [self openFolder:destinationFolder inContainer:request.destination.container];
     if (destination < 0) return nil;
 
@@ -607,7 +662,8 @@ static NSString *gJournalRootForTesting;
         [conflicts addObject:[[WQMMoveCopyConflict alloc]
             initWithSubpath:normalized.length ? [normalized stringByAppendingPathComponent:name] : name
           sourceIsDirectory:[entry[@"directory"] boolValue]
-     destinationIsDirectory:S_ISDIR(st.st_mode)]];
+     destinationIsDirectory:S_ISDIR(st.st_mode)
+     destinationHoldsSource:WQMMoveCopyHoldsSource(sourceFolders, request.items, &st)]];
     }
     close(destination);
     return conflicts;
@@ -664,8 +720,15 @@ static NSString *gJournalRootForTesting;
         failAll(WQMMoveCopyFailureContainerChanged);
         return run.result;
     }
-    int destination = [self openFolder:request.destinationRelative inContainer:request.destination.container];
-    if (destination < 0) {
+    // Known before anything goes into the bin: a clash that is the source or holds it is
+    // never replaced or merged (WQMMoveCopyFailureHoldsSource).
+    WQMMoveCopyFailure sourceFailure = WQMMoveCopyFailureUnsafePath;
+    run.sourceFolders = [self sourceFoldersForRequest:request failure:&sourceFailure];
+    int destination = run.sourceFolders
+        ? [self openFolder:request.destinationRelative inContainer:request.destination.container] : -1;
+    if (!run.sourceFolders) {
+        failAll(sourceFailure);
+    } else if (destination < 0) {
         failAll(WQMMoveCopyFailureContainerChanged);
     } else {
         [self processItems:request.items
@@ -700,7 +763,8 @@ static NSString *gJournalRootForTesting;
         NSString *key = top ? item.displayName : [subpath stringByAppendingPathComponent:item.displayName];
         struct stat st;
         if ([request.resolutions[key] integerValue] == WQMMoveCopyResolutionReplace && request.resolutions[key] &&
-            WQMMoveCopyEntryAt(destination, item.displayName, &st)) {
+            WQMMoveCopyEntryAt(destination, item.displayName, &st) &&
+            !WQMMoveCopyHoldsSource(run.sourceFolders, request.items, &st)) {
             [replaceNames addObject:item.displayName];
         }
     }
@@ -726,6 +790,10 @@ static NSString *gJournalRootForTesting;
                 destinationRelative:destinationRelative keepBoth:NO run:run];
         } else if (!answer) {
             [run.failures addObject:@(WQMMoveCopyFailureNameTaken)];
+        } else if ((answer.integerValue == WQMMoveCopyResolutionReplace || answer.integerValue == WQMMoveCopyResolutionMerge) &&
+                   WQMMoveCopyHoldsSource(run.sourceFolders, request.items, &existing)) {
+            // Checked here as well as on the conflict page: never on the user's answer alone.
+            [run.failures addObject:@(WQMMoveCopyFailureHoldsSource)];
         } else {
             switch ((WQMMoveCopyResolution)answer.integerValue) {
                 case WQMMoveCopyResolutionSkip:

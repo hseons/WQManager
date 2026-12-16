@@ -12,6 +12,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#import <sys/stat.h>
 #include <sys/types.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -88,6 +89,10 @@ typedef NS_ENUM(NSInteger, WQMSafeTrashAppsState) {
 /// The manifest row for WQMTrashStore, carrying the container's identity so a
 /// restore can verify it. Every field the bin needs is in it.
 - (NSDictionary<NSString *, id> *)manifestEntryForContainer:(WQMSafeTrashContainer *)container;
+
+/// Whether `st` is still this item as confirmed: the same object and kind, and for a
+/// file the same size and modification time.
+- (BOOL)matchesStat:(const struct stat *)st;
 
 @end
 

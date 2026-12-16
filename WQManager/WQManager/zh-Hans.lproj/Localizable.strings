@@ -2036,6 +2036,7 @@
 "MOVE_CONFLICT_MESSAGE" = "目标文件夹里已经有同名的%@。";
 "MOVE_CONFLICT_REPLACE" = "替换";
 "MOVE_CONFLICT_REPLACE_DETAIL" = "原来的移入空间透镜回收站，可以找回";
+"MOVE_CONFLICT_HOLDS_SOURCE" = "这个同名项目就是它自己或它所在的文件夹，所以不能替换或合并。";
 "MOVE_CONFLICT_KEEP_BOTH" = "保留两者";
 "MOVE_CONFLICT_KEEP_BOTH_DETAIL" = "新的改名为「%@」";
 "MOVE_CONFLICT_MERGE" = "合并";
@@ -2100,6 +2101,8 @@
 "MOVE_OUTCOME_NAME_TAKEN" = "%lu 项未移动：目标处出现了同名项目，没有覆盖它。";
 "COPY_OUTCOME_NAME_TAKEN" = "%lu 项未复制：目标处出现了同名项目，没有覆盖它。";
 "MOVE_OUTCOME_REPLACE" = "%lu 项未移动：目标处原来的项目没能移入回收站，所以没有替换。";
+"MOVE_OUTCOME_HOLDS_SOURCE" = "%lu 项未移动：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。";
+"COPY_OUTCOME_HOLDS_SOURCE" = "%lu 项未复制：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。";
 "COPY_OUTCOME_REPLACE" = "%lu 项未复制：目标处原来的项目没能移入回收站，所以没有替换。";
 "MOVE_OUTCOME_COPY" = "%lu 项未移动：读取或写入失败，目标处没有留下改动。";
 "COPY_OUTCOME_COPY" = "%lu 项未复制：读取来源或写入目标失败，目标处没有留下改动。";

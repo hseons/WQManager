@@ -265,8 +265,10 @@ static NSMutableSet *gActiveFlows;
     }
     WQMMoveCopyConflict *conflict = _queue.firstObject;
     [_queue removeObjectAtIndex:0];
-    // "The rest the same way": a merge only where the clash is folder onto folder.
-    if (_sticky && (_sticky.integerValue != WQMMoveCopyResolutionMerge || conflict.canMerge)) {
+    // "The rest the same way": a merge only where the clash is folder onto folder, and neither a
+    // merge nor a replace where the clash holds the source (asked again then).
+    if (_sticky && (_sticky.integerValue != WQMMoveCopyResolutionMerge || conflict.canMerge) &&
+        (_sticky.integerValue != WQMMoveCopyResolutionReplace || conflict.canReplace)) {
         [self answer:(WQMMoveCopyResolution)_sticky.integerValue for:conflict];
         return;
     }

@@ -337,6 +337,47 @@ int main(void)
                   WQMExists([elsewhere stringByAppendingPathComponent:@"inside.txt"]), @"a folder turned into a link is refused as a path problem");
         [WQMFM() removeItemAtPath:linkedFolder error:NULL];
 
+        // 5c. The clash at the destination is a folder the source is in: Documents/Nest/Y/Nest
+        // into Documents, where Documents/Nest is. Never replaced or merged, only kept both or skipped.
+        NSString *nest = [aDocs stringByAppendingPathComponent:@"Nest"];
+        NSString *nestLevel = [nest stringByAppendingPathComponent:@"Y"];
+        WQMWrite(nest, @"mine.txt", @"the user's own file");
+        WQMWrite([nestLevel stringByAppendingPathComponent:@"Nest"], @"deep.txt", @"deep");
+        request = WQMRequest(WQMMoveCopyModeMove, a, nestLevel, @[@"Nest"], a, @"Documents");
+        WQMAssert(request.destinationProblem == WQMMoveCopyDestinationProblemNone, @"moving up into an ancestor is a valid destination");
+        NSArray<WQMMoveCopyConflict *> *held = [WQMMoveCopyService conflictsForRequest:request atSubpath:@""];
+        WQMAssert(held.count == 1 && held.firstObject.destinationHoldsSource && !held.firstObject.canReplace &&
+                  !held.firstObject.canMerge, @"the clash holds the source: neither replace nor merge offered");
+        for (NSNumber *answer in @[@(WQMMoveCopyResolutionReplace), @(WQMMoveCopyResolutionMerge)]) {
+            request = WQMRequest(WQMMoveCopyModeMove, a, nestLevel, @[@"Nest"], a, @"Documents");
+            request.resolutions = @{@"Nest": answer};
+            result = WQMRun(request);
+            WQMAssert(WQMCount(result.failures, WQMMoveCopyFailureHoldsSource) == 1 && result.replaced == 0 &&
+                      result.transferred == 0, [NSString stringWithFormat:@"answer %@ refused by the service", answer]);
+            WQMAssert([WQMRead([nest stringByAppendingPathComponent:@"mine.txt"]) isEqualToString:@"the user's own file"] &&
+                      [WQMRead([nestLevel stringByAppendingPathComponent:@"Nest/deep.txt"]) isEqualToString:@"deep"],
+                      [NSString stringWithFormat:@"answer %@: the ancestor and the source stay where they are", answer]);
+        }
+        WQMAssert([[result failureSummaryForMode:WQMMoveCopyModeMove] length] > 0, @"the refusal has a summary line");
+        request = WQMRequest(WQMMoveCopyModeCopy, a, nestLevel, @[@"Nest"], a, @"Documents");
+        request.resolutions = @{@"Nest": @(WQMMoveCopyResolutionReplace)};
+        result = WQMRun(request);
+        WQMAssert(WQMCount(result.failures, WQMMoveCopyFailureHoldsSource) == 1 && result.replaced == 0 &&
+                  WQMExists([nest stringByAppendingPathComponent:@"mine.txt"]), @"a copy is refused the same way");
+        request = WQMRequest(WQMMoveCopyModeMove, a, nestLevel, @[@"Nest"], a, @"Documents");
+        request.resolutions = @{@"Nest": @(WQMMoveCopyResolutionKeepBoth)};
+        result = WQMRun(request);
+        WQMAssert(result.transferred == 1 && result.failures.count == 0 &&
+                  !WQMExists([nestLevel stringByAppendingPathComponent:@"Nest"]) &&
+                  WQMExists([nest stringByAppendingPathComponent:@"mine.txt"]), @"keep both still works");
+        // A clash that is only named like the source's folder, in another container, can be replaced.
+        WQMWrite([bDocs stringByAppendingPathComponent:@"Nest"], @"other.txt", @"other app");
+        WQMWrite([nestLevel stringByAppendingPathComponent:@"Nest"], @"again.txt", @"again");
+        request = WQMRequest(WQMMoveCopyModeMove, a, nestLevel, @[@"Nest"], b, @"Documents");
+        held = [WQMMoveCopyService conflictsForRequest:request atSubpath:@""];
+        WQMAssert(held.count == 1 && !held.firstObject.destinationHoldsSource && held.firstObject.canReplace,
+                  @"same name in another app is an ordinary clash");
+
         // 6. Cancelled before the first item: nothing happens.
         request = WQMRequest(WQMMoveCopyModeMove, a, aDocs, @[@"run.txt"], b, @"Documents");
         result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL { return YES; }];

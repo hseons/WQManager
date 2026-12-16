@@ -81,12 +81,20 @@
     message.textColor = WQMTheme.textSecondaryColor;
     message.numberOfLines = 0;
 
+    if (_conflict.destinationHoldsSource) {
+        // Replacing would put the source itself into the bin; merging would move it into its own folder.
+        message.text = [message.text stringByAppendingFormat:@"\n%@",
+            WQML(@"MOVE_CONFLICT_HOLDS_SOURCE", @"这个同名项目就是它自己或它所在的文件夹，所以不能替换或合并。")];
+    }
+
     NSMutableArray<UIView *> *rows = [NSMutableArray arrayWithObjects:title, message, nil];
-    [rows addObject:[self optionWithTitle:WQML(@"MOVE_CONFLICT_REPLACE", @"替换")
-                                 subtitle:WQML(@"MOVE_CONFLICT_REPLACE_DETAIL", @"原来的移入空间透镜回收站，可以找回")
-                                   symbol:@"arrow.triangle.2.circlepath"
-                               resolution:WQMMoveCopyResolutionReplace
-                               identifier:@"movecopy.conflict.replace"]];
+    if (_conflict.canReplace) {
+        [rows addObject:[self optionWithTitle:WQML(@"MOVE_CONFLICT_REPLACE", @"替换")
+                                     subtitle:WQML(@"MOVE_CONFLICT_REPLACE_DETAIL", @"原来的移入空间透镜回收站，可以找回")
+                                       symbol:@"arrow.triangle.2.circlepath"
+                                   resolution:WQMMoveCopyResolutionReplace
+                                   identifier:@"movecopy.conflict.replace"]];
+    }
     [rows addObject:[self optionWithTitle:WQML(@"MOVE_CONFLICT_KEEP_BOTH", @"保留两者")
                                  subtitle:[NSString stringWithFormat:WQML(@"MOVE_CONFLICT_KEEP_BOTH_DETAIL",
                                                                           @"新的改名为「%@」"), _keepBothName]

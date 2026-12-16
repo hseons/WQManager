@@ -75,6 +75,9 @@ typedef NS_ENUM(NSInteger, WQMMoveCopyFailure) {
     WQMMoveCopyFailureReplaceFailed,
     /// Reading the source or writing the copy failed; the destination is unchanged.
     WQMMoveCopyFailureCopyFailed,
+    /// The clashing item at the destination is the item itself or a folder it is in (moving
+    /// Documents/X/Y/X into Documents): it is neither replaced nor merged.
+    WQMMoveCopyFailureHoldsSource,
     /// Keep last: the summary counts failures up to this one.
     WQMMoveCopyFailureFailed,
 };
@@ -133,12 +136,19 @@ FOUNDATION_EXPORT BOOL WQMMoveCopyFolderNameValid(NSString *name);
 @property (nonatomic, copy, readonly) NSString *subpath;
 @property (nonatomic, readonly) BOOL sourceIsDirectory;
 @property (nonatomic, readonly) BOOL destinationIsDirectory;
-/// Folder onto folder.
+/// The item at the destination is what is being moved or copied, or a folder it is in
+/// (same container): replacing it would put the source into the bin, merging into it
+/// would move things into their own folder. Only "keep both" and "skip" are offered.
+@property (nonatomic, readonly) BOOL destinationHoldsSource;
+/// Not when the destination holds the source.
+@property (nonatomic, readonly) BOOL canReplace;
+/// Folder onto folder, and not when the destination holds the source.
 @property (nonatomic, readonly) BOOL canMerge;
 
 - (instancetype)initWithSubpath:(NSString *)subpath
               sourceIsDirectory:(BOOL)sourceIsDirectory
-         destinationIsDirectory:(BOOL)destinationIsDirectory NS_DESIGNATED_INITIALIZER;
+         destinationIsDirectory:(BOOL)destinationIsDirectory
+         destinationHoldsSource:(BOOL)destinationHoldsSource NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 

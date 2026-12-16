@@ -2036,6 +2036,7 @@
 "MOVE_CONFLICT_MESSAGE" = "The destination folder already has a %@ with this name.";
 "MOVE_CONFLICT_REPLACE" = "Replace";
 "MOVE_CONFLICT_REPLACE_DETAIL" = "The old one goes to the Space Lens bin and can be restored";
+"MOVE_CONFLICT_HOLDS_SOURCE" = "The item with the same name is this item itself or a folder it’s in, so it can’t be replaced or merged.";
 "MOVE_CONFLICT_KEEP_BOTH" = "Keep Both";
 "MOVE_CONFLICT_KEEP_BOTH_DETAIL" = "The new one is named “%@”";
 "MOVE_CONFLICT_MERGE" = "Merge";
@@ -2100,6 +2101,8 @@
 "MOVE_OUTCOME_NAME_TAKEN" = "%lu items weren’t moved: something with the same name appeared at the destination, and it wasn’t overwritten.";
 "COPY_OUTCOME_NAME_TAKEN" = "%lu items weren’t copied: something with the same name appeared at the destination, and it wasn’t overwritten.";
 "MOVE_OUTCOME_REPLACE" = "%lu items weren’t moved: the old item at the destination couldn’t go to the bin, so nothing was replaced.";
+"MOVE_OUTCOME_HOLDS_SOURCE" = "%lu items weren’t moved: the item with the same name at the destination is the item itself or a folder it’s in, so it can’t be replaced or merged.";
+"COPY_OUTCOME_HOLDS_SOURCE" = "%lu items weren’t copied: the item with the same name at the destination is the item itself or a folder it’s in, so it can’t be replaced or merged.";
 "COPY_OUTCOME_REPLACE" = "%lu items weren’t copied: the old item at the destination couldn’t go to the bin, so nothing was replaced.";
 "MOVE_OUTCOME_COPY" = "%lu items weren’t moved: reading or writing failed, and nothing was left at the destination.";
 "COPY_OUTCOME_COPY" = "%lu items weren’t copied: reading the source or writing the copy failed, and nothing was left at the destination.";
