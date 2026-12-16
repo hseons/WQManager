@@ -364,6 +364,8 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
     record.errorMessage = report;
     record.finishedAt = NSDate.date;
     [WQMOperationStore updateRecord:record];
+    // Saved by now: a later launch need not record it again.
+    WQMCrashMarkRecorded(delegate.crashFolder);
     if (![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController

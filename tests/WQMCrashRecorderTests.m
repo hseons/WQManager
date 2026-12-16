@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
 
         // Nothing recorded yet: no report.
         NSString *fresh = [root stringByAppendingPathComponent:@"fresh"];
-        WQMAssert(WQMCrashTakeReport(fresh) == nil, @"a folder that was never used has no report");
+        WQMAssert(WQMCrashUnrecordedReport(fresh) == nil, @"a folder that was never used has no report");
 
         // A run that ends normally leaves an empty file: no report.
         NSString *normal = [root stringByAppendingPathComponent:@"normal"];
@@ -68,13 +68,13 @@ int main(int argc, char *argv[])
         WQMAssert(WIFEXITED(status) && WEXITSTATUS(status) == 0, @"the normal child should exit cleanly");
         WQMAssert([fm fileExistsAtPath:[normal stringByAppendingPathComponent:@"crash-pending.txt"]],
                   @"installing makes the pending file up front");
-        WQMAssert(WQMCrashTakeReport(normal) == nil, @"a run that ended normally leaves no report");
+        WQMAssert(WQMCrashUnrecordedReport(normal) == nil, @"a run that ended normally leaves no report");
 
         // An uncaught exception: its name and stack, never its reason.
         NSString *thrown = [root stringByAppendingPathComponent:@"exception"];
         status = WQMRunChild(argv[0], @"exception", thrown);
         WQMAssert(WIFSIGNALED(status), @"the exception child should end on a signal (abort)");
-        NSString *report = WQMCrashTakeReport(thrown);
+        NSString *report = WQMCrashUnrecordedReport(thrown);
         WQMAssert([report hasPrefix:@"WQManager 9.9.9 (99)"], @"the report starts with the header");
         WQMAssert([report containsString:@"Code loaded at 0x"], @"the report says where the code was loaded");
         // The image the recorder is in (here this test binary), by its file name only, never a
@@ -94,22 +94,36 @@ int main(int argc, char *argv[])
                   ![report containsString:@"/var/mobile"], @"the exception's reason must not reach the report");
         WQMAssert([WQMCrashSummaryLine(report ?: @"") isEqualToString:@"Uncaught exception WQMTestException"],
                   @"the summary line is the exception line");
-        WQMAssert(WQMCrashTakeReport(thrown) == nil, @"a report is taken once");
+        WQMAssert([WQMCrashUnrecordedReport(thrown) isEqualToString:report ?: @""],
+                  @"a report not in History yet comes again on the next launch");
+        WQMCrashMarkRecorded(thrown);
+        WQMAssert(WQMCrashUnrecordedReport(thrown) == nil, @"a recorded report does not come again");
         WQMAssert([[NSString stringWithContentsOfFile:[thrown stringByAppendingPathComponent:@"last-crash.txt"]
                                              encoding:NSUTF8StringEncoding error:nil] containsString:@"WQMTestException"],
-                  @"the taken report stays as last-crash.txt");
+                  @"the recorded report stays as last-crash.txt");
 
         // A fatal signal: its name, the address, the registers.
         NSString *signalled = [root stringByAppendingPathComponent:@"signal"];
         status = WQMRunChild(argv[0], @"signal", signalled);
         WQMAssert(WIFSIGNALED(status) && (WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS),
                   @"the signal child should still end on its signal (the previous handler runs)");
-        report = WQMCrashTakeReport(signalled);
+        report = WQMCrashUnrecordedReport(signalled);
         NSString *summary = WQMCrashSummaryLine(report ?: @"");
         WQMAssert([summary isEqualToString:@"Crashed with SIGSEGV at address 0x8"] ||
                   [summary isEqualToString:@"Crashed with SIGBUS at address 0x8"],
                   [NSString stringWithFormat:@"the summary names the signal and address, got %@", summary]);
         WQMAssert([report containsString:@"Registers of the crashed thread:"], @"the report carries the registers");
+
+        // Two crashes before the first got into History: the newer report is the one kept.
+        NSString *twice = [root stringByAppendingPathComponent:@"twice"];
+        WQMRunChild(argv[0], @"exception", twice);
+        WQMAssert([WQMCrashSummaryLine(WQMCrashUnrecordedReport(twice) ?: @"") hasPrefix:@"Uncaught exception"],
+                  @"the first crash is waiting to be recorded");
+        WQMRunChild(argv[0], @"signal", twice);
+        WQMAssert([WQMCrashSummaryLine(WQMCrashUnrecordedReport(twice) ?: @"") hasPrefix:@"Crashed with SIG"],
+                  @"a newer crash replaces the one still waiting");
+        WQMAssert([WQMCrashSummaryLine(WQMCrashUnrecordedReport(twice) ?: @"") hasPrefix:@"Crashed with SIG"],
+                  @"and keeps waiting until it is recorded");
 
         WQMAssert(WQMCrashSummaryLine(@"WQManager 1 (1)\nnothing here") == nil, @"no summary in a report without one");
 

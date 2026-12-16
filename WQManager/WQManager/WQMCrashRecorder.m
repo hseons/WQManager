@@ -13,7 +13,8 @@
 // The file a running process writes into. It exists, empty, for the whole run: a
 // signal handler may not create files. An empty one means no crash.
 static NSString *const kWQMCrashPending = @"crash-pending.txt";
-static NSString *const kWQMCrashLast = @"last-crash.txt";
+static NSString *const kWQMCrashUnrecorded = @"crash-unrecorded.txt";   // taken, not in History yet
+static NSString *const kWQMCrashLast = @"last-crash.txt";               // in History
 static const NSUInteger kWQMCrashMaxReport = 256 * 1024;
 
 static int gWQMCrashFD = -1;
@@ -26,24 +27,46 @@ static const int kWQMCrashSignals[] = { SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE
 enum { kWQMCrashSignalCount = sizeof(kWQMCrashSignals) / sizeof(kWQMCrashSignals[0]) };
 static struct sigaction gWQMPreviousActions[kWQMCrashSignalCount];
 
-NSString *WQMCrashTakeReport(NSString *directory)
+/// The text of a report file, or nil when it is missing or empty.
+static NSString *WQMCrashReadReport(NSString *path)
 {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *pending = [directory stringByAppendingPathComponent:kWQMCrashPending];
-    NSDictionary *attributes = [fm attributesOfItemAtPath:pending error:nil];
+    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (![attributes[NSFileType] isEqual:NSFileTypeRegular] || !attributes.fileSize) return nil;
-    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:pending];
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
     NSData *data = [handle readDataOfLength:kWQMCrashMaxReport];
     [handle closeFile];
-    NSString *last = [directory stringByAppendingPathComponent:kWQMCrashLast];
-    [fm removeItemAtPath:last error:nil];
-    if (![fm moveItemAtPath:pending toPath:last error:nil]) [fm removeItemAtPath:pending error:nil];
     if (!data.length) return nil;
     // A report cut off in the middle of a character is still worth showing.
     NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
         ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
     text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return text.length ? text : nil;
+}
+
+NSString *WQMCrashUnrecordedReport(NSString *directory)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *pending = [directory stringByAppendingPathComponent:kWQMCrashPending];
+    NSString *unrecorded = [directory stringByAppendingPathComponent:kWQMCrashUnrecorded];
+    NSString *fresh = WQMCrashReadReport(pending);
+    if (fresh) {
+        // The last run crashed: its report waits as the unrecorded one, in place of an older one.
+        [fm removeItemAtPath:unrecorded error:nil];
+        if (![fm moveItemAtPath:pending toPath:unrecorded error:nil]) [fm removeItemAtPath:pending error:nil];
+        return fresh;
+    }
+    // A report an earlier launch took but ended before putting into History.
+    return WQMCrashReadReport(unrecorded);
+}
+
+void WQMCrashMarkRecorded(NSString *directory)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *unrecorded = [directory stringByAppendingPathComponent:kWQMCrashUnrecorded];
+    if (![fm fileExistsAtPath:unrecorded]) return;
+    NSString *last = [directory stringByAppendingPathComponent:kWQMCrashLast];
+    [fm removeItemAtPath:last error:nil];
+    if (![fm moveItemAtPath:unrecorded toPath:last error:nil]) [fm removeItemAtPath:unrecorded error:nil];
 }
 
 NSString *WQMCrashSummaryLine(NSString *report)

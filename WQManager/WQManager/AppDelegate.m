@@ -26,11 +26,11 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    // First, so a crash in anything after it is recorded too. The previous run's report is
-    // taken before the next one starts (WQMCrashRecorder.h).
-    NSString *crashFolder = [WQMBackupStorage.supportRoot stringByAppendingPathComponent:@"Crash"];
-    self.previousCrashReport = WQMCrashTakeReport(crashFolder);
-    WQMCrashInstall(crashFolder, WQMCrashDefaultHeader());
+    // First, so a crash in anything after it is recorded too. An earlier run's report is
+    // read before the next one starts (WQMCrashRecorder.h).
+    _crashFolder = [WQMBackupStorage.supportRoot stringByAppendingPathComponent:@"Crash"];
+    self.previousCrashReport = WQMCrashUnrecordedReport(_crashFolder);
+    WQMCrashInstall(_crashFolder, WQMCrashDefaultHeader());
 #if DEBUG
     // Crashes on purpose a moment after launch, to check the report on the next launch:
     // exception (uncaught NSException) or signal (bad memory access).

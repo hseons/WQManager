@@ -13,10 +13,15 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// Adapted from WQFiles' WQCrash (GPL-3.0-or-later, see THIRD_PARTY_NOTICES.md).
 
-/// The report the previous run left in `directory`, or nil when it ended without one.
-/// The report is taken: it is kept as last-crash.txt in `directory` and not returned
-/// again. Call it before WQMCrashInstall, which starts the next report afresh.
-FOUNDATION_EXPORT NSString *_Nullable WQMCrashTakeReport(NSString *directory);
+/// The report an earlier run left in `directory` that is not in History yet, or nil.
+/// It is returned on every launch until WQMCrashMarkRecorded, so a run that ends before
+/// recording it does not lose it; when a newer report comes first, the newer one is kept.
+/// Call it before WQMCrashInstall, which starts the next report afresh.
+FOUNDATION_EXPORT NSString *_Nullable WQMCrashUnrecordedReport(NSString *directory);
+
+/// The report WQMCrashUnrecordedReport returned is in History: it is kept as
+/// last-crash.txt in `directory` and not returned again.
+FOUNDATION_EXPORT void WQMCrashMarkRecorded(NSString *directory);
 
 /// Starts recording into `directory` (made when missing), once per process. `header` is
 /// written at the top of a report. Handlers installed before still run afterwards, so
