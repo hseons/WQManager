@@ -159,6 +159,10 @@ scripts/check_release.sh dist/WQManager-0.7.2.ipa                  # App Group g
 scripts/check_release.sh dist/WQManager-0.7.2.ipa group.you.own     # signed for another group
 ```
 
+The same script checks HD Manager's IPA (see [docs/hd/BUILDING.md](hd/BUILDING.md)).
+It tells the two apps apart by the app's bundle identifier, and from then on uses
+only that app's targets, entitlements files, default App Group and changelog.
+
 It fails, and says why, unless all of these hold:
 
 - `tests/check_project.py` and `tests/run_tests.sh` pass. `WQM_SKIP_TESTS=1`
@@ -170,9 +174,13 @@ It fails, and says why, unless all of these hold:
   in the repository: nothing dropped (the App Group the recycle bin, share inbox
   and backup keys need) and nothing added (an `application-identifier` or
   `keychain-access-groups` from a re-signing tool moves the keychain items, the
-  backup encryption key among them).
+  backup encryption key among them). HD Manager alone is signed with
+  `application-identifier`, `com.apple.developer.team-identifier` and
+  `get-task-allow` (siriactionsd needs the first); they are accepted for it only
+  with the values `scripts/sign_hdmanager_ldid.sh` writes.
 - It is a Release build: no Debug switches (`WQM_UI_*`) and no timing code.
-- `CHANGELOG.md` has a dated `## [version] — YYYY-MM-DD` section.
+- The app's changelog (`CHANGELOG.md`; `docs/hd/CHANGELOG.md` for HD Manager) has a
+  dated `## [version] — YYYY-MM-DD` section.
 
 It reads entitlements with `ldid -e` (or `codesign` for a build signed with a
 certificate), so it needs `ldid` like `scripts/sign_ldid.sh`.

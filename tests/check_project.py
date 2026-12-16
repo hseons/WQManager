@@ -93,6 +93,18 @@ for name, (share, bundle, ios, display, scheme, group, entitlements, share_entit
     assert info_plist['CFBundleDisplayName'] == display and plist(share_info)['CFBundleDisplayName'] == display, name
     assert app.get('INFOPLIST_KEY_CFBundleDisplayName', display) == display, name
     assert share in project['targets'][[t['name'] for t in project['targets']].index(name)]['dependencies']
+# scripts/check_release.sh knows each app: its default App Group, changelog and signing script.
+release_check = (ROOT / 'scripts/check_release.sh').read_text()
+release_apps = {name: rest for name, *rest in re.findall(
+    r'\n  (\w+)\)\n    DEFAULT_GROUP="([^"]+)"; CHANGELOG="([^"]+)"\n'
+    r'    SIGNER="([^"]+)"; SIGNER_IDENTITY=([01]) ;;', release_check)}
+assert set(release_apps) == set(APPS), sorted(release_apps)
+for name, (group, changelog, signer, identity) in release_apps.items():
+    assert group == APPS[name][5], name
+    assert (ROOT / changelog).is_file() and (ROOT / signer).is_file(), name
+    # Only HD Manager's signer writes application-identifier (siriactionsd needs it).
+    assert identity == ('1' if name == 'HDManager' else '0'), name
+    assert ('application-identifier' in plist(APPS[name][6])) == (identity == '1'), name
 assert {'WQManager', 'HDManager'} <= set(folders['WQManager']['target-membership'])
 assert {'WQManagerShare', 'HDManagerShare'} <= set(folders['WQManagerShare']['target-membership'])
 # HD Manager's own code and files never reach WQManager; each app ships only its own documents.

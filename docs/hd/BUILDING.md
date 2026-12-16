@@ -157,6 +157,23 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 `DEPLOYMENT_POSTPROCESSING=YES` makes a plain `build` strip the binaries. The
 dSYM is written either way, so crash logs still symbolicate.
 
+### Check before publishing
+
+```sh
+scripts/check_release.sh dist/HDmanager-<marketing-version>.ipa
+```
+
+The release check shared with WQManager (see [docs/BUILDING.md](../BUILDING.md))
+recognises HD Manager by its bundle identifier and checks it against the
+`HDManager` and `HDManagerShare` targets: bundle identifiers, version, build,
+minimum iOS 16.0, the entitlements in `WQManager/WQManager/HD/HDManager.entitlements`
+and `WQManager/WQManagerShare/HDManagerShare.entitlements` with App Group
+`group.mumu.wqmanager.hotd0g`, a Release build, and a dated section in
+`docs/hd/CHANGELOG.md`. The `application-identifier`, team identifier and
+`get-task-allow` this script signs with are accepted only as
+`<TEAM>.<bundle id>`, `<TEAM>` and `false` for each bundle; anything else added,
+such as `keychain-access-groups`, fails the check.
+
 ## Tests
 
 ```sh
