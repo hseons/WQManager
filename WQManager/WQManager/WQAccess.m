@@ -1201,6 +1201,7 @@ static double wq_full_scan_estimate(int64_t ids, double sampleRate)
 }
 
 static NSArray<NSString *> *(*gContainerListProvider)(NSString *storeHint);
+NSString *const WQContainerListReadKey = @"WQContainerListRead";
 
 void wq_set_container_list_provider(NSArray<NSString *> *(*provider)(NSString *storeHint))
 {
@@ -1313,6 +1314,19 @@ static NSArray<NSString *> *wq_existing_containers(NSArray<NSString *> *paths, N
 }
 
 // The App Data and Extensions lists from the LaunchServices database.
+// The provider's list, and how its read went into the listing's report (step 5 of the
+// diagnostics), taken from this thread right away (WQContainerListReadKey).
+static NSArray<NSString *> *wq_listing_container_list(NSString *storeHint)
+{
+    NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+    [thread removeObjectForKey:WQContainerListReadKey];
+    NSArray<NSString *> *paths = gContainerListProvider(storeHint);
+    NSDictionary *read = thread[WQContainerListReadKey];
+    [thread removeObjectForKey:WQContainerListReadKey];
+    wq_report(YES, @"databaseRead", [read isKindOfClass:NSDictionary.class] ? read : nil);
+    return paths;
+}
+
 static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_store(NSArray<NSString *> *roots, fsid_t fsid,
                                                                                    qos_class_t qos, WQScanProgress progress)
 {
@@ -1321,7 +1335,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_st
         return nil;
     }
     CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
-    NSArray<NSString *> *paths = gContainerListProvider(nil);
+    NSArray<NSString *> *paths = wq_listing_container_list(nil);
     wq_report(YES, @"storeRemembered", paths.count >= 2 ? @"listed" : @"none");
     NSString *how = @"remembered location";
     if (paths.count < 2) {
@@ -1343,7 +1357,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_containers_from_ls_st
             wq_log(@"scan: no LaunchServices database found by id (%.1f s)", CFAbsoluteTimeGetCurrent() - started);
             return nil;
         }
-        paths = gContainerListProvider(store);
+        paths = wq_listing_container_list(store);
         how = [NSString stringWithFormat:@"found by id in %.1f s", CFAbsoluteTimeGetCurrent() - started];
         if (paths.count < 2) {
             wq_log(@"scan: the LaunchServices database at %@ lists no containers", store);

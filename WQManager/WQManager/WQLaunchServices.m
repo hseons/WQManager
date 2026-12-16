@@ -835,20 +835,14 @@ NSString *wq_display_name(NSString *bundleID)
     }
 }
 
-// The last wq_ls_container_paths call, for the scan diagnostics.
-static NSDictionary<NSString *, id> *gLSLastContainerRead;
-
+// How this wq_ls_container_paths call went, for the scan diagnostics: on the calling
+// thread, where the app listing takes it (WQContainerListReadKey).
 static void wq_ls_note_container_read(BOOL hinted, NSString *outcome, NSString *_Nullable layout, NSUInteger containers)
 {
     NSMutableDictionary *read = [@{@"source": hinted ? @"found" : @"remembered", @"outcome": outcome,
                                    @"containers": @(containers)} mutableCopy];
     if (layout) read[@"layout"] = layout;
-    @synchronized (NSNull.null) { gLSLastContainerRead = [read copy]; }
-}
-
-NSDictionary<NSString *, id> *wq_ls_last_container_read(void)
-{
-    @synchronized (NSNull.null) { return gLSLastContainerRead ?: @{}; }
+    NSThread.currentThread.threadDictionary[WQContainerListReadKey] = [read copy];
 }
 
 NSArray<NSString *> *wq_ls_container_paths(NSString *storeHint)

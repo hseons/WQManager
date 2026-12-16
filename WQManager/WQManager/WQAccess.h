@@ -215,6 +215,11 @@ BOOL wq_full_scan_was_declined(void);
 // scan diagnostics: fixed tokens, counts and durations, never a path, an
 // identifier or a name. Empty before the first listing.
 NSDictionary<NSString *, id> *wq_enumeration_report(void);
+// A container list provider leaves how its read went (fixed tokens and counts) in the
+// calling thread's threadDictionary under this key; the app listing records it in
+// wq_enumeration_report as "databaseRead". Per thread, so a read made at the same
+// time by another page can't take the listing's place.
+extern NSString *const WQContainerListReadKey;
 void wq_set_container_list_provider(NSArray<NSString *> *_Nullable (*_Nullable provider)(NSString *_Nullable storeHint));
 void wq_set_container_label_resolver(NSString *_Nullable (*_Nullable resolver)(NSString *path));
 

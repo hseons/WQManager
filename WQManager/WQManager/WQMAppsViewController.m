@@ -1379,8 +1379,11 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     environment[@"AccessPatched"] = @(wq_worse_query_patched());
     environment[@"InstallLocation"] = [WQMScanDiagnosticsReport installLocationForBundlePath:NSBundle.mainBundle.bundlePath
                                                                                  simulator:TARGET_OS_SIMULATOR];
-    NSString *text = [WQMScanDiagnosticsReport textWithEnumeration:wq_enumeration_report()
-                                                   launchServices:wq_ls_last_container_read()
+    // Step 5 from the same listing as the others, never a later read by another page.
+    NSDictionary<NSString *, id> *enumeration = wq_enumeration_report();
+    NSDictionary *databaseRead = [enumeration[@"databaseRead"] isKindOfClass:NSDictionary.class] ? enumeration[@"databaseRead"] : @{};
+    NSString *text = [WQMScanDiagnosticsReport textWithEnumeration:enumeration
+                                                   launchServices:databaseRead
                                                       environment:environment
                                                               now:NSDate.date
                                                          timeZone:NSTimeZone.localTimeZone];
