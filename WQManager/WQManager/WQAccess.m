@@ -1223,9 +1223,17 @@ static BOOL wq_is_ls_store_name(const char *path)
 // durations only: never a path, an identifier or a name.
 static NSMutableDictionary<NSString *, id> *gEnumerationReport;
 
+static NSObject *wq_report_lock(void)
+{
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
 static void wq_report_begin(void)
 {
-    @synchronized (NSNull.null) {
+    @synchronized (wq_report_lock()) {
         gEnumerationReport = [@{@"at": NSDate.date, @"systemAreas": @(wq_system_areas_reachable())} mutableCopy];
     }
 }
@@ -1233,12 +1241,12 @@ static void wq_report_begin(void)
 static void wq_report(BOOL record, NSString *key, id value)
 {
     if (!record || !value) return;
-    @synchronized (NSNull.null) { gEnumerationReport[key] = value; }
+    @synchronized (wq_report_lock()) { gEnumerationReport[key] = value; }
 }
 
 NSDictionary<NSString *, id> *wq_enumeration_report(void)
 {
-    @synchronized (NSNull.null) { return [gEnumerationReport copy] ?: @{}; }
+    @synchronized (wq_report_lock()) { return [gEnumerationReport copy] ?: @{}; }
 }
 
 // The LaunchServices database is rewritten on every app install or update, so
