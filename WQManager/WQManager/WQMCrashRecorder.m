@@ -230,7 +230,9 @@ void WQMCrashInstall(NSString *directory, NSString *header)
         memcpy(gWQMCrashHeader, utf8, gWQMCrashHeaderLength);
         gWQMPreviousExceptionHandler = NSGetUncaughtExceptionHandler();
         NSSetUncaughtExceptionHandler(WQMCrashException);
-        // Its own stack, so running out of stack can be reported as well.
+        // Its own stack, so running out of stack can be reported as well, but only on the
+        // thread that installs (the main one): an alternate stack is per thread, and on
+        // any other thread such a crash ends without a report.
         static char alternate[64 * 1024];
         stack_t stack = { .ss_sp = alternate, .ss_size = sizeof(alternate), .ss_flags = 0 };
         sigaltstack(&stack, NULL);
