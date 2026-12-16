@@ -279,6 +279,14 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$ROOT/tests/WQMSafeTrashMoverTests.m" -o "$OUTPUT_DIR/WQMSafeTrashMoverTests"
 "$OUTPUT_DIR/WQMSafeTrashMoverTests"
 
+# Space Lens move and copy: names, destinations, clashes, staging cleanup.
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMSafeTrashMover.m" "$SOURCE_DIR/WQMMoveCopyService.m" \
+  "$SOURCE_DIR/WQMTrashStore.m" "$SOURCE_DIR/WQMSharedInbox.m" "$SOURCE_DIR/WQMBackupStorage.m" \
+  "$SOURCE_DIR/WQMFileCopy.m" "$SOURCE_DIR/WQMAppModel.m" "$SOURCE_DIR/WQMBackupSelection.m" \
+  "$ROOT/tests/WQMMoveCopyServiceTests.m" -o "$OUTPUT_DIR/WQMMoveCopyServiceTests"
+"$OUTPUT_DIR/WQMMoveCopyServiceTests"
+
 clang \
   -fobjc-arc \
   -fblocks \

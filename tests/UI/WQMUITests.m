@@ -1419,6 +1419,93 @@
     [app terminate];
 }
 
+/// Space Lens "Move to…" and "Copy to…" into another app (docs/SPACE_LENS_MOVE_COPY_PLAN.md):
+/// a file moves from 社交 into 剪辑's Documents/Projects; a second one is copied there,
+/// clashes with a file already there, and is kept as "copy-me 2.txt".
+- (void)testSpaceLensMoveAndCopyToAnotherApp
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"2", @"WQM_UI_LENS": @"1", @"WQM_UI_MOVECOPY": @"1",
+                      @"WQM_UI_LENS_APP": @"com.example.social",
+                      @"WQM_UI_LENS_DRILL": @"Documents/MoveCopy Fixture", @"WQM_UI_LENS_LIST": @"1"}];
+    [app.tabBars.buttons[@"应用"] tap];
+    XCUIElement *lens = app.tables[@"space.lens.table"];
+    XCTAssertTrue([lens waitForExistenceWithTimeout:25]);
+    XCUIElement *moveMe = lens.staticTexts[@"move-me.txt"];
+    XCTAssertTrue([moveMe waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+
+    // Move: swipe, pick 剪辑, then Documents/Projects.
+    [moveMe swipeLeft];
+    XCUIElement *move = app.buttons[@"移动"];
+    XCTAssertTrue([move waitForExistenceWithTimeout:10]);
+    [move tap];
+    XCUIElement *editor = app.cells[@"movecopy.app.com.example.editor"];
+    XCTAssertTrue([editor waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertTrue(app.cells[@"movecopy.app.com.example.social"].exists, @"the source app is offered first");
+    [self attachScreenshot:app name:@"movecopy-pick-app-zh"];
+    [editor tap];
+    XCUIElement *here = app.buttons[@"movecopy.here"];
+    XCTAssertTrue([here waitForExistenceWithTimeout:10]);
+    XCTAssertFalse(here.enabled, @"the container's top cannot take items");
+    XCUIElement *documents = app.cells[@"movecopy.folder.Documents"];
+    XCTAssertTrue([documents waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCTAssertFalse(app.cells[@"movecopy.folder.SystemData"].exists, @"SystemData is not offered");
+    [documents tap];
+    XCUIElement *projects = app.cells[@"movecopy.folder.Projects"];
+    XCTAssertTrue([projects waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [projects tap];
+    XCTAssertTrue([self waitUntilEnabled:here timeout:10], @"%@", app.debugDescription);
+    [self attachScreenshot:app name:@"movecopy-pick-folder-zh"];
+    [here tap];
+    XCUIElement *confirmMove = app.alerts.buttons[@"移动"];
+    XCTAssertTrue([confirmMove waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [self attachScreenshot:app name:@"movecopy-confirm-zh"];
+    [confirmMove tap];
+    XCUIElement *closed = app.alerts.buttons[@"已关闭，继续"];
+    if ([closed waitForExistenceWithTimeout:5]) [closed tap];
+    XCTAssertTrue([app.alerts[@"已移动"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+    [self attachScreenshot:app name:@"movecopy-moved-zh"];
+    [app.alerts.buttons[@"确定"] tap];
+    NSPredicate *gone = [NSPredicate predicateWithFormat:@"exists == NO"];
+    XCTNSPredicateExpectation *left = [[XCTNSPredicateExpectation alloc] initWithPredicate:gone object:moveMe];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[left] timeout:15], XCTWaiterResultCompleted,
+                   @"the moved file leaves the source level: %@", app.debugDescription);
+
+    // Copy with a name clash: keep both.
+    XCUIElement *copyMe = lens.staticTexts[@"copy-me.txt"];
+    XCTAssertTrue([copyMe waitForExistenceWithTimeout:10]);
+    [copyMe swipeLeft];
+    XCUIElement *copy = app.buttons[@"复制"];
+    XCTAssertTrue([copy waitForExistenceWithTimeout:10]);
+    [copy tap];
+    XCTAssertTrue([editor waitForExistenceWithTimeout:15]);
+    [editor tap];
+    XCTAssertTrue([documents waitForExistenceWithTimeout:10]);
+    [documents tap];
+    XCTAssertTrue([projects waitForExistenceWithTimeout:10]);
+    [projects tap];
+    XCTAssertTrue([self waitUntilEnabled:here timeout:10]);
+    [here tap];
+    XCUIElement *confirmCopy = app.alerts.buttons[@"复制"];
+    XCTAssertTrue([confirmCopy waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [confirmCopy tap];
+    XCUIElement *keepBoth = app.buttons[@"movecopy.conflict.keepBoth"];
+    XCTAssertTrue([keepBoth waitForExistenceWithTimeout:15], @"%@", app.debugDescription);
+    XCTAssertFalse(app.buttons[@"movecopy.conflict.merge"].exists, @"a file cannot be merged");
+    [self attachScreenshot:app name:@"movecopy-conflict-zh"];
+    [keepBoth tap];
+    if ([closed waitForExistenceWithTimeout:5]) [closed tap];
+    XCTAssertTrue([app.alerts[@"已复制"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+    XCTAssertTrue(copyMe.exists, @"a copy leaves the source where it is");
+    [app.alerts.buttons[@"打开目标位置"] tap];
+    XCUIElement *target = app.tables[@"space.lens.table"];
+    XCTAssertTrue([target.staticTexts[@"copy-me 2.txt"] waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+    XCTAssertTrue(target.staticTexts[@"copy-me.txt"].exists, @"the file already there is untouched");
+    XCTAssertTrue(target.staticTexts[@"move-me.txt"].exists, @"the moved file arrived");
+    [self attachScreenshot:app name:@"movecopy-destination-zh"];
+    [app terminate];
+}
+
 - (void)testBackupFileRecoverySearchAndFilter
 {
     XCUIApplication *app = [self launchFeature:@"" language:@"en"

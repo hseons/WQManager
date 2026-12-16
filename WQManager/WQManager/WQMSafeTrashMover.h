@@ -3,11 +3,12 @@
 //  WQManager
 //
 //  The one way Space Lens and the container browser move items into the
-//  recycle bin. Every move re-checks, right before it happens, that the target
-//  app is closed, that the container is still the one the user chose, that the
-//  path below it contains no links, and that the item is the one the user
-//  confirmed. The move itself is a rename between two directories opened that
-//  way; it never falls back to copy-and-delete.
+//  recycle bin, and the checks Space Lens' move and copy share with it. Every
+//  move re-checks, right before it happens, that the target app is closed, that
+//  the container is still the one the user chose, that the path below it
+//  contains no links, and that the item is the one the user confirmed. The move
+//  itself is a rename between two directories opened that way; it never falls
+//  back to copy-and-delete.
 //
 
 #import <Foundation/Foundation.h>
@@ -29,6 +30,8 @@ typedef NS_ENUM(NSInteger, WQMSafeTrashOutcome) {
     WQMSafeTrashOutcomeCrossDevice,
     /// Whether the container's apps are running could not be determined; nothing moves on a guess.
     WQMSafeTrashOutcomeAppStateUnknown,
+    /// Something already has the name asked for at the destination; nothing is replaced.
+    WQMSafeTrashOutcomeNameTaken,
     /// Keep last: the summary counts outcomes up to this one.
     WQMSafeTrashOutcomeFailed,
 };
@@ -119,6 +122,33 @@ typedef NS_ENUM(NSInteger, WQMSafeTrashAppsState) {
 /// where the system could not tell. Running still reads as running.
 + (WQMSafeTrashAppsState)containerAppsState:(WQMSafeTrashContainer *)container
                         appsConfirmedClosed:(BOOL)appsConfirmedClosed;
+
+/// Opens the container without following links and proves it is still the one
+/// recorded: the same device and inode and, when it has one, the same
+/// container-manager identifier. Returns -1 and sets `outcome` otherwise. Asks
+/// for the sandbox grant first; never drops one.
++ (int)openVerifiedContainer:(WQMSafeTrashContainer *)container outcome:(WQMSafeTrashOutcome *)outcome;
+
+/// Every check a move makes before it renames anything: the container's apps
+/// are closed (or vouched for), the container is the same, the item's folder is
+/// below it with no link on the way, and the item is still the one captured.
+/// Returns that folder, open, and the item's name in it; -1 and `outcome`
+/// otherwise. For a copy, which reads the item instead of renaming it.
++ (int)openParentOfItem:(WQMSafeTrashItem *)item
+          fromContainer:(WQMSafeTrashContainer *)container
+    appsConfirmedClosed:(BOOL)appsConfirmedClosed
+                outcome:(WQMSafeTrashOutcome *)outcome;
+
+/// The checks above, then one rename of the item into `directory` (open, and
+/// checked by the caller) under `name`, never replacing what is there
+/// (WQMSafeTrashOutcomeNameTaken). The name is used exactly as given
+/// (WQMExactPath). The bin and Space Lens' move both go through here; the
+/// caller flushes `directory` (WQSyncDirectory) after its batch.
++ (WQMSafeTrashOutcome)renameItem:(WQMSafeTrashItem *)item
+                    fromContainer:(WQMSafeTrashContainer *)container
+                    intoDirectory:(int)directory
+                             name:(NSString *)name
+              appsConfirmedClosed:(BOOL)appsConfirmedClosed;
 
 /// One localized line per kind of failure, with its count. Nil when all moved.
 + (nullable NSString *)failureSummaryForOutcomes:(NSArray<NSNumber *> *)outcomes;

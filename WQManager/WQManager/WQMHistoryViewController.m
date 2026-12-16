@@ -145,6 +145,8 @@ static NSString *WQMHistorySymbol(WQMOperationKind kind)
         case WQMOperationKindCleanCache: return @"trash";
         case WQMOperationKindRestoreFiles: return @"arrow.uturn.backward";
         case WQMOperationKindCrash: return @"exclamationmark.triangle.fill";
+        case WQMOperationKindMoveFiles: return @"arrow.right.doc.on.clipboard";
+        case WQMOperationKindCopyFiles: return @"doc.on.doc";
     }
     return @"clock";
 }

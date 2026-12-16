@@ -13,6 +13,8 @@
 #import "WQMCrashRecorder.h"
 #import "WQMOperationStore.h"
 #import "WQMPerfProbe.h"
+#import "WQMMoveCopyProbe.h"
+#import "WQMMoveCopyService.h"
 #import "WQMSecurityProbe.h"
 #if DEBUG
 #import "WQAppsSupport.h"
@@ -47,6 +49,8 @@
 #endif
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();
+    // Move and copy checks, same conditions (docs/SPACE_LENS_MOVE_COPY_PLAN.md §6).
+    WQMMoveCopyProbeRunIfRequested();
     // Keychain, Secure Enclave and file protection checks, only in S0 test builds.
     WQMSecurityProbeRunIfBuilt();
 #if DEBUG
@@ -117,6 +121,12 @@
         [[WQMContainerOverviewService new] buildWithCancellation:nil progress:nil
                                                       completion:^(WQMContainerOverviewResult *result) {}];
     }
+    // A copy into an app's container that was killed midway left a hidden
+    // staging folder there (docs/SPACE_LENS_MOVE_COPY_PLAN.md §3.4).
+    NSDate *launched = NSDate.date;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [WQMMoveCopyService cleanUpInterruptedCopiesRecordedBefore:launched];
+    });
     return YES;
 }
 

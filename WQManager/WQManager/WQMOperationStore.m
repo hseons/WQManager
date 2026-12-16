@@ -29,6 +29,8 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindCleanCache:
         case WQMOperationKindDeleteFiles:
         case WQMOperationKindRestoreFiles:
+        case WQMOperationKindMoveFiles:
+        case WQMOperationKindCopyFiles:
             return YES;
         case WQMOperationKindBackup:
         case WQMOperationKindSafetyBackup:
@@ -58,6 +60,8 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
     copy.backupPath = self.backupPath;
     copy.safetyBackupPath = self.safetyBackupPath;
     copy.journalPath = self.journalPath;
+    copy.targetAppName = self.targetAppName;
+    copy.targetBundleIdentifier = self.targetBundleIdentifier;
     copy.bytes = self.bytes;
     copy.startedAt = self.startedAt;
     copy.finishedAt = self.finishedAt;
@@ -79,6 +83,8 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindDeleteFiles: return WQML(@"OPERATION_DELETE_FILES", @"删除文件");
         case WQMOperationKindRestoreFiles: return WQML(@"OPERATION_RESTORE_FILES", @"还原文件");
         case WQMOperationKindCrash: return WQML(@"OPERATION_CRASH", @"意外退出");
+        case WQMOperationKindMoveFiles: return WQML(@"OPERATION_MOVE_FILES", @"移动文件");
+        case WQMOperationKindCopyFiles: return WQML(@"OPERATION_COPY_FILES", @"复制文件");
     }
     return WQML(@"OPERATION", @"操作");
 }
@@ -132,6 +138,8 @@ static NSDictionary *WQMOperationDictionary(WQMOperationRecord *record)
         @"BackupPath": [WQMBackupStorage storedPathForPath:record.backupPath ?: @""],
         @"SafetyBackupPath": [WQMBackupStorage storedPathForPath:record.safetyBackupPath ?: @""],
         @"JournalPath": [WQMBackupStorage storedPathForPath:record.journalPath ?: @""],
+        @"TargetAppName": record.targetAppName ?: @"",
+        @"TargetBundleID": record.targetBundleIdentifier ?: @"",
         @"Bytes": @(record.bytes),
         @"StartedAt": record.startedAt ?: NSDate.date,
     } mutableCopy];
@@ -162,6 +170,9 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
         ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"SafetyBackupPath"]] : @"";
     record.journalPath = [dictionary[@"JournalPath"] isKindOfClass:NSString.class]
         ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"JournalPath"]] : @"";
+    record.targetAppName = [dictionary[@"TargetAppName"] isKindOfClass:NSString.class] ? dictionary[@"TargetAppName"] : @"";
+    record.targetBundleIdentifier = [dictionary[@"TargetBundleID"] isKindOfClass:NSString.class]
+        ? dictionary[@"TargetBundleID"] : @"";
     record.bytes = [dictionary[@"Bytes"] unsignedLongLongValue];
     record.startedAt = dictionary[@"StartedAt"];
     record.finishedAt = [dictionary[@"FinishedAt"] isKindOfClass:NSDate.class] ? dictionary[@"FinishedAt"] : nil;

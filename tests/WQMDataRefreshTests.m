@@ -70,7 +70,8 @@ int main(void)
         // 写入可能先成功一部分再失败、取消或回滚，每个终态都要失效相关缓存。
         NSArray<NSNumber *> *writeKinds = @[@(WQMOperationKindCleanCache), @(WQMOperationKindDeleteFiles),
             @(WQMOperationKindRestoreFiles), @(WQMOperationKindRestore),
-            @(WQMOperationKindRollback), @(WQMOperationKindRecovery)];
+            @(WQMOperationKindRollback), @(WQMOperationKindRecovery),
+            @(WQMOperationKindMoveFiles), @(WQMOperationKindCopyFiles)];
         NSArray<NSNumber *> *terminalStatuses = @[@(WQMOperationStatusSuccess), @(WQMOperationStatusFailure),
             @(WQMOperationStatusCancelled), @(WQMOperationStatusInterrupted), @(WQMOperationStatusRolledBack)];
         for (NSNumber *kind in writeKinds) {
@@ -83,7 +84,9 @@ int main(void)
                 WQMAssert(![partial affectsAppWithBundleIdentifier:@"com.example.other"],
                           @"terminal writes preserve the affected bundle filter");
                 if (kind.integerValue == WQMOperationKindDeleteFiles ||
-                    kind.integerValue == WQMOperationKindRestoreFiles) {
+                    kind.integerValue == WQMOperationKindRestoreFiles ||
+                    kind.integerValue == WQMOperationKindMoveFiles ||
+                    kind.integerValue == WQMOperationKindCopyFiles) {
                     WQMAssert(partial.scope & WQMDataRefreshScopeTrash,
                               @"partial trash writes also invalidate the bin");
                 }
@@ -92,6 +95,20 @@ int main(void)
                 WQMRecord(kind.integerValue, WQMOperationStatusRunning, @"com.example.social")];
             WQMAssert(pending.scope == WQMDataRefreshScopeNone, @"running writes wait for their terminal state");
         }
+
+        // 跨 App 的移动、复制改动两个 App；复制还占用空间，移动不占。
+        WQMOperationRecord *crossMove = WQMRecord(WQMOperationKindMoveFiles, WQMOperationStatusSuccess, @"com.example.social");
+        crossMove.targetBundleIdentifier = @"com.example.editor";
+        WQMDataRefreshPlan *movePlan = [WQMDataRefreshPlan planForRecord:crossMove];
+        WQMAssert([movePlan affectsAppWithBundleIdentifier:@"com.example.social"] &&
+                  [movePlan affectsAppWithBundleIdentifier:@"com.example.editor"] &&
+                  ![movePlan affectsAppWithBundleIdentifier:@"com.example.other"], @"a cross-app move refreshes both apps only");
+        WQMAssert(!(movePlan.scope & WQMDataRefreshScopeStorage), @"a move does not change free space");
+        WQMOperationRecord *crossCopy = WQMRecord(WQMOperationKindCopyFiles, WQMOperationStatusSuccess, @"com.example.social");
+        crossCopy.targetBundleIdentifier = @"com.example.editor";
+        WQMDataRefreshPlan *copyPlan = [WQMDataRefreshPlan planForRecord:crossCopy];
+        WQMAssert([copyPlan affectsAppWithBundleIdentifier:@"com.example.editor"] &&
+                  (copyPlan.scope & WQMDataRefreshScopeStorage), @"a cross-app copy refreshes the target and storage");
 
         // running 状态只表示开始，还没改到任何东西。
         WQMDataRefreshPlan *running = [WQMDataRefreshPlan planForRecord:

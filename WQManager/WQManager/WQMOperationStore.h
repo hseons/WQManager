@@ -20,6 +20,10 @@ typedef NS_ENUM(NSInteger, WQMOperationKind) {
     WQMOperationKindCleanCache,
     WQMOperationKindDeleteFiles,
     WQMOperationKindRestoreFiles,
+    /// Space Lens "Move to…": items of one app's container into a folder of the same or another app.
+    WQMOperationKindMoveFiles,
+    /// Space Lens "Copy to…".
+    WQMOperationKindCopyFiles,
     /// WQManager itself quit unexpectedly last time: the crash report, recorded at the
     /// next launch (WQMCrashRecorder). Not an operation on an app. A value of its own,
     /// apart from the operations that follow RestoreFiles (records keep the number).
@@ -56,6 +60,10 @@ FOUNDATION_EXPORT BOOL WQMOperationWritesContainer(WQMOperationKind kind);
 @property (nonatomic, copy) NSString *backupPath;
 @property (nonatomic, copy) NSString *safetyBackupPath;
 @property (nonatomic, copy) NSString *journalPath;
+/// The other app a move or copy wrote into; empty for every other operation
+/// and when it stayed inside one app.
+@property (nonatomic, copy) NSString *targetAppName;
+@property (nonatomic, copy) NSString *targetBundleIdentifier;
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic, strong) NSDate *startedAt;
 @property (nonatomic, strong, nullable) NSDate *finishedAt;

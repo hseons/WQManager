@@ -51,6 +51,18 @@ if not extensionless.exists():
 with (root / 'inspection.plist').open('wb') as file:
     plistlib.dump({'nested': {'theme': 'dark', 'enabled': True}, 'items': ['one', 'two']}, file, fmt=plistlib.FMT_BINARY)
 (root / 'large.txt').write_text(('Synthetic preview line\n' * 100000), encoding='utf-8')
+# Space Lens move and copy (testSpaceLensMoveAndCopyToAnotherApp): fresh every
+# run, in 社交's fixture and in 剪辑's (WQM_UI_MOVECOPY), with one name clash.
+move_root = root / 'MoveCopy Fixture'
+shutil.rmtree(move_root, ignore_errors=True)
+(move_root / 'Bundle').mkdir(parents=True)
+(move_root / 'move-me.txt').write_text('move me', encoding='utf-8')
+(move_root / 'copy-me.txt').write_text('copy me', encoding='utf-8')
+(move_root / 'Bundle' / 'inside.txt').write_text('inside', encoding='utf-8')
+editor = Path(container) / 'tmp/WQMContainerFixtureEditor'
+shutil.rmtree(editor / 'Documents' / 'Projects', ignore_errors=True)
+(editor / 'Documents' / 'Projects').mkdir(parents=True)
+(editor / 'Documents' / 'Projects' / 'copy-me.txt').write_text('already here', encoding='utf-8')
 export_root = root / 'Export Fixture'
 export_root.mkdir(parents=True, exist_ok=True)
 for name, size in (('voice.m4a', 1024 * 1024), ('report.pdf', 1024 * 1024), ('archive.zip', 1024 * 1024)):

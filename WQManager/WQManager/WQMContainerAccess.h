@@ -8,8 +8,14 @@
 static inline BOOL WQMAppContainerIsUIFixture(WQMAppModel *app)
 {
 #if DEBUG
-    return [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue] &&
-        [app.bundleIdentifier isEqual:@"com.example.social"] &&
+    if (![NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) return NO;
+    // Move and copy tests give 剪辑 a container of its own too (WQM_UI_MOVECOPY).
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_MOVECOPY"] boolValue] &&
+        [app.bundleIdentifier isEqual:@"com.example.editor"] &&
+        [app.containerPath isEqual:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixtureEditor"]]) {
+        return YES;
+    }
+    return [app.bundleIdentifier isEqual:@"com.example.social"] &&
         [app.containerPath isEqual:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixture"]];
 #else
     (void)app;

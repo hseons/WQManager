@@ -65,6 +65,11 @@ int main(void)
         WQMAssert(WQMOperationWritesContainer(WQMOperationKindCleanCache), @"clean cache writes the container");
         WQMAssert(WQMOperationWritesContainer(WQMOperationKindDeleteFiles), @"delete files writes the container");
         WQMAssert(WQMOperationWritesContainer(WQMOperationKindRestoreFiles), @"restore from trash writes the container");
+        WQMAssert(WQMOperationWritesContainer(WQMOperationKindMoveFiles), @"move files writes the container");
+        WQMAssert(WQMOperationWritesContainer(WQMOperationKindCopyFiles), @"copy files writes the container");
+        WQMAssert([[WQMOperationRecord displayNameForKind:WQMOperationKindMoveFiles] length] > 0 &&
+                  [[WQMOperationRecord displayNameForKind:WQMOperationKindCopyFiles] length] > 0,
+                  @"move and copy have display names");
         WQMAssert(!WQMOperationWritesContainer(WQMOperationKindBackup), @"backup reads the container");
         WQMAssert(!WQMOperationWritesContainer(WQMOperationKindSafetyBackup), @"safety backup reads the container");
         WQMAssert(!WQMOperationWritesContainer(WQMOperationKindExport), @"export reads the container");
@@ -88,6 +93,26 @@ int main(void)
         WQMAssert(WQMOperationWritesContainer(restoredAgain.kind), @"restored record must invalidate cache");
         WQMAssert([[WQMOperationRecord displayNameForKind:WQMOperationKindRestoreFiles] length] > 0,
                   @"restore-files kind needs a display name");
+
+        // 跨 App 移动记下目标 App，重新读取后仍在。
+        WQMOperationRecord *moved = [WQMOperationStore beginOperation:WQMOperationKindMoveFiles
+                                                             appName:@"社交"
+                                                    bundleIdentifier:@"com.example.social"];
+        moved.targetAppName = @"剪辑";
+        moved.targetBundleIdentifier = @"com.example.editor";
+        moved.status = WQMOperationStatusSuccess;
+        moved.finishedAt = NSDate.date;
+        [WQMOperationStore updateRecord:moved];
+        [WQMOperationStore setStorageRootForTesting:root];
+        WQMOperationRecord *movedAgain = nil;
+        for (WQMOperationRecord *candidate in [WQMOperationStore allOperations]) {
+            if ([candidate.identifier isEqualToString:moved.identifier]) movedAgain = candidate;
+        }
+        WQMAssert(movedAgain.kind == WQMOperationKindMoveFiles &&
+                  [movedAgain.targetAppName isEqualToString:@"剪辑"] &&
+                  [movedAgain.targetBundleIdentifier isEqualToString:@"com.example.editor"],
+                  @"move-files kind and target app should round-trip");
+        WQMAssert([[movedAgain copy] targetBundleIdentifier].length > 0, @"copies keep the target app");
 
         // 删除历史记录只影响指定记录，关联文件和其他记录必须保留，重启后仍然生效。
         NSString *backupFile = [root stringByAppendingPathComponent:@"backup-payload"];

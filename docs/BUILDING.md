@@ -231,6 +231,9 @@ only in `DEBUG` builds.
 | `WQM_UI_LENS_EXPORT=1` | run the export flow for the current selection |
 | `WQM_UI_LENS_DELETE_PROMPT=1` | open the delete confirmation for the current selection |
 | `WQM_UI_LENS_DELETE_NOW=1` | delete the selection without the dialogs (skips confirmation, for screenshots only) |
+| `WQM_UI_LENS_MOVE=1` | open **Move To…** for the current selection |
+| `WQM_UI_LENS_COPY=1` | open **Copy To…** for the current selection |
+| `WQM_UI_MOVECOPY=1` | give fixture app 剪辑 a synthetic container too (`tmp/WQMContainerFixtureEditor`), as a second app to move and copy into |
 | `WQM_UI_TRASH=1` | open Settings and push the Space Lens bin straight away |
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |

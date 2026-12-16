@@ -106,6 +106,8 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
             [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
             break;
         case WQMOperationKindRestoreFiles:
+        case WQMOperationKindMoveFiles:
+        case WQMOperationKindCopyFiles:
             [actions addObject:@(WQMHistoryDetailActionOpenFiles)];
             break;
         case WQMOperationKindCleanCache:

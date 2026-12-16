@@ -73,6 +73,19 @@
                               WQMDataRefreshScopeStorage;
             }
             break;
+        case WQMOperationKindMoveFiles:
+            // 移动是改名：两个 App 的内容变了，设备可用空间不变；「替换」会把旧项目放进回收站。
+            if (terminal) {
+                plan.scope |= WQMDataRefreshScopeAppData | WQMDataRefreshScopeTrash;
+            }
+            break;
+        case WQMOperationKindCopyFiles:
+            // 复制会占用新空间（克隆时不占，但不去区分）；「替换」同样经过回收站。
+            if (terminal) {
+                plan.scope |= WQMDataRefreshScopeAppData | WQMDataRefreshScopeTrash |
+                              WQMDataRefreshScopeStorage;
+            }
+            break;
         case WQMOperationKindRestore:
         case WQMOperationKindRollback:
         case WQMOperationKindRecovery:
@@ -86,7 +99,11 @@
     }
 
     if ((plan.scope & WQMDataRefreshScopeAppData) && record.bundleIdentifier.length) {
-        plan.bundleIdentifiers = @[record.bundleIdentifier];
+        // 跨 App 的移动、复制改动了两个 App。
+        plan.bundleIdentifiers = record.targetBundleIdentifier.length &&
+                ![record.targetBundleIdentifier isEqualToString:record.bundleIdentifier]
+            ? @[record.bundleIdentifier, record.targetBundleIdentifier]
+            : @[record.bundleIdentifier];
     }
     return plan;
 }

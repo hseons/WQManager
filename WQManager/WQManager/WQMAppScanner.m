@@ -194,6 +194,25 @@ static NSString *WQMSeedContainerFixture(void)
 }
 #endif
 
+#if DEBUG
+// 剪辑's container for the move and copy UI tests (WQM_UI_MOVECOPY): a few
+// folders to pick as a destination, one of them clashing with 社交's.
+static NSString *WQMSeedEditorContainerFixture(void)
+{
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixtureEditor"];
+    // Every launch: tests/UI/prepare_fixtures.py may have made only part of it.
+    for (NSString *folder in @[@"Documents/Projects", @"Documents/Download", @"Library/Caches", @"tmp", @"SystemData"]) {
+        [NSFileManager.defaultManager createDirectoryAtPath:[root stringByAppendingPathComponent:folder]
+                                withIntermediateDirectories:YES attributes:nil error:NULL];
+    }
+    NSString *settings = [root stringByAppendingPathComponent:@"Documents/settings.json"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:settings]) {
+        [@"editor settings\n" writeToFile:settings atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+    return root;
+}
+#endif
+
 static dispatch_queue_t WQMScanQueue(void)
 {
     static dispatch_queue_t queue;
@@ -274,14 +293,17 @@ static dispatch_queue_t WQMScanQueue(void)
                 @[@"文件", @"com.apple.DocumentsApp", @(2473901162ULL)],
             ];
             NSMutableArray<WQMAppModel *> *apps = [NSMutableArray new];
+            BOOL moveCopyFixture = [NSProcessInfo.processInfo.environment[@"WQM_UI_MOVECOPY"] boolValue];
             BOOL limitedFixture =
                 [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES_LIMITED"] boolValue];
             for (NSArray *fixture in fixtures) {
+                BOOL editorFixture = moveCopyFixture && [fixture[1] isEqual:@"com.example.editor"];
                 WQMAppModel *app = [[WQMAppModel alloc]
                     initWithBundleIdentifier:fixture[1]
                                 displayName:WQMFixtureName(fixture[0])
                               containerPath:(apps.count == 0
                                              ? WQMSeedContainerFixture()
+                                             : editorFixture ? WQMSeedEditorContainerFixture()
                                              : [@"/private/var/mobile/Containers/Data/Application/"
                                                 stringByAppendingString:NSUUID.UUID.UUIDString])
                                    dataSize:[fixture[2] unsignedLongLongValue]];
@@ -290,7 +312,8 @@ static dispatch_queue_t WQMScanQueue(void)
                 app.containerDevice = 1;
                 app.containerInode = 1;
                 struct stat fixtureIdentity;
-                if (apps.count == 0 && lstat(app.containerPath.fileSystemRepresentation, &fixtureIdentity) == 0) {
+                if ((apps.count == 0 || editorFixture) &&
+                    lstat(app.containerPath.fileSystemRepresentation, &fixtureIdentity) == 0) {
                     app.containerDevice = fixtureIdentity.st_dev;
                     app.containerInode = fixtureIdentity.st_ino;
                 }
