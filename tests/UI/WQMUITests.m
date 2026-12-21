@@ -100,8 +100,10 @@ static NSString *WQMUITargetName(void)
 
 - (void)testTabBarRespondsToScrollingBackups
 {
+    // A short list can bounce without ever scrolling far enough to minimize the tab bar.
     XCUIApplication *app = [self launchFeature:@"" language:@"en"
-        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1",
+                      @"WQM_UI_EXTRA_BACKUPS": @"12"}];
     XCUIElement *backups = app.tables[@"backups.table"];
     XCUIElement *clean = app.tabBars.buttons[@"Clean"];
     if (![clean waitForExistenceWithTimeout:5]) {
@@ -122,7 +124,7 @@ static NSString *WQMUITargetName(void)
     }
     [self attachScreenshot:app name:bottomTabBar ? @"tab-bar-minimized" : @"tab-bar-ipad"];
 
-    for (NSInteger attempt = 0; attempt < 4 && !clean.hittable; attempt++) {
+    for (NSInteger attempt = 0; attempt < 4 && !(clean.exists && clean.hittable); attempt++) {
         [backups swipeDown];
     }
     XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"tab bar should come back");

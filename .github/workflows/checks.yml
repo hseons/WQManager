@@ -20,6 +20,11 @@ jobs:
       - name: Portable and integration tests
         run: bash tests/run_tests.sh
   simulator:
+    name: UI (${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [WQManager, HDManager]
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -45,19 +50,12 @@ jobs:
         run: |
           gem install xcodeproj --version 1.27.0 --no-document --user-install
           ruby tests/prepare_ci_project.rb "$RUNNER_TEMP/WQManager-CI"
-      - name: Build simulator and share extension
+      - name: Build ${{ matrix.app }} and its share extension
         run: >-
           xcodebuild -project "$RUNNER_TEMP/WQManager-CI/WQManager.xcodeproj"
-          -scheme WQManager -configuration Debug -sdk iphonesimulator
+          -scheme "${{ matrix.app }}" -configuration Debug -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/WQManager"
-          CODE_SIGNING_ALLOWED=NO build
-      - name: Build HD Manager and its share extension
-        run: >-
-          xcodebuild -project "$RUNNER_TEMP/WQManager-CI/WQManager.xcodeproj"
-          -scheme HDManager -configuration Debug -sdk iphonesimulator
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/WQManager"
+          -derivedDataPath "$RUNNER_TEMP/${{ matrix.app }}"
           CODE_SIGNING_ALLOWED=NO build
       - name: Boot an isolated UI test simulator
         run: |
@@ -74,14 +72,15 @@ jobs:
           subprocess.run(['xcrun', 'simctl', 'bootstatus', udid, '-b'], check=True)
           PY
       - name: UI regression flows
-        run: bash tests/UI/run_ui_tests.sh "$WQM_UI_DEVICE" "$RUNNER_TEMP/WQManager/Build/Products/Debug-iphonesimulator/WQManager.app"
+        run: bash tests/UI/run_ui_tests.sh "$WQM_UI_DEVICE" "$RUNNER_TEMP/${{ matrix.app }}/Build/Products/Debug-iphonesimulator/${{ matrix.app }}.app"
         env:
-          WQM_UI_DERIVED_DATA: ${{ runner.temp }}/WQManager-UITests
+          WQM_UI_DERIVED_DATA: ${{ runner.temp }}/${{ matrix.app }}-UITests
+          WQM_UI_RESULT_BUNDLE: ${{ runner.temp }}/${{ matrix.app }}.xcresult
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-test-results
-          path: ${{ runner.temp }}/WQManager-UITests/Logs/Test/*.xcresult
+          name: ui-test-results-${{ matrix.app }}
+          path: ${{ runner.temp }}/${{ matrix.app }}.xcresult
           if-no-files-found: ignore
       - name: Remove CI simulator
         if: always() && env.WQM_UI_DEVICE != ''
