@@ -1,3 +1,4 @@
+#import "WQMProjectLinks.h"
 #import "WQMCreditsViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMMarkdownRenderer.h"
@@ -211,7 +212,7 @@
 
     WQMCredit *joihouse = [WQMCredit new];
     joihouse.name = @"JoiHouse";
-    joihouse.project = @"WQManager";
+    joihouse.project = WQM_REPOSITORY_NAME;
     joihouse.role = WQML(@"CREDITS_ROLE_JOIHOUSE", @"界面重做与日常维护");
     joihouse.urlString = @"https://github.com/JoiHouse";
     joihouse.avatarName = @"AvatarJoiHouse";

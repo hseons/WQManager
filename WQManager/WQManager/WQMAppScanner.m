@@ -6,6 +6,7 @@
 #import "WQMAppModel.h"
 #import "WQMLanguageManager.h"
 #import "WQAccess.h"
+#import "WQMAccessPresentation.h"
 #import "WQLaunchServices.h"
 #import "WQMContainerAccess.h"
 
@@ -393,7 +394,7 @@ static dispatch_queue_t WQMScanQueue(void)
             result.enumerationFailed = YES;
             result.fullScanDeclined = wq_full_scan_was_declined();
             // On an iOS build that closed the way in, say so: an empty list there is not a fault.
-            result.status = wq_worse_query_patched()
+            result.status = WQMShowWQRestriction()
                 ? WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 {APP} 读取其他 App 的数据，所以找不到 App。")
                 : result.fullScanDeclined
                 ? WQML(@"SCAN_DATABASE_UNAVAILABLE",
@@ -643,7 +644,7 @@ static dispatch_queue_t WQMScanQueue(void)
             }];
             result.apps = [apps copy];
             result.limitedCount = limited;
-            if (limited > 0 && wq_worse_query_patched()) {
+            if (limited > 0 && WQMShowWQRestriction()) {
                 result.status = [NSString stringWithFormat:
                                  WQML(@"SCAN_LIMITED_PATCHED_STATUS",
                                       @"%lu 个 App · 这个 iOS 版本已不允许读取它们的数据"),

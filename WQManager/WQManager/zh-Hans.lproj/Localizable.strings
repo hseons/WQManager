@@ -791,6 +791,7 @@
 "ACCESS_GROUP_OK" = "签名包含 App Group，且共享目录可打开。";
 "ACCESS_GROUP_UNREACHABLE" = "签名包含 App Group，但共享目录打开失败；请检查签名配置。";
 "ACCESS_GROUP_MISSING" = "当前签名未保留 App Group；请保留该权限重新签名。它是 WQ 访问的前置条件。";
+"ACCESS_GROUP_MISSING_HD" = "未检测到 App Group，{APP} 的分享导入收件箱不可用。";
 "ACCESS_SIGNING_VALUES" = "开发调试权限：%@\n内嵌描述文件：%@";
 "ACCESS_PRESENT" = "存在";
 "ACCESS_NOT_OBSERVED" = "未观察到";
@@ -804,6 +805,7 @@
 "ACCESS_EMPTY" = "选中一个 App 后开始。失败时会显示具体阶段与下一步建议。";
 "ACCESS_SCOPE_TITLE" = "App 数据容器 · 有限抽样";
 "ACCESS_SCOPE_DETAIL" = "每个目录最多检查 64 个直接条目，Documents／Library／tmp 各读取一个普通文件的最多 1 字节。空目录或未发现样本会标记未验证。\n\n共享 App Groups、扩展、系统容器和写入能力尚未验证。访问 token 沿用现有 WQ 流程，会临时使用工具自己的 App Group 缓存目录。";
+"ACCESS_SCOPE_DETAIL_HD" = "每个目录最多检查 64 个直接条目，Documents／Library／tmp 各读取一个普通文件的最多 1 字节。空目录或未发现样本会标记未验证。\n\n共享 App Groups、扩展、系统容器和写入能力尚未验证。结果仅反映本次抽样。";
 "ACCESS_FINISHED" = "检查已结束，可查看结果。";
 "ACCESS_EXPORT_FAILED" = "报告生成失败，请稍后重试。";
 "ACCESS_SETTINGS_SUB" = "检查受限原因与导出脱敏报告";

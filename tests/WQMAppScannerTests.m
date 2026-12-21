@@ -2,6 +2,7 @@
 #import "WQMAppScanner.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
+#import "WQMAccessPresentation.h"
 #import "WQMLanguageManager.h"
 #import <stdatomic.h>
 #import <sys/stat.h>
@@ -96,6 +97,15 @@ int main(void) { @autoreleasepool {
           [patchedResult.status isEqualToString:WQML(@"SCAN_ENUMERATION_FAILED", @"无法枚举 App 容器，请查看日志或稍后重试。")],
           @"an unpatched system keeps the old message when nothing is listed");
     systemPatched = YES; scan();
+#ifdef HD_MANAGER
+    Check(patchedResult.enumerationFailed &&
+          [patchedResult.status isEqualToString:WQML(@"SCAN_ENUMERATION_FAILED", @"无法枚举 App 容器，请查看日志或稍后重试。")],
+          @"HD reports the failed enumeration without a WQ-specific explanation");
+    paths = @[one, two]; grantsRefused = YES; scan();
+    Check(patchedResult.limitedCount == 2 && [patchedResult.status isEqualToString:
+          [NSString stringWithFormat:WQML(@"SCAN_LIMITED_STATUS", @"%lu 个 App · %lu 个项目的访问、身份或大小受限"), 2UL, 2UL]],
+          @"HD reports observed restrictions, not the WQ system status");
+#else
     Check(patchedResult.enumerationFailed &&
           [patchedResult.status isEqualToString:WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 {APP} 读取其他 App 的数据，所以找不到 App。")],
           @"a patched system says why nothing is listed");
@@ -103,6 +113,20 @@ int main(void) { @autoreleasepool {
     Check(patchedResult.limitedCount == 2 && [patchedResult.status isEqualToString:
           [NSString stringWithFormat:WQML(@"SCAN_LIMITED_PATCHED_STATUS", @"%lu 个 App · 这个 iOS 版本已不允许读取它们的数据"), 2UL]],
           [NSString stringWithFormat:@"a patched system says why apps are restricted (%@)", patchedResult.status]);
+#endif
+    BOOL stale = NO;
+    NSString *status = WQMCachedIndexStatus(NO, YES, &stale);
+#ifdef HD_MANAGER
+    NSString *prefix = @"HDManager-access-";
+    Check(stale && [status isEqual:WQML(@"APP_INDEX_REFRESH_FAILED", @"刷新失败，继续显示上次索引")], @"HD retains stale index");
+#else
+    NSString *prefix = @"WQManager-access-";
+    Check(!stale && [status isEqual:WQML(@"APP_INDEX_SYSTEM_PATCHED", @"这个 iOS 版本已不允许读取其他 App 的数据，显示的是上次的索引")], @"WQ explains old index");
+#endif
+    Check([WQMCachedIndexStatus(YES, YES, &stale) isEqual:WQML(@"APP_INDEX_UPDATE_CANCELLED", @"更新已取消，继续显示缓存索引")] && stale,
+          @"cancellation takes priority over build and enumeration");
+    NSUUID *uuid = NSUUID.UUID;
+    Check([WQMAccessReportName(uuid) isEqual:[NSString stringWithFormat:@"%@%@.json", prefix, uuid.UUIDString]], @"access report identity");
     systemPatched = NO; grantsRefused = NO;
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 } printf("WQM app scanner tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }

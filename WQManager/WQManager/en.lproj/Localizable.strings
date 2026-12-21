@@ -791,6 +791,7 @@
 "ACCESS_GROUP_OK" = "The signature contains an App Group and its shared directory can be opened.";
 "ACCESS_GROUP_UNREACHABLE" = "The signature contains an App Group, but its directory could not be opened. Check the signing configuration.";
 "ACCESS_GROUP_MISSING" = "The current signature has no App Group. Re-sign while preserving this entitlement; it is required for WQ access.";
+"ACCESS_GROUP_MISSING_HD" = "No App Group was found. The share inbox in {APP} is unavailable.";
 "ACCESS_SIGNING_VALUES" = "Development debugging entitlement: %@\nEmbedded provisioning profile: %@";
 "ACCESS_PRESENT" = "Present";
 "ACCESS_NOT_OBSERVED" = "Not observed";
@@ -804,6 +805,7 @@
 "ACCESS_EMPTY" = "Choose an app and start. Failures show the stage and a suggested next step.";
 "ACCESS_SCOPE_TITLE" = "App data container · bounded sample";
 "ACCESS_SCOPE_DETAIL" = "Check up to 64 direct entries per directory. Read up to 1 byte from one regular file in each of Documents, Library, and tmp. Empty directories and missing samples remain untested.\n\nShared App Groups, extensions, system containers, and write access are untested. Access tokens use the existing WQ flow, which temporarily uses the tool's own App Group cache directory.";
+"ACCESS_SCOPE_DETAIL_HD" = "Check up to 64 direct entries per directory. Read up to 1 byte from one regular file in each of Documents, Library, and tmp. Empty directories and missing samples remain untested.\n\nShared App Groups, extensions, system containers and write access are untested. Results apply only to this sample.";
 "ACCESS_FINISHED" = "The check has finished. Results are available.";
 "ACCESS_EXPORT_FAILED" = "The report could not be created. Please retry later.";
 "ACCESS_SETTINGS_SUB" = "Check restricted access and export a redacted report";

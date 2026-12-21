@@ -27,10 +27,14 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$ROOT/tests/WQMAccessDiagnosticsTests.m" -o "$OUTPUT_DIR/WQMAccessDiagnosticsTests"
 "$OUTPUT_DIR/WQMAccessDiagnosticsTests"
 
-clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
-  "$SOURCE_DIR/WQMScanDiagnosticsReport.m" \
-  "$ROOT/tests/WQMScanDiagnosticsReportTests.m" -o "$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
-"$OUTPUT_DIR/WQMScanDiagnosticsReportTests"
+for product in WQ HD; do
+  flag=""
+  if [ "$product" = HD ]; then flag="-DHD_MANAGER=1"; fi
+  clang $flag -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+    "$SOURCE_DIR/WQMScanDiagnosticsReport.m" \
+    "$ROOT/tests/WQMScanDiagnosticsReportTests.m" -o "$OUTPUT_DIR/WQMScanDiagnosticsReportTests-$product"
+  "$OUTPUT_DIR/WQMScanDiagnosticsReportTests-$product"
+done
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$ROOT/tests/WQWorseQueryPatchedBuildTests.m" -o "$OUTPUT_DIR/WQWorseQueryPatchedBuildTests"
@@ -194,17 +198,21 @@ clang \
 
 "$OUTPUT_DIR/WQMStorageServiceTests"
 
-clang \
-  -fobjc-arc \
-  -fblocks \
-  -I"$SOURCE_DIR" \
-  -framework Foundation \
-  "$SOURCE_DIR/WQMLanguageManager.m" \
-  "$SOURCE_DIR/WQMOperationStore.m" \
-  "$ROOT/tests/WQMHistoryExportTests.m" \
-  "$SOURCE_DIR/WQMBackupStorage.m" -o "$OUTPUT_DIR/WQMHistoryExportTests"
+for product in WQ HD; do
+  flag=""
+  if [ "$product" = HD ]; then flag="-DHD_MANAGER=1"; fi
+  clang $flag \
+    -fobjc-arc \
+    -fblocks \
+    -I"$SOURCE_DIR" \
+    -framework Foundation \
+    "$SOURCE_DIR/WQMLanguageManager.m" \
+    "$SOURCE_DIR/WQMOperationStore.m" \
+    "$ROOT/tests/WQMHistoryExportTests.m" \
+    "$SOURCE_DIR/WQMBackupStorage.m" -o "$OUTPUT_DIR/WQMHistoryExportTests-$product"
 
-"$OUTPUT_DIR/WQMHistoryExportTests"
+  "$OUTPUT_DIR/WQMHistoryExportTests-$product"
+done
 
 clang \
   -fobjc-arc \

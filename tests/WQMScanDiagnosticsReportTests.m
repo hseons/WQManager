@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "WQMScanDiagnosticsReport.h"
+#import "WQMProjectLinks.h"
 
 static NSUInteger gFailures = 0;
 
@@ -45,7 +46,7 @@ int main(void)
         NSString *text = [WQMScanDiagnosticsReport textWithEnumeration:timedOut launchServices:rememberedRead
                                                           environment:environment
                                                                   now:WQMDate(@"2026-12-15T01:41:30Z") timeZone:shanghai];
-        WQMAssertContains(text, @"WQManager scan diagnostics\n");
+        WQMAssertContains(text, WQM_APP_NAME @" scan diagnostics\n");
         WQMAssertContains(text, @"Time: 2026-12-15 09:41 (UTC+8)");
         WQMAssertContains(text, @"App: 0.7.2 (11) Release");
         WQMAssertContains(text, @"iOS: 27.0.1 (24A350)   Device: iPhone16,1");
@@ -106,11 +107,19 @@ int main(void)
         patchedEnv[@"AccessPatched"] = @YES;
         text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:patchedEnv
                                                          now:NSDate.date timeZone:shanghai];
+#ifdef HD_MANAGER
+        WQMAssert(![text containsString:@"worse_query:"], @"HD must ignore WQ-only metadata");
+#else
         WQMAssertContains(text, @"worse_query: patched in this iOS build\n");
+#endif
         patchedEnv[@"AccessPatched"] = @NO;
         text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:patchedEnv
                                                          now:NSDate.date timeZone:shanghai];
+#ifdef HD_MANAGER
+        WQMAssert(![text containsString:@"worse_query:"], @"HD must ignore WQ-only metadata");
+#else
         WQMAssertContains(text, @"worse_query: not patched\n");
+#endif
 
         // No attempt yet.
         text = [WQMScanDiagnosticsReport textWithEnumeration:@{} launchServices:@{} environment:environment

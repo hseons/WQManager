@@ -89,10 +89,12 @@ static NSString *WQMDiagPlural(NSNumber *number, NSString *one, NSString *many)
                       WQMDiagToken(env[@"Configuration"], @{@"Debug": @"Debug", @"Release": @"Release"}) ?: @"?"]];
     [lines addObject:[NSString stringWithFormat:@"iOS: %@ (%@)   Device: %@", WQMDiagShaped(env[@"OSVersion"], kWQMDiagVersion),
                       WQMDiagShaped(env[@"OSBuild"], kWQMDiagOSBuild), WQMDiagShaped(env[@"Hardware"], kWQMDiagHardware)]];
+#ifndef HD_MANAGER
     if (WQMDiagNumber(env[@"AccessPatched"])) {
         [lines addObject:[NSString stringWithFormat:@"worse_query: %@",
                           [env[@"AccessPatched"] boolValue] ? @"patched in this iOS build" : @"not patched"]];
     }
+#endif
     [lines addObject:[NSString stringWithFormat:@"Install location: %@", WQMDiagToken(env[@"InstallLocation"], @{
         @"standard": @"standard", @"inside-another-app": @"inside another app", @"simulator": @"simulator"}) ?: @"?"]];
     NSNumber *groups = WQMDiagNumber(env[@"AppGroupEntitlementCount"]);

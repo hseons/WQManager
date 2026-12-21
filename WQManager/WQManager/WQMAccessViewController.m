@@ -3,6 +3,7 @@
 #import "WQMAppCache.h"
 #import "WQMAppModel.h"
 #import "WQAccess.h"
+#import "WQMAccessPresentation.h"
 #import "WQMLanguageManager.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMTheme.h"
@@ -172,7 +173,7 @@
         if (!_environment) content.secondaryText = WQML(@"DETECTING", @"检测中");
         else if (row == 0) content.secondaryText = [NSString stringWithFormat:@"%@ · iOS %@ (%@)\n%@",
             _environment[@"Hardware"] ?: @"—", _environment[@"OSVersion"], _environment[@"OSBuild"] ?: @"—",
-            wq_worse_query_patched() ? WQML(@"ACCESS_SYSTEM_PATCHED", @"这个 iOS 版本已不允许读取其他 App 的数据")
+            WQMShowWQRestriction() ? WQML(@"ACCESS_SYSTEM_PATCHED", @"这个 iOS 版本已不允许读取其他 App 的数据")
             : [_environment[@"Simulator"] boolValue] ? WQML(@"ACCESS_SIMULATOR", @"模拟器 · 仅用于 UI／服务验证") : WQML(@"ACCESS_DEVICE_RUNTIME", @"真机 · 以本次观察结果为准")];
         else if (row == 1) content.secondaryText = ![_environment[@"SigningEntitlementsReadable"] boolValue]
             ? WQML(@"ACCESS_SIGNING_UNKNOWN", @"本次未取得完整签名权限信息；请以真机检查和实际目录访问结果为准。")
@@ -180,7 +181,11 @@
             ? WQML(@"ACCESS_GROUP_OK", @"签名包含 App Group，且共享目录可打开。")
             : [_environment[@"AppGroupEntitlementCount"] unsignedIntegerValue]
                 ? WQML(@"ACCESS_GROUP_UNREACHABLE", @"签名包含 App Group，但共享目录打开失败；请检查签名配置。")
+#ifdef HD_MANAGER
+                : WQML(@"ACCESS_GROUP_MISSING_HD", @"未检测到 App Group，{APP} 的分享导入收件箱不可用。");
+#else
                 : WQML(@"ACCESS_GROUP_MISSING", @"当前签名未保留 App Group；请保留该权限重新签名。它是 WQ 访问的前置条件。");
+#endif
         else if (row == 2) content.secondaryText = [NSString stringWithFormat:WQML(@"ACCESS_SIGNING_VALUES", @"开发调试权限：%@\n内嵌描述文件：%@"),
             [_environment[@"DevelopmentEntitlement"] boolValue] ? WQML(@"ACCESS_PRESENT", @"存在") : WQML(@"ACCESS_NOT_OBSERVED", @"未观察到"),
             [_environment[@"EmbeddedProfilePresent"] boolValue] ? WQML(@"ACCESS_PRESENT", @"存在") : WQML(@"ACCESS_NOT_OBSERVED", @"未观察到")];
@@ -217,7 +222,11 @@
         }
     } else {
         content.text = WQML(@"ACCESS_SCOPE_TITLE", @"App 数据容器 · 有限抽样");
+#ifdef HD_MANAGER
+        content.secondaryText = WQML(@"ACCESS_SCOPE_DETAIL_HD", @"每个目录最多检查 64 个直接条目，Documents／Library／tmp 各读取一个普通文件的最多 1 字节。空目录或未发现样本会标记未验证。\n\n共享 App Groups、扩展、系统容器和写入能力尚未验证。结果仅反映本次抽样。");
+#else
         content.secondaryText = WQML(@"ACCESS_SCOPE_DETAIL", @"每个目录最多检查 64 个直接条目，Documents／Library／tmp 各读取一个普通文件的最多 1 字节。空目录或未发现样本会标记未验证。\n\n共享 App Groups、扩展、系统容器和写入能力尚未验证。访问 token 沿用现有 WQ 流程，会临时使用工具自己的 App Group 缓存目录。");
+#endif
         content.image = [UIImage systemImageNamed:@"info.circle"];
     }
     cell.contentConfiguration = content;
@@ -280,7 +289,7 @@
     NSData *data = [_report redactedJSONData];
     if (!data) return;
     NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"WQManager-access-%@.json", NSUUID.UUID.UUIDString]]];
+        WQMAccessReportName(NSUUID.UUID)]];
     if (![data writeToURL:url options:NSDataWritingAtomic error:nil]) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"ACCESS_EXPORT", @"导出脱敏报告")
             message:WQML(@"ACCESS_EXPORT_FAILED", @"报告生成失败，请稍后重试。") preferredStyle:UIAlertControllerStyleAlert];

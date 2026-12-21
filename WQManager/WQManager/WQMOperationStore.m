@@ -1,3 +1,4 @@
+#import "WQMProjectLinks.h"
 #import "WQMOperationStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMBackupStorage.h"
@@ -411,7 +412,7 @@ static NSString *WQMCSVTimestamp(NSDate *date)
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.dateFormat = @"yyyyMMdd-HHmmss";
-    return [NSString stringWithFormat:@"WQManager-history-%@.csv", [formatter stringFromDate:date ?: NSDate.date]];
+    return [NSString stringWithFormat:WQM_REPOSITORY_NAME @"-history-%@.csv", [formatter stringFromDate:date ?: NSDate.date]];
 }
 
 @end

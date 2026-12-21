@@ -67,10 +67,15 @@ int main(void)
         WQMAssert([secondColumns[6] isEqualToString:@"0"], @"missing byte count should export as zero");
 
         NSString *name = [WQMOperationStore CSVExportFileNameForDate:day];
-        WQMAssert([name hasPrefix:@"WQManager-history-"], @"file name should be prefixed");
+#ifdef HD_MANAGER
+        NSString *product = @"HDManager";
+#else
+        NSString *product = @"WQManager";
+#endif
+        WQMAssert([name hasPrefix:[product stringByAppendingString:@"-history-"]], @"file name should be prefixed");
         WQMAssert([name hasSuffix:@".csv"], @"file name should end in .csv");
         NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:
-                                        @"^WQManager-history-\\d{8}-\\d{6}\\.csv$" options:0 error:nil];
+                                        [NSString stringWithFormat:@"^%@-history-\\d{8}-\\d{6}\\.csv$", product] options:0 error:nil];
         WQMAssert([pattern numberOfMatchesInString:name options:0
                                             range:NSMakeRange(0, name.length)] == 1,
                   [NSString stringWithFormat:@"file name should carry a timestamp, got: %@", name]);
