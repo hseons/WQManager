@@ -3,7 +3,7 @@
 <p align="center"><img src="../images/icon.png" width="120" alt="HDmanager icon"></p>
 
 <p align="center">
-  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.1-1 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
+  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.2 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
 </p>
 
 <p align="center"><strong>An open-source iOS app data manager, backup tool and per-app cache cleaner for iOS 16.0 and later, powered by hotd0g.</strong></p>
@@ -11,11 +11,11 @@
 <p align="center">
   <a href="README.zh-Hans.md">简体中文</a> ·
   <a href="SAFETY.md">Safety</a> ·
-  <a href="docs/IMPLEMENTATION.md">How it works</a> ·
-  <a href="docs/BUILDING.md">Building</a>
+  <a href="IMPLEMENTATION.md">How it works</a> ·
+  <a href="BUILDING.md">Building</a>
 </p>
 
-HDmanager is a separate project from [WQManager](https://github.com/hseons/WQManager). They share the interface and `.wqbackup` format, but **HDmanager uses hotd0g for container access**. The apps can be installed side by side; this repository builds HDmanager only.
+HDmanager and [WQManager](https://github.com/hseons/WQManager) are maintained in the same Xcode project. Each app has its own target, share extension and release history. Both can be installed side by side and use the same `.wqbackup` format.
 
 ## What it does
 

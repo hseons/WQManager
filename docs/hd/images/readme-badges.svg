@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="120" viewBox="0 0 1120 120" role="img" aria-labelledby="title desc">
   <title id="title">HDmanager release badges</title>
-  <desc id="desc">Version 0.7.1-1, iOS 16.0 and later, Objective-C with UIKit, GPLv3 license.</desc>
+  <desc id="desc">Version 0.7.2, iOS 16.0 and later, Objective-C with UIKit, GPLv3 license.</desc>
   <defs>
     <filter id="capsule-shadow" x="-8%" y="-28%" width="116%" height="170%">
       <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000" flood-opacity="0.16"/>
@@ -20,7 +20,7 @@
       <rect x="200" y="35" width="82" height="50" fill="#0b67b2"/>
     </g>
     <text x="150" y="68" fill="#fff">version</text>
-    <text x="241" y="68" fill="#fff">0.7.1-1</text>
+    <text x="241" y="68" fill="#fff">0.7.2</text>
 
     <!-- iOS -->
     <g clip-path="url(#badge-ios)">

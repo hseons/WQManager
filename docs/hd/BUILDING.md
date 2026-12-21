@@ -17,7 +17,7 @@
 | App Group (share inbox) | `group.mumu.wqmanager.hotd0g` |
 | Scheme | `HDManager` |
 | Deployment target | `16.0` |
-| Marketing version | `0.7.1-1` (build `11`) |
+| Marketing version | `0.7.2` (build `12`) |
 
 If you fork the project, change the bundle identifiers and both entitlements
 templates to your own values. Keep the extension bundle id prefixed with the
@@ -163,7 +163,7 @@ dSYM is written either way, so crash logs still symbolicate.
 scripts/check_release.sh dist/HDmanager-<marketing-version>.ipa
 ```
 
-The release check shared with WQManager (see [docs/BUILDING.md](../BUILDING.md))
+The release check shared with WQManager
 recognises HD Manager by its bundle identifier and checks it against the
 `HDManager` and `HDManagerShare` targets: bundle identifiers, version, build,
 minimum iOS 16.0, the entitlements in `WQManager/WQManager/HD/HDManager.entitlements`

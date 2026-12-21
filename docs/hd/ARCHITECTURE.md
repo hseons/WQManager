@@ -1,7 +1,7 @@
 # Architecture
 
-This document describes how WQManager is put together, the guarantees it tries
-to provide, and where the sharp edges are.
+This guide covers the shared architecture of HD Manager and WQManager.
+For product-specific differences, see [HD implementation notes](IMPLEMENTATION.md).
 
 ## Goals and non-goals
 
@@ -109,7 +109,7 @@ file is removed after the share sheet finishes. Other container categories and
 write capability are explicitly untested. Simulator fixtures are marked as
 synthetic and do not establish device compatibility.
 
-The app and share extension display version `0.7.0` (build `8`). Update checks
+The `HDManager` app and `HDManagerShare` extension use version `0.7.2` (build `12`). Update checks
 compare `WQMReleaseVersion` with the GitHub release tag. See
 [Building](BUILDING.md#identifiers-used-by-this-repository) for version metadata.
 

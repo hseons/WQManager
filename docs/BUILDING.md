@@ -1,5 +1,23 @@
 # Building and running WQManager
 
+The project builds two independent app/extension pairs. This guide covers
+`WQManager` and `WQManagerShare`. For `HDManager` and `HDManagerShare`
+(0.7.2, build 12, iOS 16+), see the [HD build guide](hd/BUILDING.md).
+
+## Validate documentation
+
+From the repository root, run `python3 scripts/export_hd_docs.py --check` to
+validate local links without writing files. To read the HD documentation with
+its release layout, use an empty directory outside the checkout:
+
+```sh
+out=$(mktemp -d "${TMPDIR%/}/hd-docs.XXXXXX")
+python3 scripts/export_hd_docs.py --output "$out"
+```
+
+This exports documentation, cited design notes, the license and local images
+only. No project files, app binaries or remote operations are involved.
+
 ## Requirements
 
 - macOS with Xcode **27.2** and its iOS 27.2 SDK for the documented local build.
@@ -17,7 +35,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.7.0` (build `8`, release revision `0.7.0`) |
+| Marketing version | `0.7.2` (build `11`, release revision `0.7.2`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -114,8 +132,8 @@ App Group access based on that string — so the recycle bin, the share inbox an
 the shared-container browser keep using the container the shipping build expects.
 
 ```sh
-scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa            # defaults to group.mumu.wqmanager
-scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa group.you.own
+scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa group.you.own
 scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 

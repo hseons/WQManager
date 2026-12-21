@@ -15,6 +15,8 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 run('git', 'diff', '--check')
+run('python3', 'scripts/export_hd_docs.py', '--check')
+run('python3', 'tests/test_export_hd_docs.py')
 run('bash', '-n', 'tests/run_tests.sh')
 run('bash', '-n', 'tests/UI/run_ui_tests.sh')
 run('ruby', '-c', 'tests/prepare_ci_project.rb')
@@ -79,6 +81,16 @@ assert set(targets) == {name for name in APPS} | {app[0] for app in APPS.values(
 for name, (share, bundle, ios, display, scheme, group, entitlements, share_entitlements, info, share_info) in APPS.items():
     app, extension = targets[name], targets[share]
     hd = name == 'HDManager'
+    for field in ('MARKETING_VERSION', 'CURRENT_PROJECT_VERSION'):
+        assert app[field] == extension[field], f'{name}/{share}: {field} mismatch'
+    assert plist(info)['WQMReleaseVersion'] == '$(MARKETING_VERSION)', name
+    assert f"## [{app['MARKETING_VERSION']}] — " in (ROOT / ('docs/hd' if hd else '') / 'CHANGELOG.md').read_text(), name
+    if hd:
+        badge = (ROOT / 'docs/hd/images/readme-badges.svg').read_text()
+        version = app['MARKETING_VERSION']
+        assert f'>{version}</text>' in badge and f'Version {version},' in badge, 'HD version badge'
+        for readme in (ROOT / 'docs/hd').glob('README*.md'):
+            assert f'alt="version {version} ' in readme.read_text(), readme
     for settings in (app, extension):
         assert settings['IPHONEOS_DEPLOYMENT_TARGET'] == ios, name
         assert ('HD_MANAGER=1' in settings.get('GCC_PREPROCESSOR_DEFINITIONS', [])) == hd, name

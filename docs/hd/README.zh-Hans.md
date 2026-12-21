@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.1-1 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
+  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.2 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
 </p>
 
 <p align="center">
@@ -15,10 +15,10 @@
 <p align="center">
   <a href="README.md">English</a>
   &nbsp;·&nbsp;
-  <a href="docs/IMPLEMENTATION.md">实现说明</a> ·
+  <a href="IMPLEMENTATION.md">实现说明</a> ·
   <a href="SAFETY.md">安全</a> ·
   <a href="DISCLAIMER.md">免责声明</a> ·
-  <a href="docs/BUILDING.md">构建</a>
+  <a href="BUILDING.md">构建</a>
 </p>
 
 > HDmanager 与 Apple 无关。它能读取其他 App 的容器，完全依赖
@@ -30,8 +30,7 @@
 
 ## 这是什么
 
-HDmanager 是一款独立维护的 iOS App 数据管理工具，访问层只使用 hotd0g，
-不依赖 WQManager 运行。本仓库只构建 HDmanager；两个 App 可以共存，沿用 `.wqbackup` 格式并备份互读。
+HDmanager 和 WQManager 在同一个 Xcode 工程中维护，各有独立的主程序、分享扩展和发布版本。两个 App 可以单独安装或共存，使用相同的 `.wqbackup` 备份格式。
 
 | | HDmanager | WQManager |
 |---|---|---|
@@ -115,7 +114,7 @@ HDmanager-0.7.1-1.ipa.sha256
 HDmanager-0.7.1-1-dSYM.zip
 ```
 
-`-dSYM.zip` 内含 `HDManager.app.dSYM` 和分享扩展的 `WQManagerShare.appex.dSYM`，
+`-dSYM.zip` 内含 `HDManager.app.dSYM` 和分享扩展的 `HDManagerShare.appex.dSYM`，
 用于崩溃符号化。
 
 ## 安装
@@ -229,7 +228,7 @@ xcodebuild -project WQManager/WQManager.xcodeproj \
 1. 把 HDManager.entitlements 的 TEAM_ID 替换成参数
 2. ldid -S 签主 App 和扩展，扩展使用自己的 app id
 3. 打包 app 为 IPA，写 .sha256
-4. 打包 HDManager.app.dSYM 和 WQManagerShare.appex.dSYM 为 -dSYM.zip
+4. 打包 HDManager.app.dSYM 和 HDManagerShare.appex.dSYM 为 -dSYM.zip
 ```
 
 产物：

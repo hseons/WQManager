@@ -102,8 +102,8 @@ iOS 26   glassButtonConfiguration / prominentGlassButtonConfiguration
 
 ## 与 WQManager 的关系
 
-界面、备份格式、恢复校验和清理规则沿用 WQManager 的既有设计，但 HDmanager
-在独立仓库维护、构建和发布。本仓库只构建 HDManager target；访问层在编译期选择
+HDmanager 与 WQManager 在同一工程维护，共享界面、备份格式、恢复校验和清理规则。
+HDManager 和 HDManagerShare 是独立的产品目标，版本与 WQManager 分别管理。HD 的访问层在编译期选择
 hotd0g，不会运行时回落到 worse_query：
 
 ```text
