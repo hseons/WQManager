@@ -27,6 +27,6 @@ Check iOS 16/17 layout, share import and return, both languages and appearances,
 - `HDmanager-0.7.2.ipa` — 0.7.2 (build 14), ldid-signed (Team `7CWD652HZ9`), App Group `group.mumu.wqmanager.hotd0g`
 - `HDmanager-0.7.2.ipa.sha256` — `48fbf1ef3426a0114d0883d4b492c12cf6441d27c0545258b13ea112b9fae6fb`
 - `HDmanager-0.7.2-dSYM.zip` — debug symbols
-- `WQManager-0.7.2.ipa` — 0.7.2 (build 11), ldid-signed, App Group `group.mumu.wqmanager`
+- `WQManager-0.7.2.ipa` — 0.7.2 (build 12), ldid-signed, App Group `group.mumu.wqmanager`
 - `WQManager-0.7.2.ipa.sha256` — `f4c16c60ef6d396490592632603fa78d377f1b661e6f5f3ac313f627c0ada6af`
 - `WQManager-0.7.2-dSYM.zip` — debug symbols
