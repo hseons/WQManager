@@ -1,6 +1,6 @@
 # WQManager 0.7.2
 
-发布日期：2026-12-22 · 构建 11 · iOS 26.0 起
+发布日期：2026-12-22 · 构建 12 · iOS 26.0 起
 
 ## 空间透镜
 
@@ -19,6 +19,8 @@
 
 - 扫描失败、项目受限和保留旧索引时，区分系统限制与一般刷新失败。
 - 开启「减弱动态效果」时，长任务的顶部提示不再被灵动岛挡住。
+- iOS 27.3.1 上按最新 LaunchServices 名称库布局读取 App 名称，直接列 App 容器时同样生效；扫描诊断新增名称库信息，工具菜单可复制诊断。
+- HDManager 在 LiveContainer 访客环境下修复 hotd0g 连接和容器枚举，扫描诊断会记录失败原因。
 
 ## 升级须知
 
@@ -30,11 +32,11 @@
 
 ## 发布资产
 
-- `WQManager-0.7.2.ipa`：0.7.2（构建 11），ldid 签名，App Group `group.mumu.wqmanager`
-- `WQManager-0.7.2.ipa.sha256`：`df15fd5bbc556e5c44e2f772e489532a4fd4675150a6d1abebdc7d2e273e8eb7`
+- `WQManager-0.7.2.ipa`：0.7.2（构建 12），ldid 签名，App Group `group.mumu.wqmanager`
+- `WQManager-0.7.2.ipa.sha256`：`f4c16c60ef6d396490592632603fa78d377f1b661e6f5f3ac313f627c0ada6af`
 - `WQManager-0.7.2-dSYM.zip`：调试符号
-- `HDmanager-0.7.2.ipa`：0.7.2（构建 13），ldid 签名（Team `7CWD652HZ9`），App Group `group.mumu.wqmanager.hotd0g`
-- `HDmanager-0.7.2.ipa.sha256`：`7ba8e79392afe786cddc45843f6172e45da3f2d1f065f3c15bcf7e7afe0afa81`
+- `HDmanager-0.7.2.ipa`：0.7.2（构建 14），ldid 签名（Team `7CWD652HZ9`），App Group `group.mumu.wqmanager.hotd0g`
+- `HDmanager-0.7.2.ipa.sha256`：`48fbf1ef3426a0114d0883d4b492c12cf6441d27c0545258b13ea112b9fae6fb`
 - `HDmanager-0.7.2-dSYM.zip`：调试符号
 
 构建验证：`tests/check_project.py`、Release 构建、签名与包信息检查通过；`tests/run_tests.sh` 的备份恢复集成测试在本机沙盒环境下失败，其余测试通过。

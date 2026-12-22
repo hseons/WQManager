@@ -51,4 +51,34 @@ NSString *hd_issue_token(NSString *path, NSString *extensionClass);
 int64_t hd_consume_token(NSString *token);
 void hd_release_token(int64_t handle);
 
+
+typedef NS_ENUM(NSInteger, WQHotdogCarrierState) {
+    WQHotdogCarrierMissing = 0,
+    WQHotdogCarrierUnchecked,
+    WQHotdogCarrierReady,
+};
+static inline WQHotdogCarrierState WQHotdogCarrierStateFrom(BOOL validated, BOOL fullSearchFailed, BOOL mobileDocumentsHasEntries)
+{
+    if (validated) return WQHotdogCarrierReady;
+    if (fullSearchFailed) return WQHotdogCarrierMissing;
+    return mobileDocumentsHasEntries ? WQHotdogCarrierUnchecked : WQHotdogCarrierMissing;
+}
+static inline BOOL WQHotdogPlainBookmarkAvailableForVersion(NSInteger major) { return major < 18; }
+
+typedef NS_ENUM(NSInteger, WQHotdogServiceState) {
+    WQHotdogServiceAnswering,
+    WQHotdogServiceNotRunning,
+    WQHotdogServiceNotAnswering,
+    WQHotdogServiceRefusing,
+    WQHotdogServiceUnknown,
+};
+
+// Latest WQFiles hotd0g API (also defined in Hotd0gShim.m).
+int64_t wq_hotdog_token(NSString *path);
+BOOL wq_hotdog_supports(NSString *path);
+BOOL wq_hotdog_available(void);
+NSString *wq_hotdog_status(void);
+BOOL wq_hotdog_plain_bookmark_available(void);
+void wq_hotdog_reset(void);
+
 #endif /* Hotd0gShim_h */

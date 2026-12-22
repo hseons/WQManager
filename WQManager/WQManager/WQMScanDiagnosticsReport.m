@@ -100,6 +100,20 @@ static NSString *WQMDiagPlural(NSNumber *number, NSString *one, NSString *many)
     NSNumber *groups = WQMDiagNumber(env[@"AppGroupEntitlementCount"]);
     [lines addObject:[NSString stringWithFormat:@"App Group: entitled %@, usable %@",
                       WQMDiagCount(groups), WQMDiagYesNo(env[@"UsableAppGroup"])]];
+#ifdef HD_MANAGER
+    if (env[@"NamesOutcome"]) {
+        [lines addObject:[NSString stringWithFormat:@"App names: %@, loaded %@, display %@, bundle %@",
+                          WQMDiagShaped(env[@"NamesOutcome"], @"[a-z-]{1,24}") ?: @"?",
+                          WQMDiagYesNo(env[@"NamesLoaded"]),
+                          WQMDiagCount(WQMDiagNumber(env[@"NamesDisplayCount"])),
+                          WQMDiagCount(WQMDiagNumber(env[@"NamesBundleCount"]))]];
+        [lines addObject:[NSString stringWithFormat:@"Name store: source %@, locate %@, cached %@, miss %@",
+                          WQMDiagShaped(env[@"NamesStoreSource"], @"[a-z-]{1,24}") ?: @"?",
+                          WQMDiagShaped(env[@"NamesLocate"], @"[a-zA-Z0-9._-]{1,80}") ?: @"?",
+                          WQMDiagYesNo(env[@"NamesCachedPath"]),
+                          WQMDiagYesNo(env[@"NamesMissMarker"])]];
+    }
+#endif
 
     if (!e.count) {
         [lines addObject:@""];

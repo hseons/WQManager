@@ -408,7 +408,12 @@ static dispatch_queue_t WQMScanQueue(void)
         report(WQML(@"SCAN_READING_NAMES", @"正在读取 App 名称…"));
         WQM_PERF_RESTART(perfStage);
         BOOL namesWereLoaded = wq_display_names_loaded();
-        if (!namesWereLoaded) wq_load_display_names();
+        if (!namesWereLoaded) {
+            // A scan that failed before the LaunchServices store location was
+            // known leaves a day-long miss marker; every new scan retries once.
+            wq_display_names_reset_miss();
+            wq_load_display_names();
+        }
         WQM_PERF_END(perfStage, @"apps.names", @"%@", namesWereLoaded ? @"already loaded" : @"loaded now");
         (void)namesWereLoaded;
         WQM_PERF_RESTART(perfStage);

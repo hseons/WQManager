@@ -183,6 +183,14 @@ NSString *_Nullable wq_container_label(NSString *dir);
 // equal by path.
 NSDictionary<NSString *, NSString *> *_Nullable wq_app_group_container_map(void);
 
+// Internal daemon data containers reported by the container manager. Read-only,
+// needs no per-path grant; used to find the LaunchServices name database when
+// the app list comes from a direct container listing.
+NSArray<NSString *> *_Nullable wq_internal_daemon_containers(void);
+/// Finds the LaunchServices database by scanning the newest volume object ids.
+/// Works where the daemon container's Caches folder cannot be listed.
+NSString *_Nullable wq_locate_ls_store(void);
+
 // Best-effort check through FrontBoardServices. Returns 0 when the private API
 // is unavailable, so callers must treat 0 as "unknown", not "not running".
 int wq_process_id_for_bundle(NSString *bundleID);

@@ -536,35 +536,11 @@ BOOL wq_grant(NSString *path)
 // bookmark resolve against siriactionsd.
 static int64_t wq_hotd0g_grant(NSString *path, BOOL *tried) {
     if (tried) *tried = NO;
-    static BOOL unavailable = NO;
-    if (unavailable) return -20;
-    NSDictionary *r;
-    if ([path hasPrefix:@"/private/var/mobile/Containers"] ||
-        [path hasPrefix:@"/private/var/mobile/Media"] ||
-        [path hasPrefix:@"/private/var/mobile/Library"]) {
-        r = hd_photos_grant(path);
-        // Older builds can expose Library through a normal bookmark even when
-        // the PhotosFileProvider route is refused.
-        if (![r[@"ok"] boolValue] && [path hasPrefix:@"/private/var/mobile/Library"]) {
-            r = hd_grant(path);
-        }
-    } else {
-        r = hd_grant(path);
-    }
+    if (!wq_hotdog_supports(path)) return -20;
+    int64_t handle = wq_hotdog_token(path);
     if (tried) *tried = YES;
-    if (![r[@"ok"] boolValue]) {
-        // Only a connection-level failure disables hotd0g for the rest of
-        // this run; a single path that cannot be granted is not enough.
-        NSString *stage = [r[@"stage"] isKindOfClass:NSString.class] ? r[@"stage"] : nil;
-        NSString *error = [r[@"error"] isKindOfClass:NSString.class] ? r[@"error"] : nil;
-        BOOL connectionFailed = [stage isEqualToString:@"connect"] ||
-            [stage isEqualToString:@"timeout"] ||
-            [r[@"control"] isKindOfClass:NSString.class] ||
-            [error hasPrefix:@"XPC connect failed"];
-        if (connectionFailed) unavailable = YES;
-        return -21;
-    }
-    return [r[@"handle"] longLongValue];
+    if (handle < 0) wq_log(@"grant: hotd0g could not grant %@ (%@)", path, wq_hotdog_status());
+    return handle;
 }
 #endif
 
@@ -1389,7 +1365,46 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *wq_mcm_list_containers(N
     return result;
 }
 
-// Samples ids across the volume. On some releases fsgetpath resolves only the
+static NSDictionary<NSString *, NSString *> *wq_container_identifier_map(void);
+
+// Container-manager list of InternalDaemon data containers, for locating the
+// LaunchServices name database without a full inode scan.
+NSArray<NSString *> *wq_internal_daemon_containers(void)
+{
+    NSArray<NSString *> *roots = wq_shared_scan_roots();
+    NSString *base = roots[2];
+    NSArray<NSString *> *daemons = nil;
+#ifdef HD_MANAGER
+    // The app listing's direct path above does not require a token first:
+    // inside LiveContainer the process can list the container parent without
+    // one, while every per-container grant fails. Requiring a grant here kept
+    // the LaunchServices database undiscovered, so every row stayed unnamed.
+    daemons = WQDirectContainerList(base, nil);
+    int directError = daemons ? 0 : errno;
+    BOOL borrowedDaemonGrant = NO;
+    if (!daemons && wq_is_denied(directError) && wq_grant_acquire(base)) {
+        borrowedDaemonGrant = YES;
+        errno = 0;
+        daemons = WQDirectContainerList(base, nil);
+    }
+    if (borrowedDaemonGrant) wq_grant_release(base);
+    wq_log(@"names: direct daemon container listing returned %lu", (unsigned long)daemons.count);
+#endif
+    if (!daemons.count) {
+        NSString *summary = nil;
+        NSDictionary<NSString *, NSArray<NSString *> *> *listed = wq_mcm_list_containers(roots, &summary);
+        daemons = listed[roots[2]];
+        wq_log(@"names: %@", summary ?: @"container manager returned no daemon list");
+    }
+    NSDictionary<NSString *, NSString *> *labels = wq_container_identifier_map();
+    NSMutableArray<NSString *> *lsd = [NSMutableArray new];
+    for (NSString *container in daemons) {
+        NSString *label = labels[WQCanonicalVarPath(container)];
+        if ([label containsString:@".lsd"] || [label isEqualToString:@"lsd"]) [lsd addObject:container];
+    }
+    return lsd.count ? lsd : daemons;
+}
+
 // caller's own files; then a full scan takes minutes and finds nothing.
 static BOOL wq_fsgetpath_sees_others(fsid_t fsid, int64_t maxInode, double *idsPerSecond)
 {
@@ -1600,6 +1615,15 @@ static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t
     if (checkedOut) *checkedOut = done;
     if (timedOutOut) *timedOutOut = timedOut && !found;
     return found;
+}
+
+NSString *wq_locate_ls_store(void)
+{
+    struct statfs sfs = {0};
+    if (statfs("/private/var/mobile", &sfs) != 0 && statfs("/private/var", &sfs) != 0) return nil;
+    int64_t maxInode = wq_volume_max_inode(sfs.f_fsid, NULL);
+    if (maxInode <= 0) return nil;
+    return wq_scan_for_ls_store(sfs.f_fsid, maxInode, QOS_CLASS_USER_INITIATED, nil, NULL, NULL);
 }
 
 // The LaunchServices database keeps containers of earlier installs that no
@@ -2607,6 +2631,11 @@ NSString *wq_container_label(NSString *dir)
             buf[len] = 0;
             return [NSString stringWithUTF8String:buf];
         }
+        // iOS 27.2+: the identity attribute ("identifier: <id>" among others).
+        char identity[2048];
+        ssize_t n = getxattr(dir.fileSystemRepresentation, "com.apple.containermanager.identity", identity, sizeof(identity), 0, 0);
+        NSString *fromIdentity = n > 0 ? WQIdentityAttributeIdentifier([NSData dataWithBytes:identity length:(NSUInteger)n]) : nil;
+        if (fromIdentity.length) return fromIdentity;
     }
     // Prefer the container-manager query over the metadata plist: it needs no
     // file permission and can also label containers whose plist is root-only.

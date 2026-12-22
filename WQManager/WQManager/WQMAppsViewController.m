@@ -1166,6 +1166,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [UIAction actionWithTitle:WQML(@"APP_TOOL_SEARCH_FILES", @"搜文件") image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *action) { [weakSelf showGlobalSearch]; }],
         [UIAction actionWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") image:[UIImage systemImageNamed:@"square.stack.3d.up"] identifier:nil handler:^(UIAction *action) { [weakSelf showBackupQueue]; }],
         [UIAction actionWithTitle:WQML(@"APP_TOOL_SHARED_DATA", @"共享数据") image:[UIImage systemImageNamed:@"shippingbox"] identifier:nil handler:^(UIAction *action) { [weakSelf showContainers]; }],
+        [UIAction actionWithTitle:WQML(@"SCAN_DIAG_COPY", @"复制诊断信息") image:[UIImage systemImageNamed:@"doc.on.clipboard"] identifier:nil handler:^(UIAction *action) { [weakSelf copyScanDiagnostics]; }],
     ]];
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray new];
     if (_growthApp && _growthAmount > 0) {
@@ -1373,6 +1374,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     for (NSString *key in @[@"OSVersion", @"OSBuild", @"Hardware", @"AppVersion", @"AppBuild",
                             @"AppGroupEntitlementCount", @"UsableAppGroup"])
         if (system[key]) environment[key] = system[key];
+#ifdef HD_MANAGER
+    [environment addEntriesFromDictionary:wq_display_names_diagnostics() ?: @{}];
+#endif
 #if DEBUG
     environment[@"Configuration"] = @"Debug";
 #else

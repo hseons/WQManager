@@ -13,6 +13,7 @@ All notable changes to HDmanager are documented here.
 ### 修复
 
 - 在 LiveContainer 等无法连接 hotd0g 服务的环境里，访问层回落到 worse_query（仅限未修补该技术的 iOS 版本）；直接列 App 容器失败时改用标准枚举路径（LaunchServices 数据库 + 按容器授权），不再中止扫描；扫描诊断会记录失败原因。
+- iOS 27.3.1 上按最新 LaunchServices 名称库布局读取 App 名称，直接列 App 容器时同样生效；扫描诊断新增名称库信息，工具菜单可复制诊断。
 - 访问能力、扫描状态和诊断报告不再用 WQ 专属的系统限制解释 HD 的结果。刷新失败时保留上次索引。
 - 访问报告和历史记录的导出文件名、致谢页维护者的项目名改用 HDManager。
 - 开启「减弱动态效果」时，顶部进度提示不再被灵动岛遮挡。
