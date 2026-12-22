@@ -1,6 +1,6 @@
 # WQManager 0.7.2
 
-发布说明草稿 · 未发布 · 构建 11 · iOS 26.0 起
+发布日期：2026-12-22 · 构建 11 · iOS 26.0 起
 
 ## 空间透镜
 
@@ -27,3 +27,14 @@
 ## 发布前还要做的
 
 真机核对分享导入、双语与外观、超大备份和列表滚动。记录扫描首屏、完整列表耗时及取消响应。模拟器结果不能代替真机验证。
+
+## 发布资产
+
+- `WQManager-0.7.2.ipa`：0.7.2（构建 11），ldid 签名，App Group `group.mumu.wqmanager`
+- `WQManager-0.7.2.ipa.sha256`：`df15fd5bbc556e5c44e2f772e489532a4fd4675150a6d1abebdc7d2e273e8eb7`
+- `WQManager-0.7.2-dSYM.zip`：调试符号
+- `HDmanager-0.7.2.ipa`：0.7.2（构建 13），ldid 签名（Team `7CWD652HZ9`），App Group `group.mumu.wqmanager.hotd0g`
+- `HDmanager-0.7.2.ipa.sha256`：`7ba8e79392afe786cddc45843f6172e45da3f2d1f065f3c15bcf7e7afe0afa81`
+- `HDmanager-0.7.2-dSYM.zip`：调试符号
+
+构建验证：`tests/check_project.py`、Release 构建、签名与包信息检查通过；`tests/run_tests.sh` 的备份恢复集成测试在本机沙盒环境下失败，其余测试通过。

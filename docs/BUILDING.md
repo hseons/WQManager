@@ -2,7 +2,7 @@
 
 The project builds two independent app/extension pairs. This guide covers
 `WQManager` and `WQManagerShare`. For `HDManager` and `HDManagerShare`
-(0.7.2, build 12, iOS 16+), see the [HD build guide](hd/BUILDING.md).
+(0.7.2, build 13, iOS 16+), see the [HD build guide](hd/BUILDING.md).
 
 ## Validate documentation
 

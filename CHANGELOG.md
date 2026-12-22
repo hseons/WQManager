@@ -7,7 +7,7 @@ semantic versioning once it reaches 1.0.
 This file covers WQManager. HD Manager, built from the same project, keeps its
 own log in [docs/hd/CHANGELOG.md](docs/hd/CHANGELOG.md).
 
-## [0.7.2] — 未发布
+## [0.7.2] — 2026-12-22
 
 ### 新增
 

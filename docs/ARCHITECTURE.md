@@ -6,8 +6,8 @@ to provide, and where the sharp edges are.
 ## Products and shared code
 
 The project pairs `WQManager` with `WQManagerShare` (iOS 26+, build 11) and
-`HDManager` with `HDManagerShare` (iOS 16+, build 12). Both are at 0.7.2 in
-this development tree. Each pair has its own identity, resources and release
+`HDManager` with `HDManagerShare` (iOS 16+, build 13). Both are at 0.7.2 in
+this release tree. Each pair has its own identity, resources and release
 history. The products share the UI and backup format, not their data stores.
 `HD_MANAGER` selects HD-specific presentation; WQ-only explanations are not
 part of HD scan results. See the [HD overview](hd/README.md).
