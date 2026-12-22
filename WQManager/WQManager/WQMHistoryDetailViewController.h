@@ -47,12 +47,13 @@ NS_INLINE BOOL WQMHistoryDetailErrorMentionsAccess(NSString * _Nullable errorMes
     return NO;
 }
 
-/// 推导动作列表。`backupAvailable` / `safetyBackupAvailable` 由调用方用
-/// WQMBackupStore 的清单检查算出来（备份目录可能已被用户删掉）。
+/// 推导动作列表（含回收站会话存活状态）。`backupAvailable` / `safetyBackupAvailable` 由调用方用
+/// WQMBackupStore 的清单检查算出来；`trashAvailable` 表示记录关联的回收站会话是否仍有未清空文件。
 /// 返回空数组表示这一类记录没有可继续做的事，页面上整块隐藏。
-NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationRecord * _Nullable record,
-                                                               BOOL backupAvailable,
-                                                               BOOL safetyBackupAvailable)
+NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecordWithTrash(WQMOperationRecord * _Nullable record,
+                                                                         BOOL backupAvailable,
+                                                                         BOOL safetyBackupAvailable,
+                                                                         BOOL trashAvailable)
 {
     if (!record) return @[];
     NSMutableArray<NSNumber *> *actions = [NSMutableArray array];
@@ -72,6 +73,9 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
             // 连对象都找不到时，唯一有意义的是把错误原文交给用户。
             [actions addObject:@(WQMHistoryDetailActionCopyError)];
         }
+        if (record.trashSessionPaths.count > 0 && trashAvailable) {
+            [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
+        }
         if (record.errorMessage.length &&
             ![actions containsObject:@(WQMHistoryDetailActionCopyError)]) {
             [actions addObject:@(WQMHistoryDetailActionCopyError)];
@@ -82,7 +86,15 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
         return actions;
     }
 
-    // 还在跑、或被用户取消：没有稳定的结果对象可指向，等状态落定再说。
+    // 被用户取消但已产生回收站替换会话：仍允许用户从详情直达回收站查看旧文件。
+    if (record.status == WQMOperationStatusCancelled) {
+        if (record.trashSessionPaths.count > 0 && trashAvailable) {
+            [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
+        }
+        return actions;
+    }
+
+    // 还在跑：没有稳定的结果对象可指向，等状态落定再说。
     if (record.status != WQMOperationStatusSuccess) return actions;
 
     switch (record.kind) {
@@ -103,12 +115,19 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
             [actions addObject:@(WQMHistoryDetailActionOpenApp)];
             break;
         case WQMOperationKindDeleteFiles:
-            [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
+            if (record.trashSessionPaths.count == 0 || trashAvailable) {
+                [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
+            }
             break;
         case WQMOperationKindRestoreFiles:
+            [actions addObject:@(WQMHistoryDetailActionOpenFiles)];
+            break;
         case WQMOperationKindMoveFiles:
         case WQMOperationKindCopyFiles:
             [actions addObject:@(WQMHistoryDetailActionOpenFiles)];
+            if (record.trashSessionPaths.count > 0 && trashAvailable) {
+                [actions addObject:@(WQMHistoryDetailActionOpenTrash)];
+            }
             break;
         case WQMOperationKindCleanCache:
             [actions addObject:@(WQMHistoryDetailActionOpenCleaner)];
@@ -120,6 +139,14 @@ NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationReco
             break;
     }
     return actions;
+}
+
+/// 兼容旧签名的动作推导（默认认为关联回收站会话可用）。
+NS_INLINE NSArray<NSNumber *> *WQMHistoryDetailActionsForRecord(WQMOperationRecord * _Nullable record,
+                                                               BOOL backupAvailable,
+                                                               BOOL safetyBackupAvailable)
+{
+    return WQMHistoryDetailActionsForRecordWithTrash(record, backupAvailable, safetyBackupAvailable, YES);
 }
 
 /// 备份类记录成功、但备份目录已经不在：页面上要明确写「备份已删除」，
@@ -141,6 +168,13 @@ NS_INLINE BOOL WQMHistoryDetailSafetyBackupIsGone(WQMOperationRecord * _Nullable
                        record.kind == WQMOperationKindRollback ||
                        record.kind == WQMOperationKindRecovery;
     return restoreKind && record.safetyBackupPath.length > 0 && !safetyBackupAvailable;
+}
+
+/// 记录关联的回收站会话已全部清空或还原。
+NS_INLINE BOOL WQMHistoryDetailTrashIsGone(WQMOperationRecord * _Nullable record, BOOL trashAvailable)
+{
+    if (!record || record.status == WQMOperationStatusRunning) return NO;
+    return record.trashSessionPaths.count > 0 && !trashAvailable;
 }
 
 #if TARGET_OS_IPHONE

@@ -33,6 +33,11 @@ NS_ASSUME_NONNULL_BEGIN
 @interface WQMLoadController : NSObject
 
 @property (nonatomic, readonly) WQMLoadPlan *plan;
+/// Optional cancellation check polled during critical thermal waits so callers
+/// do not hang waiting for cooldown after the user cancels.
+@property (nonatomic, copy, nullable) BOOL (^shouldStop)(void);
+/// Called when entering (`YES`) or leaving (`NO`) a critical thermal cooldown wait.
+@property (nonatomic, copy, nullable) void (^thermalPauseHandler)(BOOL paused);
 
 /// Injectable clock, sleep and thermal source keep the pacing logic testable.
 - (instancetype)initWithPlan:(WQMLoadPlan *)plan

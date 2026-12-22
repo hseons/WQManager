@@ -181,6 +181,48 @@ for EXT in "${EXTENSIONS[@]+"${EXTENSIONS[@]}"}"; do
   expect "minimum iOS" "$(plist "$EXT" MinimumOSVersion)" "$MINIMUM"
 done
 
+# ---------------------------------------------------------------- 2b. required resources
+echo "==> required resources ($(basename "$APP"))"
+REQUIRED_RESOURCES=(
+  "DISCLAIMER.md"
+  "DISCLAIMER_zh-Hans.md"
+  "SAFETY.md"
+  "SAFETY_zh-Hans.md"
+  "THIRD_PARTY_NOTICES.md"
+  "THIRD_PARTY_NOTICES_zh-Hans.md"
+  "LICENSE.md"
+  "Assets.car"
+  "en.lproj/Localizable.strings"
+  "zh-Hans.lproj/Localizable.strings"
+  "en.lproj/InfoPlist.strings"
+  "zh-Hans.lproj/InfoPlist.strings"
+)
+MISSING_RESOURCES=0
+for RES in "${REQUIRED_RESOURCES[@]}"; do
+  if [[ -s "$APP/$RES" ]]; then
+    :
+  else
+    fail "missing or empty resource: $RES"
+    MISSING_RESOURCES=$((MISSING_RESOURCES + 1))
+  fi
+done
+if [[ $MISSING_RESOURCES -eq 0 ]]; then
+  pass "all ${#REQUIRED_RESOURCES[@]} required resources present"
+fi
+if [[ "$APP_TARGET" == "HDManager" && -f "$APP/DISCLAIMER.md" ]]; then
+  if grep -qiE 'HDmanager|HD Manager' "$APP/DISCLAIMER.md"; then
+    pass "DISCLAIMER.md matches HDManager"
+  else
+    fail "DISCLAIMER.md does not identify HDManager (wrong target resources?)"
+  fi
+elif [[ "$APP_TARGET" == "WQManager" && -f "$APP/DISCLAIMER.md" ]]; then
+  if grep -q 'WQManager' "$APP/DISCLAIMER.md"; then
+    pass "DISCLAIMER.md matches WQManager"
+  else
+    fail "DISCLAIMER.md does not identify WQManager (wrong target resources?)"
+  fi
+fi
+
 # ---------------------------------------------------------------- 3. entitlements
 signed_entitlements() {   # the XML a binary was signed with, or nothing
   if command -v ldid >/dev/null && ldid -e "$1" > "$WORK/ldid.plist" 2>/dev/null && grep -q '<plist' "$WORK/ldid.plist"; then
@@ -281,5 +323,8 @@ echo
 if [[ $FAILURES -gt 0 ]]; then
   echo "==> $FAILURES check(s) failed: do not publish this build"
   exit 1
+fi
+if [[ -f "$INPUT" ]]; then
+  echo "==> artifact digest: $(shasum -a 256 "$INPUT" | awk '{print $1}') ($(stat -f%z "$INPUT") bytes)"
 fi
 echo "==> all checks passed: $(basename "$APP") $VERSION ($BUILD)"

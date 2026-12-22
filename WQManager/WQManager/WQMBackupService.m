@@ -234,6 +234,23 @@ static BOOL WQMSyncDirectory(NSString *path)
     WQMBackupPhase _reportedPhase;
     double _reportedFraction;
     CFAbsoluteTime _reportedTime;
+    BOOL _cancelled;
+    NSProgress *_cancelProgress;
+}
+
+- (BOOL)isCancelled
+{
+    @synchronized (self) { return _cancelled; }
+}
+
+- (void)cancel
+{
+    NSProgress *progress = nil;
+    @synchronized (self) {
+        _cancelled = YES;
+        progress = _cancelProgress;
+    }
+    [progress cancel];
 }
 
 /// At most every 0.1 s or 0.5 % within a phase (a new phase and the end always go through):
@@ -310,7 +327,9 @@ static BOOL WQMSyncDirectory(NSString *path)
                                                     staging:WQMBackupStorage.stagingPath
                                                       stats:stats
                                                    progress:^BOOL(int64_t bytes) {
+        if (self.isCancelled) return NO;
         [load consumeBytes:(unsigned long long)bytes];
+        if (self.isCancelled) return NO;
         // Encryption reports every plaintext byte once, then the read-back does again.
         @synchronized (stats) {
             done += (unsigned long long)bytes;
@@ -322,7 +341,7 @@ static BOOL WQMSyncDirectory(NSString *path)
                 else [self reportPhase:WQMBackupPhaseVerify fraction:MIN(now - 1, 1.0)];
             }
         }
-        return YES;
+        return !self.isCancelled;
     } error:&writeError];
     [deviceKey resetBytesInRange:NSMakeRange(0, deviceKey.length)];
     // Where the encryption time went, for tuning (timing builds only).
@@ -544,12 +563,33 @@ static NSError *WQMEncryptExistingError(NSString *message)
        completion:(void (^)(WQMBackupRecord *, NSError *))completion
 {
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    NSProgress *cancelProgress = [NSProgress discreteProgressWithTotalUnitCount:1];
+    @synchronized (self) {
+        _cancelProgress = cancelProgress;
+        if (_cancelled) [cancelProgress cancel];
+    }
+    __weak typeof(self) weakSelf = self;
+    load.shouldStop = ^BOOL {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        return strongSelf ? strongSelf.isCancelled : YES;
+    };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         __block WQMOperationRecord *operation = nil;
         // Entries that kept changing while they were copied; filled in per part below.
         NSMutableArray<NSString *> *changedDuringBackup = [NSMutableArray new];
+        __block NSString *lastStatus = WQML(@"PREPARING", @"准备中…");
         void (^report)(NSString *) = ^(NSString *status) {
+            if (status.length) lastStatus = status;
             if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+        };
+        load.thermalPauseHandler = ^(BOOL paused) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            NSString *status = paused
+                ? WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…")
+                : (lastStatus ?: WQML(@"PREPARING", @"准备中…"));
+            if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+            void (^handler)(BOOL) = strongSelf.thermalPauseHandler;
+            if (handler) dispatch_async(dispatch_get_main_queue(), ^{ handler(paused); });
         };
         // Borrowed for the whole backup and given back in finish, which every
         // exit goes through, so no other work can release it mid-copy.
@@ -557,12 +597,16 @@ static NSError *WQMEncryptExistingError(NSString *message)
         void (^finish)(WQMBackupRecord *, NSError *) = ^(WQMBackupRecord *backup, NSError *error) {
             if (borrowedPath) { wq_grant_release(borrowedPath); borrowedPath = nil; }
             if (operation) {
-                operation.status = backup ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
+                BOOL userCancelled = !backup && [error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError;
+                operation.status = backup ? WQMOperationStatusSuccess
+                    : (userCancelled ? WQMOperationStatusCancelled : WQMOperationStatusFailure);
                 operation.finishedAt = NSDate.date;
                 operation.backupPath = backup.path ?: operation.backupPath;
                 operation.bytes = backup.totalBytes;
-                operation.errorMessage = error.localizedDescription ?: @"";
-                if (backup && changedDuringBackup.count) {
+                operation.errorMessage = userCancelled ? @"" : (error.localizedDescription ?: @"");
+                if (userCancelled) {
+                    operation.message = WQML(@"BACKUP_CANCELLED_MESSAGE", @"备份已取消");
+                } else if (backup && changedDuringBackup.count) {
                     operation.message = [NSString stringWithFormat:
                         WQML(@"BACKUP_CHANGED_DURING", @"%lu 个文件在备份期间一直在变化，备份里保存的是最后一次读到的版本。"),
                         (unsigned long)changedDuringBackup.count];
@@ -678,6 +722,7 @@ static NSError *WQMEncryptExistingError(NSString *message)
 
         NSUInteger partIndex = 0, partCount = MAX(descriptor.relativePaths.count, (NSUInteger)1);
         for (NSString *part in descriptor.relativePaths) {
+            if (self.isCancelled) break;
             @autoreleasepool {
                 [self reportPhase:WQMBackupPhaseCopy fraction:(double)partIndex / partCount];
                 [self reportPhase:WQMBackupPhaseCheck fraction:(double)partIndex / partCount];
@@ -710,11 +755,16 @@ static NSError *WQMEncryptExistingError(NSString *message)
                 for (NSString *name in excludedTop) [excludedPaths addObject:[part stringByAppendingPathComponent:name]];
 
                 NSString *destination = [staging stringByAppendingPathComponent:part];
-                if (!wq_copy_contents_paced_excluding(source, destination, excludedTop, ^{ [load consumeEntry]; }, &failure)) {
+                if (!wq_copy_contents_cancellable_excluding(source, destination, excludedTop,
+                                                            ^{ [load consumeEntry]; },
+                                                            ^BOOL { return self.isCancelled; },
+                                                            &failure)) {
+                    if (self.isCancelled) break;
                     failure = failure ?: [NSString stringWithFormat:
                                           WQML(@"BACKUP_ERROR_COPY_PART", @"复制 %@ 失败"), part];
                     break;
                 }
+                if (self.isCancelled) break;
 
                 // Entry by entry, as backup tools do: what changed after it was
                 // copied is read again; what keeps changing is noted in the
@@ -745,9 +795,11 @@ static NSError *WQMEncryptExistingError(NSString *message)
                 BOOL stagedExists = NO;
                 report([NSString stringWithFormat:
                         WQML(@"BACKUP_PROGRESS_VERIFY_PART", @"正在校验 %@…"), part]);
-                NSString *contentHash = WQAppsSupportTreeContentSignaturePaced(
+                NSString *contentHash = WQAppsSupportTreeContentSignatureCancellable(
                     destination, &stagedExists,
-                    ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, &failure);
+                    ^(unsigned long long bytes) { [load consumeBytes:bytes]; },
+                    cancelProgress, &failure);
+                if (self.isCancelled) break;
                 if (!contentHash || !stagedExists) {
                     failure = failure ?: [NSString stringWithFormat:
                                           WQML(@"BACKUP_ERROR_HASH_PART", @"无法校验 %@"), part];
@@ -810,10 +862,12 @@ static NSError *WQMEncryptExistingError(NSString *message)
         BOOL encrypt = self.encrypt && self.origin != WQMBackupOriginSafety && !self.destinationPath.length;
         [self reportPhase:WQMBackupPhaseCopy fraction:1];
         [self reportPhase:WQMBackupPhaseCheck fraction:1];
-        if (!failure && encrypt) {
+        if (!failure && !self.isCancelled && encrypt) {
             // Encrypted: the plaintext copy never enters the library (§6.7 step 3).
             record = [self encryptStaging:staging app:app load:load report:report failure:&failure];
             if (record) finalPath = record.path;
+        } else if (self.isCancelled) {
+            // Cancelled before publishing: staging will be cleaned below.
         } else if (!failure && self.destinationPath.length) {
             // A given place (a restore's safety backup): exactly there, never next to something.
             root = self.destinationPath.stringByDeletingLastPathComponent;
@@ -851,6 +905,17 @@ static NSError *WQMEncryptExistingError(NSString *message)
             }
         }
 
+        if (self.isCancelled) {
+            if ([fm fileExistsAtPath:staging]) [fm removeItemAtPath:staging error:nil];
+            if (finalPath && [fm fileExistsAtPath:finalPath]) {
+                [fm removeItemAtPath:finalPath error:nil];
+                (void)WQMSyncDirectory(root);
+            }
+            wq_log(@"backup %@: CANCELLED", app.bundleIdentifier);
+            finish(nil, [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError
+                                        userInfo:@{NSLocalizedDescriptionKey: WQML(@"BACKUP_CANCELLED_MESSAGE", @"备份已取消")}]);
+            return;
+        }
         if (failure) {
             if ([fm fileExistsAtPath:staging]) [fm removeItemAtPath:staging error:nil];
             if (finalPath && [fm fileExistsAtPath:finalPath]) {

@@ -45,6 +45,9 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     NSArray<UIView *> *_tips;
     NSTimer *_tipTimer;
     NSInteger _tip;
+    WQMBackupService *_service;
+    BOOL _thermalPaused;
+    NSString *_lastPhaseLine;
     NSDate *_started;
     BOOL _running;
     WQMBackupRecord *_result;
@@ -350,12 +353,35 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     [self showRunningPage];
 
     WQMBackupService *service = [WQMBackupService new];
+    _service = service;
+    _thermalPaused = NO;
+    _lastPhaseLine = WQML(@"BACKUP_FLOW_NOW_COPY", @"复制数据…");
     service.encrypt = _encrypt;
     __weak typeof(self) weakSelf = self;
     service.phaseHandler = ^(WQMBackupPhase phase, double fraction) { [weakSelf phase:phase fraction:fraction]; };
+    service.thermalPauseHandler = ^(BOOL paused) { [weakSelf setThermalPaused:paused]; };
     [service backupApp:_app selection:_scope reason:@"" progress:nil completion:^(WQMBackupRecord *backup, NSError *error) {
         [weakSelf finishedWithBackup:backup error:error];
     }];
+}
+
+- (void)setThermalPaused:(BOOL)paused
+{
+    _thermalPaused = paused;
+    if (paused) {
+        _nowLine.text = WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…");
+        _nowLine.textColor = UIColor.systemOrangeColor;
+    } else {
+        _nowLine.text = _lastPhaseLine ?: WQML(@"BACKUP_FLOW_NOW_COPY", @"复制数据…");
+        _nowLine.textColor = UIColor.secondaryLabelColor;
+    }
+}
+
+- (void)cancelRunningBackup
+{
+    [_service cancel];
+    _nowLine.text = WQML(@"CANCELLING", @"正在取消…");
+    _nowLine.textColor = UIColor.secondaryLabelColor;
 }
 
 /// Ring with the percentage, the current step, one segment per phase, a rotating line.
@@ -451,6 +477,10 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     }
     [views addObject:self.spacer];
     [views addObject:[self note:WQML(@"BACKUP_FLOW_KEEP_OPEN", @"保持在前台 · 锁屏会暂停")]];
+    __weak typeof(self) weakCancel = self;
+    UIButton *cancelButton = WQMFlowButton(WQML(@"BACKUP_FLOW_CANCEL", @"取消备份"), NO, ^{ [weakCancel cancelRunningBackup]; });
+    cancelButton.accessibilityIdentifier = @"backupFlow.cancel";
+    [views addObject:cancelButton];
     UIStackView *page = [self column:views];
     [page setCustomSpacing:22 afterView:top];
     [page setCustomSpacing:18 afterView:segments];
@@ -502,12 +532,20 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
         @(WQMBackupPhaseCheck): WQML(@"BACKUP_FLOW_NOW_CHECK", @"核对有没有变化…"),
         @(WQMBackupPhaseEncrypt): WQML(@"BACKUP_FLOW_NOW_ENCRYPT", @"加密写入…"),
         @(WQMBackupPhaseVerify): WQML(@"BACKUP_FLOW_NOW_VERIFY", @"读回来核对…")};
-    if (current && lines[current]) _nowLine.text = lines[current];
+    if (current && lines[current]) {
+        _lastPhaseLine = lines[current];
+        if (!_thermalPaused) {
+            _nowLine.text = _lastPhaseLine;
+            _nowLine.textColor = UIColor.secondaryLabelColor;
+        }
+    }
 }
 
 - (void)finishedWithBackup:(WQMBackupRecord *)backup error:(NSError *)error
 {
     _running = NO;
+    _service = nil;
+    _thermalPaused = NO;
     [WQMKeyAuthenticator endOperation];
     [_tipTimer invalidate];
     _tipTimer = nil;
@@ -515,6 +553,10 @@ typedef NS_ENUM(NSInteger, WQMGuideState) {
     [WQMLongOperationBanner.shared releaseQuietOperation];
     if (!backup) {
         self.modalInPresentation = NO;
+        if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) {
+            [self closeWith:nil view:NO];
+            return;
+        }
         UIAlertController *alert = [UIAlertController
             alertControllerWithTitle:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
                              message:error.localizedDescription ?: WQML(@"BACKUP_FAILED_UNKNOWN", @"备份没有完成，请重试。")

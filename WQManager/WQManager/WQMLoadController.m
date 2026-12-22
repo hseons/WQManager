@@ -166,9 +166,16 @@ static const NSTimeInterval kWQMThermalPauseSlice = 2.0;
 
 - (void)waitUntilCool
 {
+    if (self.shouldStop && self.shouldStop()) return;
+    void (^notify)(BOOL) = self.thermalPauseHandler;
+    BOOL notified = NO;
     while ([self tierForThermalState:_thermal()] == WQMLoadTierPaused) {
+        if (self.shouldStop && self.shouldStop()) break;
+        if (notify && !notified) { notified = YES; notify(YES); }
         _sleep(kWQMThermalPauseSlice);
+        if (self.shouldStop && self.shouldStop()) break;
     }
+    if (notified && notify) notify(NO);
     _tier = WQMLoadTierConstrained;
     _coolSince = _clock();
     _pendingBytes = 0;

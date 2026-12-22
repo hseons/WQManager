@@ -13,6 +13,7 @@ from pathlib import Path
 udid = sys.argv[1] if len(sys.argv) > 1 else 'booted'
 bundle = sys.argv[2] if len(sys.argv) > 2 else 'mumu.pduola.WQManager'
 container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', udid, bundle, 'data'], text=True).strip()
+(Path(container) / 'Documents').mkdir(parents=True, exist_ok=True)
 root = Path(container) / 'tmp/WQMContainerFixture/Documents'
 root.mkdir(parents=True, exist_ok=True)
 identity_plist = root.parent / '.com.apple.mobile_container_manager.metadata.plist'

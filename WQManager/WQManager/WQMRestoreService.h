@@ -39,6 +39,8 @@ typedef NS_ENUM(NSInteger, WQMRestoreOutcome) {
 
 /// Stage and how far it is (0–1), on the main queue.
 @property (nonatomic, copy, nullable) void (^stageHandler)(WQMRestoreStage stage, double fraction);
+/// Called on the main queue when a critical thermal wait pauses (`YES`) or resumes (`NO`) the restore.
+@property (nonatomic, copy, nullable) void (^thermalPauseHandler)(BOOL paused);
 /// Set before the completion runs.
 @property (nonatomic, readonly) WQMRestoreOutcome outcome;
 /// One plain sentence on why it did not restore (nil when it did).

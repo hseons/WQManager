@@ -2139,3 +2139,17 @@
 "ACTIVATION_CLEAR_BODY" = "会立即撤销当前进程的沙盒扩展，并删除已保存的 Token。";
 "ACTIVATION_CLEARED" = "已清除 Token。";
 "CREDITS_ROLE_BLOBSWAP" = "hotd0g 激活助手与跨 Bundle ID 的沙盒 Token 流程";
+"MOVE_OUTCOME_REPLACE_ROLLBACK" = "%lu 项未完成替换，且旧项目没能自动放回原位。原项目已保存在空间透镜回收站中，请前往还原。";
+"COPY_OUTCOME_REPLACE_ROLLBACK" = "%lu 项未完成替换，且旧项目没能自动放回原位。原项目已保存在空间透镜回收站中，请前往还原。";
+"BATCH_ROW_CHANGED_DETAIL" = "%@ · %lu 个文件在变化";
+"BATCH_ROW_CHANGED_NOTE" = "%lu 个文件在备份期间一直在变化，保存的是最后读到的版本。";
+"BATCH_RUN_CHANGED_APPS_PART" = " · %lu 个 App 有变化文件";
+"CRASH_PROMPT_UNSAVED_MESSAGE" = "暂时未能将崩溃报告写入「记录」，下次打开会自动重试。你现在可以先复制报告，报告里没有 App 名称和文件路径。";
+"HISTORY_DETAIL_TRASH_SESSION" = "回收站会话";
+"HISTORY_DETAIL_TRASH_SESSION_INDEX" = "回收站会话 %lu";
+"HISTORY_DETAIL_TRASH_GONE" = "回收站中的相关文件已清空或已还原。";
+"LENS_TRASH_FROM_THIS_OP" = "本次操作";
+"THERMAL_PAUSED_STATUS" = "设备温度较高，已暂停等待降温…";
+"BACKUP_CANCELLED_MESSAGE" = "备份已取消";
+"BACKUP_FLOW_CANCEL" = "取消备份";
+"CANCELLING" = "正在取消…";

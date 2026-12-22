@@ -121,6 +121,35 @@ int main(void)
             // Two critical observations, each followed by a two-second slice.
             WQMAssert(sleeps == 2, @"critical state must pause in slices until it clears");
         }
+
+        // R8: critical thermal wait notifies pause/resume and exits promptly on cancellation.
+        {
+            __block NSTimeInterval now = 0;
+            __block NSUInteger sleeps = 0;
+            __block BOOL cancelled = NO;
+            NSMutableArray<NSNumber *> *events = [NSMutableArray new];
+            WQMLoadController *load = [[WQMLoadController alloc]
+                initWithPlan:[WQMLoadController planForProfile:WQMLoadProfileAutomatic]
+                       clock:^NSTimeInterval { return now; }
+                       sleep:^(NSTimeInterval seconds) {
+                           sleeps++;
+                           now += seconds;
+                           if (sleeps >= 1) cancelled = YES;
+                       }
+                     thermal:^NSProcessInfoThermalState { return NSProcessInfoThermalStateCritical; }];
+            load.shouldStop = ^BOOL { return cancelled; };
+            load.thermalPauseHandler = ^(BOOL paused) { [events addObject:@(paused)]; };
+            [load consumeBytes:1024];
+            WQMAssert(sleeps == 1, @"cancelled critical wait must stop after the active slice");
+            WQMAssert([events isEqualToArray:@[@YES, @NO]], @"critical wait must report pause then resume");
+
+            // Already cancelled before entering: no sleep, no pause notification.
+            [events removeAllObjects];
+            sleeps = 0;
+            now += 10.0;
+            [load consumeBytes:1024];
+            WQMAssert(sleeps == 0 && events.count == 0, @"pre-cancelled wait must exit immediately without sleeping");
+        }
     }
     if (gFailures) {
         fprintf(stderr, "%lu load-controller test(s) failed\n", (unsigned long)gFailures);

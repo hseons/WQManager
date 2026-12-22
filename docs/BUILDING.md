@@ -196,9 +196,18 @@ It fails, and says why, unless all of these hold:
   `application-identifier`, `com.apple.developer.team-identifier` and
   `get-task-allow` (siriactionsd needs the first); they are accepted for it only
   with the values `scripts/sign_hdmanager_ldid.sh` writes.
+- The app bundle includes all required documents and localizations (`DISCLAIMER*.md`,
+  `SAFETY*.md`, `THIRD_PARTY_NOTICES*.md`, `LICENSE.md`, `Assets.car`,
+  `Localizable.strings`, `InfoPlist.strings`) belonging to that app target.
 - It is a Release build: no Debug switches (`WQM_UI_*`) and no timing code.
 - The app's changelog (`CHANGELOG.md`; `docs/hd/CHANGELOG.md` for HD Manager) has a
   dated `## [version] — YYYY-MM-DD` section.
+
+When publishing HD Manager to both the WQManager and HDManager release pages,
+build and sign `HDmanager-<version>.ipa`, its `.sha256` and `-dSYM.zip` once,
+verify them with `scripts/check_release.sh`, and upload the exact same files to
+both releases so the digests match. Never silently overwrite a published IPA;
+publish a new revision with release notes describing the difference.
 
 It reads entitlements with `ldid -e` (or `codesign` for a build signed with a
 certificate), so it needs `ldid` like `scripts/sign_ldid.sh`.

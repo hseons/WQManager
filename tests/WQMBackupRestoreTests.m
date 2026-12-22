@@ -162,6 +162,10 @@ BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, N
     }
     return YES;
 }
+BOOL wq_copy_contents_cancellable_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), BOOL (^isCancelled)(void), NSString **reason) {
+    if (isCancelled && isCancelled()) { if (reason) *reason = @"Cancelled"; return NO; }
+    return wq_copy_contents_paced_excluding(source, destination, excluded, consume, reason);
+}
 BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) {
     return wq_copy_contents_paced_excluding(source, destination, nil, consume, reason);
 }

@@ -154,6 +154,79 @@ int main(void)
         [NSFileManager.defaultManager removeItemAtPath:operationsPath error:nil];
         [savedOperations writeToFile:operationsPath atomically:YES];
 
+        // R6: recordCompletedOperation:error: 写入失败时既不更新内存也不应归档崩溃报告；恢复可写后恰好落盘一条且跨启动去重。
+        [WQMOperationStore clear];
+        NSString *crashReport = @"WQManager 0.7.2 (11)\nUncaught exception WQMTestCrash";
+        [NSFileManager.defaultManager removeItemAtPath:operationsPath error:nil];
+        [NSFileManager.defaultManager createDirectoryAtPath:operationsPath withIntermediateDirectories:NO attributes:nil error:nil];
+        WQMOperationRecord *crashFail = [WQMOperationRecord new];
+        crashFail.kind = WQMOperationKindCrash;
+        crashFail.status = WQMOperationStatusFailure;
+        crashFail.appName = @"WQManager";
+        crashFail.errorMessage = crashReport;
+        NSError *crashSaveError = nil;
+        WQMAssert(![WQMOperationStore recordCompletedOperation:crashFail error:&crashSaveError],
+                  @"R6 crash record write failure must return NO");
+        WQMAssert(crashSaveError != nil && [WQMOperationStore allOperations].count == 0,
+                  @"R6 failed write must not add a phantom crash record to memory");
+        // 恢复可写并重新落盘，随后跨启动重复提交同一份报告应去重为恰好一条。
+        [NSFileManager.defaultManager removeItemAtPath:operationsPath error:nil];
+        crashSaveError = nil;
+        WQMAssert([WQMOperationStore recordCompletedOperation:crashFail error:&crashSaveError] && crashSaveError == nil,
+                  @"R6 crash record should succeed once storage is writable");
+        [WQMOperationStore setStorageRootForTesting:root];
+        WQMOperationRecord *crashDup = [WQMOperationRecord new];
+        crashDup.kind = WQMOperationKindCrash;
+        crashDup.status = WQMOperationStatusFailure;
+        crashDup.appName = @"WQManager";
+        crashDup.errorMessage = crashReport;
+        WQMAssert([WQMOperationStore recordCompletedOperation:crashDup error:nil],
+                  @"R6 duplicate crash report returns YES idempotently");
+        WQMAssert([WQMOperationStore allOperations].count == 1,
+                  @"R6 identical crash report must appear exactly once across relaunches");
+
+        // R7: trashSessionPaths 独立序列化，且旧记录误写在 SafetyBackupPath 的回收站路径自动迁移。
+        NSString *trashOne = @"/Library/Application Support/WQManager/Trash/session-1";
+        NSString *trashTwo = @"/Library/Application Support/WQManager/Trash/session-2";
+        WQMOperationRecord *moveWithTrash = [WQMOperationStore beginOperation:WQMOperationKindMoveFiles
+                                                                      appName:@"社交"
+                                                             bundleIdentifier:@"com.example.social"];
+        moveWithTrash.status = WQMOperationStatusSuccess;
+        moveWithTrash.trashSessionPaths = @[trashOne, trashTwo];
+        moveWithTrash.finishedAt = NSDate.date;
+        [WQMOperationStore updateRecord:moveWithTrash];
+        [WQMOperationStore setStorageRootForTesting:root];
+        WQMOperationRecord *moveLoaded = nil;
+        for (WQMOperationRecord *candidate in [WQMOperationStore allOperations]) {
+            if ([candidate.identifier isEqualToString:moveWithTrash.identifier]) moveLoaded = candidate;
+        }
+        WQMAssert(moveLoaded.trashSessionPaths.count == 2 && moveLoaded.safetyBackupPath.length == 0,
+                  @"R7 move record keeps all trash sessions separate from safetyBackupPath");
+
+        // 旧格式 plist（DeleteFiles 把回收站路径写在 SafetyBackupPath）读回时应迁移到 trashSessionPaths。
+        NSDictionary *legacyRoot = @{
+            @"Format": @1,
+            @"Operations": @[@{
+                @"Identifier": @"legacy-delete-1",
+                @"Kind": @(WQMOperationKindDeleteFiles),
+                @"Status": @(WQMOperationStatusSuccess),
+                @"AppName": @"社交",
+                @"BundleID": @"com.example.social",
+                @"SafetyBackupPath": @"trash:old-session",
+                @"StartedAt": NSDate.date,
+                @"FinishedAt": NSDate.date,
+            }],
+        };
+        NSData *legacyData = [NSPropertyListSerialization dataWithPropertyList:legacyRoot
+                                                                        format:NSPropertyListBinaryFormat_v1_0
+                                                                       options:0 error:nil];
+        [legacyData writeToFile:operationsPath atomically:YES];
+        [WQMOperationStore setStorageRootForTesting:root];
+        WQMOperationRecord *migrated = [WQMOperationStore allOperations].firstObject;
+        WQMAssert(migrated.safetyBackupPath.length == 0 && migrated.trashSessionPaths.count == 1 &&
+                  [migrated.trashSessionPaths.firstObject hasSuffix:@"/old-session"],
+                  @"R7 legacy SafetyBackupPath for trash migrates into trashSessionPaths");
+
         [WQMOperationStore clear];
         WQMAssert([WQMOperationStore allOperations].count == 0, @"clear should remove records");
         [NSFileManager.defaultManager removeItemAtPath:root error:nil];

@@ -28,6 +28,7 @@ WQAppRunState wq_app_run_state(NSString *bundleID) { return WQAppRunStateNotRunn
 void wq_log(NSString *format, ...) { }
 BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) { return NO; }
 BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), NSString **reason) { return NO; }
+BOOL wq_copy_contents_cancellable_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), BOOL (^isCancelled)(void), NSString **reason) { return NO; }
 BOOL wq_copy_entry(NSString *source, NSString *destination, NSString **reason) { return NO; }
 BOOL wq_purge_contents(NSString *dir, unsigned long long *freed) { return NO; }
 

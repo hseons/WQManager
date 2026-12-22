@@ -301,13 +301,14 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
         _currentJob = -1;
         [self rebuildGridApps];
         __weak typeof(self) weakQueueOwner = self;
-        _queue = [[WQMBackupQueue alloc] initWithExecutor:^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long)) {
+        _queue = [[WQMBackupQueue alloc] initWithExecutor:^(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long, NSUInteger)) {
             // The whole batch encrypted or not, as chosen when it started (§5.3).
             WQMBackupService *service = [WQMBackupService new];
             __strong typeof(weakQueueOwner) owner = weakQueueOwner;
             service.encrypt = owner ? owner->_queue.encrypt : NO;
             [service backupApp:app scope:scope reason:@"" progress:progress completion:^(WQMBackupRecord *backup, NSError *error) {
-                completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成"), backup.totalBytes);
+                completion(backup != nil, error.localizedDescription ?: WQML(@"BACKUP_COMPLETE_TITLE", @"备份完成"),
+                           backup.totalBytes, backup.changedDuringBackupCount);
             }];
         } storagePath:[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"WQManager"] stringByAppendingPathComponent:@"BackupQueue.plist"]];
         [_queue resolveApps:apps];
@@ -681,10 +682,13 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
     UIFont *bold = [UIFont systemFontOfSize:font.pointSize weight:UIFontWeightSemibold];
     for (NSArray *part in parts) {
         NSString *text = part[0];
-        NSInteger kind = [part[1] integerValue];   // 0 plain, 1 bold, 2 alert
+        NSInteger kind = [part[1] integerValue];   // 0 plain, 1 bold, 2 alert, 3 warning
+        UIColor *color = kind == 2 ? UIColor.systemRedColor
+            : kind == 3 ? UIColor.systemOrangeColor
+            : kind == 1 ? UIColor.labelColor : UIColor.secondaryLabelColor;
         [line appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
             NSFontAttributeName: kind ? bold : font,
-            NSForegroundColorAttributeName: kind == 2 ? UIColor.systemRedColor : kind == 1 ? UIColor.labelColor : UIColor.secondaryLabelColor}]];
+            NSForegroundColorAttributeName: color}]];
     }
     return line;
 }
@@ -692,12 +696,16 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
 - (void)updateRunHeader
 {
     NSArray<WQMBackupJob *> *jobs = _queue.jobs;
-    NSUInteger total = jobs.count, succeeded = 0, failed = 0, left = 0;
+    NSUInteger total = jobs.count, succeeded = 0, failed = 0, left = 0, changedApps = 0;
     unsigned long long bytes = 0;
     NSInteger current = -1;
     for (NSUInteger index = 0; index < total; index++) {
         WQMBackupJob *job = jobs[index];
-        if (job.status == WQMBackupJobSucceeded) { succeeded++; bytes += job.bytes; }
+        if (job.status == WQMBackupJobSucceeded) {
+            succeeded++;
+            bytes += job.bytes;
+            if (job.changedDuringBackupCount > 0) changedApps++;
+        }
         if (job.status == WQMBackupJobFailed || job.status == WQMBackupJobCancelled) failed++;
         if (job.status == WQMBackupJobPending || job.status == WQMBackupJobRunning || job.status == WQMBackupJobInterrupted) left++;
         if (job.status == WQMBackupJobRunning) current = (NSInteger)index;
@@ -754,13 +762,20 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
             NSMutableArray *parts = [NSMutableArray arrayWithArray:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)succeeded], @1],
                 @[WQML(@"BATCH_RUN_OK_PART", @" 个成功 · "), @0],
                 @[[NSString stringWithFormat:WQML(@"BATCH_RUN_FAILED_PART", @"%lu 个没有备份"), (unsigned long)failed], @2]]];
+            if (changedApps) {
+                [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_CHANGED_APPS_PART", @" · %lu 个 App 有变化文件"), (unsigned long)changedApps], @3]];
+            }
             if (bytes) [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_TOTAL_PART", @" · 共 %@"), WQMFormatBytes(bytes)], @0]];
             _runDetail.attributedText = [self line:parts];
         } else {
-            [_stack showApps:apps total:total symbol:@"checkmark" tint:UIColor.systemGreenColor];
+            [_stack showApps:apps total:total symbol:changedApps ? @"exclamationmark" : @"checkmark"
+                        tint:changedApps ? UIColor.systemOrangeColor : UIColor.systemGreenColor];
             _runTitle.text = [NSString stringWithFormat:WQML(@"BATCH_RUN_ALL_DONE", @"%lu 个 App 已备份"), (unsigned long)total];
             NSMutableArray *parts = [NSMutableArray arrayWithArray:@[@[[NSString stringWithFormat:@"%lu", (unsigned long)succeeded], @1],
                 @[WQML(@"BATCH_RUN_OK_ONLY", @" 个成功"), @0]]];
+            if (changedApps) {
+                [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_CHANGED_APPS_PART", @" · %lu 个 App 有变化文件"), (unsigned long)changedApps], @3]];
+            }
             if (bytes) [parts addObjectsFromArray:@[@[WQML(@"BATCH_RUN_TOTAL_LEAD", @" · 共 "), @0], @[WQMFormatBytes(bytes), @1]]];
             if (self.elapsed >= 1) [parts addObject:@[[NSString stringWithFormat:WQML(@"BATCH_RUN_TIME_PART", @" · 用时 %@"), spent], @0]];
             _runDetail.attributedText = [self line:parts];
@@ -1398,6 +1413,7 @@ static BOOL WQMBatchJobFinished(WQMBackupJob *job)
         if (status == WQMBackupJobSucceeded) {
             job.bytes = sizes[index].unsignedLongLongValue * 1000ULL * 1000ULL;
             job.seconds = 3 + (double)(index * 7 % 40);
+            if ([state isEqualToString:@"changed"] && index == 1) job.changedDuringBackupCount = 3;
         }
         if (status == WQMBackupJobRunning) job.message = @"正在加密… 62%";
         if (status == WQMBackupJobFailed) job.message = @"示例 App 3 还在运行。从多任务里划掉它，再点「重试」。";

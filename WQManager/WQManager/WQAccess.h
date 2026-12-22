@@ -160,6 +160,12 @@ BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir,
                                       void (^ _Nullable consumeEntry)(void),
                                       NSString *_Nullable *_Nullable errorText);
 
+BOOL wq_copy_contents_cancellable_excluding(NSString *srcDir, NSString *dstDir,
+                                            NSSet<NSString *> *_Nullable excludedNames,
+                                            void (^ _Nullable consumeEntry)(void),
+                                            BOOL (^ _Nullable isCancelled)(void),
+                                            NSString *_Nullable *_Nullable errorText);
+
 // Copies one item (file, folder with its contents, or link) from `src` to
 // `dst`, replacing what is at `dst`. For a backup that re-reads an entry that
 // changed while the whole tree was being copied. `dst` must be in this app's

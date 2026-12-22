@@ -78,6 +78,9 @@ typedef NS_ENUM(NSInteger, WQMMoveCopyFailure) {
     /// The clashing item at the destination is the item itself or a folder it is in (moving
     /// Documents/X/Y/X into Documents): it is neither replaced nor merged.
     WQMMoveCopyFailureHoldsSource,
+    /// The old item went into the bin, placing the new one failed, and putting the old one back
+    /// also failed: the user can restore the old item from the Space Lens recycle bin.
+    WQMMoveCopyFailureReplaceRollbackFailed,
     /// Keep last: the summary counts failures up to this one.
     WQMMoveCopyFailureFailed,
 };
@@ -211,8 +214,10 @@ FOUNDATION_EXPORT BOOL WQMMoveCopyFolderNameValid(NSString *name);
 /// One WQMMoveCopyFailure per entry that did not reach the destination.
 @property (nonatomic, copy) NSArray<NSNumber *> *failures;
 @property (nonatomic) BOOL cancelled;
-/// The bin session the replaced items went into, when there was one.
+/// The last bin session the replaced items went into, when there was one.
 @property (nonatomic, copy, nullable) NSString *trashSessionPath;
+/// Every non-empty bin session created during this run (including nested merges), in order.
+@property (nonatomic, copy) NSArray<NSString *> *trashSessionPaths;
 /// Refused before anything moved: not enough free space for a copy.
 @property (nonatomic) BOOL insufficientSpace;
 

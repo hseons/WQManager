@@ -363,7 +363,10 @@ static WQMMoveCopyFailure WQMMoveCopyFailureForOutcome(WQMSafeTrashOutcome outco
 
 - (instancetype)init
 {
-    if ((self = [super init])) _failures = @[];
+    if ((self = [super init])) {
+        _failures = @[];
+        _trashSessionPaths = @[];
+    }
     return self;
 }
 
@@ -411,6 +414,9 @@ static WQMMoveCopyFailure WQMMoveCopyFailureForOutcome(WQMSafeTrashOutcome outco
     add(WQMMoveCopyFailureHoldsSource,
         @"MOVE_OUTCOME_HOLDS_SOURCE", @"%lu 项未移动：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。",
         @"COPY_OUTCOME_HOLDS_SOURCE", @"%lu 项未复制：目标处的同名项目就是它自己或它所在的文件夹，不能替换或合并。");
+    add(WQMMoveCopyFailureReplaceRollbackFailed,
+        @"MOVE_OUTCOME_REPLACE_ROLLBACK", @"%lu 项未完成替换，且旧项目没能自动放回原位。原项目已保存在空间透镜回收站中，请前往还原。",
+        @"COPY_OUTCOME_REPLACE_ROLLBACK", @"%lu 项未完成替换，且旧项目没能自动放回原位。原项目已保存在空间透镜回收站中，请前往还原。");
     add(WQMMoveCopyFailureCopyFailed,
         @"MOVE_OUTCOME_COPY", @"%lu 项未移动：读取或写入失败，目标处没有留下改动。",
         @"COPY_OUTCOME_COPY", @"%lu 项未复制：读取来源或写入目标失败，目标处没有留下改动。");
@@ -431,6 +437,7 @@ static NSString *gJournalRootForTesting;
 @property (nonatomic, strong) WQMMoveCopyRequest *request;
 @property (nonatomic, strong) WQMMoveCopyResult *result;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *failures;
+@property (nonatomic, strong) NSMutableArray<NSString *> *trashSessionPaths;
 @property (nonatomic, copy) BOOL (^isCancelled)(void);
 @property (nonatomic, copy) void (^progress)(NSUInteger done, NSUInteger total, NSString *name);
 @property (nonatomic) NSUInteger topDone;
@@ -695,6 +702,7 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
     run.request = request;
     run.result = [WQMMoveCopyResult new];
     run.failures = [NSMutableArray new];
+    run.trashSessionPaths = [NSMutableArray new];
     run.progress = progress;
     run.isCancelled = isCancelled;
 
@@ -742,6 +750,8 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
     [self giveBack:request.destination.container];
     [self giveBack:request.source.container];
     run.result.failures = run.failures;
+    run.result.trashSessionPaths = run.trashSessionPaths;
+    run.result.trashSessionPath = run.trashSessionPaths.lastObject;
     return run.result;
 }
 
@@ -755,23 +765,8 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
     WQMMoveCopyRequest *request = run.request;
     BOOL top = subpath.length == 0;
     NSString *destinationPath = [request.destination pathForRelative:destinationRelative];
-
-    // "Replace": the old items of this level go into the bin first, together.
-    NSMutableSet<NSString *> *replaceFailed = [NSMutableSet new];
-    NSMutableArray<NSString *> *replaceNames = [NSMutableArray new];
-    for (WQMSafeTrashItem *item in items) {
-        NSString *key = top ? item.displayName : [subpath stringByAppendingPathComponent:item.displayName];
-        struct stat st;
-        if ([request.resolutions[key] integerValue] == WQMMoveCopyResolutionReplace && request.resolutions[key] &&
-            WQMMoveCopyEntryAt(destination, item.displayName, &st) &&
-            !WQMMoveCopyHoldsSource(run.sourceFolders, request.items, &st)) {
-            [replaceNames addObject:item.displayName];
-        }
-    }
-    if (replaceNames.count) {
-        NSArray<NSString *> *moved = [self binItemsNamed:replaceNames inFolder:destinationPath run:run];
-        for (NSString *name in replaceNames) if (![moved containsObject:name]) [replaceFailed addObject:name];
-    }
+    NSString *levelSession = nil;
+    NSMutableArray<NSDictionary *> *levelPlanned = [NSMutableArray new];
 
     for (WQMSafeTrashItem *item in items) {
         if (run.isCancelled && run.isCancelled()) { run.result.cancelled = YES; return; }
@@ -779,14 +774,23 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
         NSString *key = top ? name : [subpath stringByAppendingPathComponent:name];
         if (run.progress) run.progress(run.topDone, request.items.count, key);
 
-        struct stat existing;
-        BOOL clash = WQMMoveCopyEntryAt(destination, name, &existing);
         NSNumber *answer = request.resolutions[key];
+        // An explicit "Skip" always wins, even if the clashing item disappeared meanwhile.
+        if (answer && answer.integerValue == WQMMoveCopyResolutionSkip) {
+            run.result.skipped += 1;
+            if (top) run.topDone += 1;
+            continue;
+        }
         if (!item.captured) {
             [run.failures addObject:@(WQMMoveCopyFailureItemChanged)];
-        } else if (!clash || [replaceNames containsObject:name]) {
-            if ([replaceFailed containsObject:name]) [run.failures addObject:@(WQMMoveCopyFailureReplaceFailed)];
-            else [self transferItem:item name:name into:destination destinationPath:destinationPath
+            if (top) run.topDone += 1;
+            continue;
+        }
+
+        struct stat existing;
+        BOOL clash = WQMMoveCopyEntryAt(destination, name, &existing);
+        if (!clash) {
+            [self transferItem:item name:name into:destination destinationPath:destinationPath
                 destinationRelative:destinationRelative keepBoth:NO run:run];
         } else if (!answer) {
             [run.failures addObject:@(WQMMoveCopyFailureNameTaken)];
@@ -806,51 +810,110 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
                 case WQMMoveCopyResolutionMerge:
                     if (item.directory && S_ISDIR(existing.st_mode)) {
                         [self mergeItem:item key:key into:destination destinationRelative:destinationRelative run:run];
+                        if (run.result.cancelled) return;
                     } else {
                         [run.failures addObject:@(WQMMoveCopyFailureNameTaken)];
                     }
                     break;
-                case WQMMoveCopyResolutionReplace:
-                    // Asked to replace, but it appeared only after the bin step.
-                    [run.failures addObject:@(WQMMoveCopyFailureNameTaken)];
+                case WQMMoveCopyResolutionReplace: {
+                    WQMMoveCopyFailure readyFailure = WQMMoveCopyFailureFailed;
+                    if (![self destinationReady:run failure:&readyFailure]) {
+                        [run.failures addObject:@(readyFailure)];
+                        break;
+                    }
+                    WQMTrashItem *binned = [self binItemNamed:name inFolder:destinationPath
+                                                      session:&levelSession planned:levelPlanned run:run];
+                    if (!binned) {
+                        [run.failures addObject:@(WQMMoveCopyFailureReplaceFailed)];
+                        break;
+                    }
+                    if ([self transferItem:item name:name into:destination destinationPath:destinationPath
+                       destinationRelative:destinationRelative keepBoth:NO run:run]) {
+                        run.result.replaced += 1;
+                        if (levelSession.length && ![run.trashSessionPaths containsObject:levelSession]) {
+                            [run.trashSessionPaths addObject:levelSession];
+                        }
+                    } else if ([WQMTrashStore restoreItem:binned error:NULL]) {
+                        // Old destination is back in place; discard tracking if the session directory went away.
+                        if (levelSession.length && ![NSFileManager.defaultManager fileExistsAtPath:levelSession]) {
+                            [run.trashSessionPaths removeObject:levelSession];
+                            levelSession = nil;
+                            [levelPlanned removeAllObjects];
+                        }
+                    } else {
+                        run.result.replaced += 1;
+                        if (levelSession.length && ![run.trashSessionPaths containsObject:levelSession]) {
+                            [run.trashSessionPaths addObject:levelSession];
+                        }
+                        [run.failures addObject:@(WQMMoveCopyFailureReplaceRollbackFailed)];
+                    }
                     break;
+                }
             }
         }
         if (top) run.topDone += 1;
     }
 }
 
-/// Moves the destination's items `names` in `folder` into one new bin session.
-/// Returns the names that went.
-+ (NSArray<NSString *> *)binItemsNamed:(NSArray<NSString *> *)names inFolder:(NSString *)folder run:(WQMMoveCopyRun *)run
+/// Moves one destination item `name` in `folder` into this level's bin session (creating the
+/// session lazily on first use). Returns a restorable WQMTrashItem when moved, or nil.
++ (nullable WQMTrashItem *)binItemNamed:(NSString *)name
+                               inFolder:(NSString *)folder
+                                session:(NSString * _Nullable * _Nonnull)sessionInOut
+                                planned:(NSMutableArray<NSDictionary *> *)planned
+                                    run:(WQMMoveCopyRun *)run
 {
     WQMSafeTrashContainer *container = run.request.destination.container;
-    NSArray<WQMSafeTrashItem *> *items = [WQMSafeTrashMover captureItemsNamed:names inLevel:folder container:container];
-    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
-    for (WQMSafeTrashItem *item in items) {
-        if (!item.captured) continue;
-        item.bytes = WQMMoveCopyTreeBytes(item.originalPath);
-        [planned addObject:[item manifestEntryForContainer:container]];
-    }
-    if (!planned.count) return @[];
-    NSString *session = [WQMTrashStore prepareSessionForLevel:folder source:folder items:planned];
-    if (!session) return @[];
-    NSArray<NSNumber *> *outcomes = [WQMSafeTrashMover moveItems:items fromContainer:container intoSession:session
-                                              appsConfirmedClosed:run.request.destinationAppConfirmedClosed];
-    NSMutableArray<NSString *> *moved = [NSMutableArray new];
-    for (NSUInteger i = 0; i < items.count; i++) {
-        if (outcomes[i].integerValue == WQMSafeTrashOutcomeMoved) [moved addObject:items[i].displayName];
-    }
-    if (!moved.count) {
-        [WQMTrashStore discardEmptySessionAtPath:session];
+    NSArray<WQMSafeTrashItem *> *items = [WQMSafeTrashMover captureItemsNamed:@[name] inLevel:folder container:container];
+    WQMSafeTrashItem *oldItem = items.firstObject;
+    if (!oldItem || !oldItem.captured) return nil;
+    oldItem.bytes = WQMMoveCopyTreeBytes(oldItem.originalPath);
+    NSDictionary *entry = [oldItem manifestEntryForContainer:container];
+
+    NSString *session = *sessionInOut;
+    BOOL createdHere = NO;
+    if (!session.length) {
+        session = [WQMTrashStore prepareSessionForLevel:folder source:folder items:@[entry]];
+        if (!session.length) return nil;
+        *sessionInOut = session;
+        [planned removeAllObjects];
+        [planned addObject:entry];
+        createdHere = YES;
     } else {
-        run.result.replaced += moved.count;
-        run.result.trashSessionPath = session;
+        NSMutableArray<NSDictionary *> *updated = [planned mutableCopy];
+        [updated addObject:entry];
+        if (![WQMTrashStore recordSession:session source:folder items:updated]) return nil;
+        [planned addObject:entry];
     }
-    return moved;
+
+    NSArray<NSNumber *> *outcomes = [WQMSafeTrashMover moveItems:@[oldItem] fromContainer:container intoSession:session
+                                              appsConfirmedClosed:run.request.destinationAppConfirmedClosed];
+    if (outcomes.firstObject.integerValue != WQMSafeTrashOutcomeMoved) {
+        if (createdHere) {
+            [WQMTrashStore discardEmptySessionAtPath:session];
+            *sessionInOut = nil;
+            [planned removeAllObjects];
+        } else {
+            [planned removeLastObject];
+            [WQMTrashStore recordSession:session source:folder items:planned];
+        }
+        return nil;
+    }
+
+    WQMTrashItem *restorable = [WQMTrashItem new];
+    restorable.name = oldItem.displayName;
+    restorable.path = [session stringByAppendingPathComponent:oldItem.storedName];
+    restorable.originalPath = oldItem.originalPath;
+    restorable.bytes = oldItem.bytes;
+    restorable.directory = oldItem.directory;
+    restorable.bundleIdentifier = container.identifier;
+    restorable.containerPath = container.path;
+    restorable.containerDevice = container.device;
+    restorable.containerInode = container.inode;
+    return restorable;
 }
 
-+ (void)transferItem:(WQMSafeTrashItem *)item
++ (BOOL)transferItem:(WQMSafeTrashItem *)item
                 name:(NSString *)name
                 into:(int)destination
      destinationPath:(NSString *)destinationPath
@@ -859,7 +922,7 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
                  run:(WQMMoveCopyRun *)run
 {
     WQMMoveCopyFailure failure = WQMMoveCopyFailureFailed;
-    if (![self destinationReady:run failure:&failure]) { [run.failures addObject:@(failure)]; return; }
+    if (![self destinationReady:run failure:&failure]) { [run.failures addObject:@(failure)]; return NO; }
     unsigned long long bytes = item.bytes ?: WQMMoveCopyTreeBytes(item.originalPath);
     // "Keep both" looks for a free name now, and again if one is taken meanwhile.
     for (int attempt = 0; attempt < 5; attempt++) {
@@ -875,7 +938,7 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
             if (moved == WQMSafeTrashOutcomeMoved) {
                 run.result.transferred += 1;
                 run.result.bytes += bytes;
-                return;
+                return YES;
             }
             outcome = WQMMoveCopyFailureForOutcome(moved);
         } else {
@@ -884,15 +947,16 @@ static BOOL WQMMoveCopyHoldsSource(NSSet<NSString *> *sourceFolders, NSArray<WQM
             if (outcome == (WQMMoveCopyFailure)-1) {
                 run.result.transferred += 1;
                 run.result.bytes += bytes;
-                return;
+                return YES;
             }
         }
         if (!(keepBoth && outcome == WQMMoveCopyFailureNameTaken)) {
             [run.failures addObject:@(outcome)];
-            return;
+            return NO;
         }
     }
     [run.failures addObject:@(WQMMoveCopyFailureNameTaken)];
+    return NO;
 }
 
 /// -1 when the copy is in place, a failure otherwise.

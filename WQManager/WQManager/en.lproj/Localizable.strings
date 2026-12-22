@@ -2139,3 +2139,17 @@
 "ACTIVATION_CLEAR_BODY" = "This immediately releases the current process's sandbox extensions and deletes the saved tokens.";
 "ACTIVATION_CLEARED" = "The tokens were cleared.";
 "CREDITS_ROLE_BLOBSWAP" = "hotd0g activation helper and the cross-Bundle-ID sandbox-token flow";
+"MOVE_OUTCOME_REPLACE_ROLLBACK" = "%lu items were not replaced and the previous destination could not be restored automatically. The previous items are kept in the Space Lens recycle bin.";
+"COPY_OUTCOME_REPLACE_ROLLBACK" = "%lu items were not replaced and the previous destination could not be restored automatically. The previous items are kept in the Space Lens recycle bin.";
+"BATCH_ROW_CHANGED_DETAIL" = "%@ · %lu changing files";
+"BATCH_ROW_CHANGED_NOTE" = "%lu files kept changing during backup; the last version read was saved.";
+"BATCH_RUN_CHANGED_APPS_PART" = " · %lu apps had changing files";
+"CRASH_PROMPT_UNSAVED_MESSAGE" = "The crash report could not be saved to History yet and will be retried on the next launch. You can copy it now; it contains no app names or file paths.";
+"HISTORY_DETAIL_TRASH_SESSION" = "Recycle Bin Session";
+"HISTORY_DETAIL_TRASH_SESSION_INDEX" = "Recycle Bin Session %lu";
+"HISTORY_DETAIL_TRASH_GONE" = "The files from this operation have been emptied or restored from the recycle bin.";
+"LENS_TRASH_FROM_THIS_OP" = "This Operation";
+"THERMAL_PAUSED_STATUS" = "Device is warm; paused until it cools down…";
+"BACKUP_CANCELLED_MESSAGE" = "Backup cancelled";
+"BACKUP_FLOW_CANCEL" = "Cancel Backup";
+"CANCELLING" = "Cancelling…";

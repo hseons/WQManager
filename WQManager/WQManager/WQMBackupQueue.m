@@ -41,6 +41,9 @@
                 job.message = [value[@"Message"] isKindOfClass:NSString.class] ? value[@"Message"] : @"";
                 if ([value[@"Bytes"] isKindOfClass:NSNumber.class]) job.bytes = [value[@"Bytes"] unsignedLongLongValue];
                 if ([value[@"Seconds"] isKindOfClass:NSNumber.class]) job.seconds = MAX(0, [value[@"Seconds"] doubleValue]);
+                if ([value[@"ChangedDuringBackup"] isKindOfClass:NSNumber.class] && [value[@"ChangedDuringBackup"] longLongValue] > 0) {
+                    job.changedDuringBackupCount = [value[@"ChangedDuringBackup"] unsignedIntegerValue];
+                }
                 [jobs addObject:job];
             }
             _jobs = jobs;
@@ -53,8 +56,10 @@
     if (!_storagePath) return YES;
     NSMutableArray *jobs = [NSMutableArray new];
     for (WQMBackupJob *job in _jobs) {
-        [jobs addObject:@{@"BundleID":job.app.bundleIdentifier, @"Name":job.app.displayName, @"Status":@(job.status),
-                          @"Message":job.message ?: @"", @"Bytes":@(job.bytes), @"Seconds":@(job.seconds)}];
+        NSMutableDictionary *entry = [@{@"BundleID":job.app.bundleIdentifier, @"Name":job.app.displayName, @"Status":@(job.status),
+                                        @"Message":job.message ?: @"", @"Bytes":@(job.bytes), @"Seconds":@(job.seconds)} mutableCopy];
+        if (job.changedDuringBackupCount > 0) entry[@"ChangedDuringBackup"] = @(job.changedDuringBackupCount);
+        [jobs addObject:entry];
     }
     NSError *error;
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:@{@"Format":@1, @"Scope":@(_scope), @"Encrypt":@(_encrypt), @"Jobs":jobs} format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
@@ -132,7 +137,7 @@
     for (WQMBackupJob *job in _jobs) {
         if (job.status != WQMBackupJobFailed) continue;
         if (bundleIdentifiers && ![bundleIdentifiers containsObject:job.app.bundleIdentifier]) continue;
-        job.status = WQMBackupJobPending; job.message = @""; job.bytes = 0; job.seconds = 0; found = YES;
+        job.status = WQMBackupJobPending; job.message = @""; job.bytes = 0; job.seconds = 0; job.changedDuringBackupCount = 0; found = YES;
     }
     if (!found || ![self persist]) return NO;
     _running = YES; [self next]; return YES;
@@ -192,13 +197,14 @@
             next.message = message;
             if (self.didChange) self.didChange();
         });
-    }, ^(BOOL success, NSString *message, unsigned long long bytes) {
+    }, ^(BOOL success, NSString *message, unsigned long long bytes, NSUInteger changedDuringBackupCount) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (next.status != WQMBackupJobRunning) return;
             next.status = success ? WQMBackupJobSucceeded : WQMBackupJobFailed;
             next.message = message ?: @"";
             next.bytes = success ? bytes : 0;
             next.seconds = -started.timeIntervalSinceNow;
+            next.changedDuringBackupCount = success ? changedDuringBackupCount : 0;
             if (![self persist]) { self->_running = NO; if (self.didFinish) self.didFinish(); return; }
             if (self.didChange) self.didChange();
             [self next];

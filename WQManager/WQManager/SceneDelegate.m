@@ -357,22 +357,44 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
     if (![delegate isKindOfClass:AppDelegate.class]) return;
     NSString *report = delegate.previousCrashReport;
     if (!report.length) return;
-    delegate.previousCrashReport = nil;
     wq_log(@"previous run: %@", WQMCrashSummaryLine(report) ?: @"crash report without a summary line");
-    WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindCrash appName:WQM_APP_NAME bundleIdentifier:@""];
+    NSDate *now = NSDate.date;
+    WQMOperationRecord *record = [WQMOperationRecord new];
+    record.identifier = NSUUID.UUID.UUIDString;
+    record.kind = WQMOperationKindCrash;
     record.status = WQMOperationStatusFailure;
+    record.appName = WQM_APP_NAME;
+    record.bundleIdentifier = @"";
+    record.scope = @"";
+    record.reason = @"";
     record.message = WQML(@"CRASH_RECORD_MESSAGE", @"{APP} 上次意外退出。反馈问题时，复制下面的报告附上。");
     record.errorMessage = report;
-    record.finishedAt = NSDate.date;
-    [WQMOperationStore updateRecord:record];
-    // Saved by now: a later launch need not record it again.
-    WQMCrashMarkRecorded(delegate.crashFolder);
+    record.backupPath = @"";
+    record.safetyBackupPath = @"";
+    record.journalPath = @"";
+    record.targetAppName = @"";
+    record.targetBundleIdentifier = @"";
+    record.startedAt = now;
+    record.finishedAt = now;
+    NSError *saveError = nil;
+    BOOL saved = [WQMOperationStore recordCompletedOperation:record error:&saveError];
+    if (saved) {
+        // Only archive the pending report once History has durably written it to disk.
+        delegate.previousCrashReport = nil;
+        WQMCrashMarkRecorded(delegate.crashFolder);
+    } else {
+        wq_log(@"previous run: could not save crash report to History (%@); keeping pending report for retry",
+               saveError.localizedDescription ?: @"unknown error");
+    }
     if (![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController
             alertControllerWithTitle:WQML(@"CRASH_PROMPT_TITLE", @"{APP} 上次意外退出")
-                             message:WQML(@"CRASH_PROMPT_MESSAGE",
-                                          @"崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。")
+                             message:saved
+                                     ? WQML(@"CRASH_PROMPT_MESSAGE",
+                                            @"崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。")
+                                     : WQML(@"CRASH_PROMPT_UNSAVED_MESSAGE",
+                                            @"暂时未能将崩溃报告写入「记录」，下次打开会自动重试。你现在可以先复制报告，报告里没有 App 名称和文件路径。")
                       preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CRASH_PROMPT_COPY", @"复制报告") style:UIAlertActionStyleDefault
                                                 handler:^(__unused UIAlertAction *action) { UIPasteboard.generalPasteboard.string = report; }]];

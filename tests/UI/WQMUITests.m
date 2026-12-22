@@ -898,10 +898,44 @@ static NSString *WQMUITargetName(void)
     XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:15]);
     XCUIElement *save = app.buttons[@"backup.recovery.save-preview"];
     XCTAssertTrue([save waitForExistenceWithTimeout:10]);
-    [save tap];
+
     NSPredicate *saveLabel = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Save", @"存储", @"保存"]];
-    XCUIElement *destination = [app.buttons matchingPredicate:saveLabel].firstMatch;
-    XCTAssertTrue([destination waitForExistenceWithTimeout:15], @"the system Files destination picker opens");
+    NSPredicate *cancelLabel = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Cancel", @"取消", @"Close", @"关闭"]];
+    NSPredicate *browseLocationLabel = [NSPredicate predicateWithFormat:@"label IN %@", @[@"On My iPhone", @"我的 iPhone", @"HDmanager", @"WQManager"]];
+
+    XCUIElement *(^waitForPickerSave)(void) = ^XCUIElement *{
+        XCUIElement *destination = [app.buttons matchingPredicate:saveLabel].firstMatch;
+        if ([destination waitForExistenceWithTimeout:12]) return destination;
+        // On a cold simulator, Files may open on top-level Browse before navigating into a writable folder.
+        XCUIElement *location = [app.cells matchingPredicate:browseLocationLabel].firstMatch;
+        if (!location.exists) location = [app.staticTexts matchingPredicate:browseLocationLabel].firstMatch;
+        if (location.exists && location.hittable) {
+            [location tap];
+            (void)[destination waitForExistenceWithTimeout:10];
+        }
+        return destination;
+    };
+
+    // First open: verify system Files destination picker opens, then cancel and return cleanly to preview.
+    [save tap];
+    XCUIElement *destination = waitForPickerSave();
+    XCTAssertTrue(destination.exists && destination.enabled, @"the system Files destination picker opens with Save enabled");
+    XCUIElement *cancelPicker = [app.buttons matchingPredicate:cancelLabel].firstMatch;
+    if (cancelPicker.exists && cancelPicker.hittable) {
+        [cancelPicker tap];
+    } else {
+        // Fallback: swipe down to dismiss the sheet if system navigation bar uses a gesture-only affordance.
+        [app.navigationBars[@"FullDocumentManagerViewControllerNavigationBar"] swipeDown];
+    }
+    XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:10], @"cancelling export returns to preview");
+    XCTAssertTrue([save waitForExistenceWithTimeout:10], @"save button remains interactive after cancelling export");
+
+    // Second open: verify _exportFile state was cleared and tapping Save completes export back to preview.
+    [save tap];
+    destination = waitForPickerSave();
+    XCTAssertTrue(destination.exists && destination.enabled, @"the system Files destination picker reopens after cancel");
+    [destination tap];
+    XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:10], @"saving file returns to preview");
     [app terminate];
 }
 

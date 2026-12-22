@@ -91,6 +91,8 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     NSArray<NSString *> *_parts;
     NSSet<NSString *> *_presentParts;
     NSUInteger _changedCount;   // files that kept changing while the backup was made
+    BOOL _thermalPaused;
+    NSString *_lastStageLine;
     // Confirm
     WQMRestoreRunCheck _runCheck;
     BOOL _vouched;
@@ -530,7 +532,25 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     _ring.strokeEnd = total;
     [CATransaction commit];
     _percent.text = [NSString stringWithFormat:@"%.0f%%", MIN(total * 100, 99)];
-    if (current >= 0) _nowLine.text = [self stageLine:(WQMRestoreStage)_stages[(NSUInteger)current].integerValue];
+    if (current >= 0) {
+        _lastStageLine = [self stageLine:(WQMRestoreStage)_stages[(NSUInteger)current].integerValue];
+        if (!_thermalPaused) {
+            _nowLine.text = _lastStageLine;
+            _nowLine.textColor = UIColor.secondaryLabelColor;
+        }
+    }
+}
+
+- (void)setThermalPaused:(BOOL)paused
+{
+    _thermalPaused = paused;
+    if (paused) {
+        _nowLine.text = WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…");
+        _nowLine.textColor = UIColor.systemOrangeColor;
+    } else {
+        _nowLine.text = _lastStageLine ?: WQML(@"PREPARING", @"准备中…");
+        _nowLine.textColor = UIColor.secondaryLabelColor;
+    }
 }
 
 - (void)run
@@ -545,8 +565,10 @@ static UIStackView *WQMRestoreCard(NSArray<UIView *> *rows)
     [self stage:(WQMRestoreStage)stages.firstObject.integerValue fraction:0];
 
     _service = [WQMRestoreService new];
+    _thermalPaused = NO;
     __weak typeof(self) weakSelf = self;
     _service.stageHandler = ^(WQMRestoreStage stage, double fraction) { [weakSelf stage:stage fraction:fraction]; };
+    _service.thermalPauseHandler = ^(BOOL paused) { [weakSelf setThermalPaused:paused]; };
     [_service restoreBackup:_backup toApp:_app targetConfirmedClosed:_vouched progress:nil
                  completion:^(BOOL success, NSString *message, NSError *error) {
         typeof(self) self = weakSelf;

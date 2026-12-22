@@ -2362,7 +2362,7 @@ static BOOL wq_sync_entry(int parent, NSString *name, void (^consumeEntry)(void)
 }
 
 static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSString *> *excludedNames,
-                                 void (^consumeEntry)(void), NSString **errorText)
+                                 void (^consumeEntry)(void), BOOL (^isCancelled)(void), NSString **errorText)
 {
     srcDir = WQCanonicalVarPath(srcDir);
     dstDir = WQCanonicalVarPath(dstDir);
@@ -2393,6 +2393,7 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
     // Copies leave out sockets, pipes and device nodes (WQMFileCopy.h), at any depth.
     NSFileManager *copier = WQMCopyingFileManager();
     for (NSString *name in children) {
+        if (isCancelled && isCancelled()) { allOk = NO; firstFailure = firstFailure ?: @"Cancelled"; break; }
         if ([excludedNames containsObject:name]) continue;
         if (WQMIsSpecialFileAtPath([srcDir stringByAppendingPathComponent:name])) continue;
         if (!wq_directory_current(srcDir, source) || !wq_directory_current(dstDir, destination)) {
@@ -2461,13 +2462,19 @@ static BOOL wq_copy_contents_impl(NSString *srcDir, NSString *dstDir, NSSet<NSSt
 BOOL wq_copy_contents_paced(NSString *srcDir, NSString *dstDir,
                             void (^consumeEntry)(void), NSString **errorText)
 {
-    return wq_copy_contents_impl(srcDir, dstDir, nil, consumeEntry, errorText);
+    return wq_copy_contents_impl(srcDir, dstDir, nil, consumeEntry, nil, errorText);
 }
 
 BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir, NSSet<NSString *> *excludedNames,
                                       void (^consumeEntry)(void), NSString **errorText)
 {
-    return wq_copy_contents_impl(srcDir, dstDir, excludedNames, consumeEntry, errorText);
+    return wq_copy_contents_impl(srcDir, dstDir, excludedNames, consumeEntry, nil, errorText);
+}
+
+BOOL wq_copy_contents_cancellable_excluding(NSString *srcDir, NSString *dstDir, NSSet<NSString *> *excludedNames,
+                                            void (^consumeEntry)(void), BOOL (^isCancelled)(void), NSString **errorText)
+{
+    return wq_copy_contents_impl(srcDir, dstDir, excludedNames, consumeEntry, isCancelled, errorText);
 }
 
 BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
@@ -2506,7 +2513,7 @@ BOOL wq_copy_entry(NSString *src, NSString *dst, NSString **errorText)
 
 BOOL wq_copy_contents(NSString *srcDir, NSString *dstDir, NSString **errorText)
 {
-    return wq_copy_contents_impl(srcDir, dstDir, nil, nil, errorText);
+    return wq_copy_contents_impl(srcDir, dstDir, nil, nil, nil, errorText);
 }
 
 // Container-manager enumeration is a second, permission-independent way to

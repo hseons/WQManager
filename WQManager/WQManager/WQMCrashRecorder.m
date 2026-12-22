@@ -52,8 +52,9 @@ NSString *WQMCrashUnrecordedReport(NSString *directory)
     NSString *fresh = WQMCrashReadReport(pending);
     if (fresh) {
         // The last run crashed: its report waits as the unrecorded one, in place of an older one.
+        // If moving fails (for example disk full), keep `pending` intact so a later launch can retry.
         [fm removeItemAtPath:unrecorded error:nil];
-        if (![fm moveItemAtPath:pending toPath:unrecorded error:nil]) [fm removeItemAtPath:pending error:nil];
+        [fm moveItemAtPath:pending toPath:unrecorded error:nil];
         return fresh;
     }
     // A report an earlier launch took but ended before putting into History.

@@ -398,7 +398,7 @@ static NSMutableSet *gActiveFlows;
     NSString *summary = [result failureSummaryForMode:_mode];
     record.bytes = result.bytes;
     record.finishedAt = NSDate.date;
-    record.safetyBackupPath = result.trashSessionPath ?: @"";
+    record.trashSessionPaths = result.trashSessionPaths ?: @[];
     record.message = [NSString stringWithFormat:move ? WQML(@"MOVE_HISTORY_ITEMS", @"移动 %lu 项")
                                                      : WQML(@"COPY_HISTORY_ITEMS", @"复制 %lu 项"),
                       (unsigned long)result.transferred];

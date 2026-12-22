@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import "WQMMoveCopyService.h"
+#import "WQMTrashStore.h"
 #import "WQAccess.h"
 #include <sys/stat.h>
 #include <unistd.h>
@@ -382,6 +383,147 @@ int main(void)
         request = WQMRequest(WQMMoveCopyModeMove, a, aDocs, @[@"run.txt"], b, @"Documents");
         result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL { return YES; }];
         WQMAssert(result.cancelled && result.transferred == 0 && WQMExists(file), @"cancelled run moves nothing");
+
+        // 6b. R1: cancelling before the first item or between items must never bin untouched replacements.
+        for (NSNumber *modeBox in @[@(WQMMoveCopyModeMove), @(WQMMoveCopyModeCopy)]) {
+            WQMMoveCopyMode mode = (WQMMoveCopyMode)modeBox.integerValue;
+            NSString *tag = mode == WQMMoveCopyModeMove ? @"move" : @"copy";
+            NSString *r1Src = [aDocs stringByAppendingPathComponent:[NSString stringWithFormat:@"R1Src-%@", tag]];
+            NSString *r1DstRel = [NSString stringWithFormat:@"Documents/R1Dst-%@", tag];
+            NSString *r1Dst = [b.container.path stringByAppendingPathComponent:r1DstRel];
+            // Before first item
+            WQMWrite(r1Src, @"first.txt", @"new-1");
+            WQMWrite(r1Src, @"second.txt", @"new-2");
+            WQMWrite(r1Dst, @"first.txt", @"old-1");
+            WQMWrite(r1Dst, @"second.txt", @"old-2");
+            request = WQMRequest(mode, a, r1Src, @[@"first.txt", @"second.txt"], b, r1DstRel);
+            request.resolutions = @{@"first.txt": @(WQMMoveCopyResolutionReplace),
+                                    @"second.txt": @(WQMMoveCopyResolutionReplace)};
+            NSUInteger binBefore = [WQMTrashStore itemCount];
+            result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL { return YES; }];
+            WQMAssert(result.cancelled && result.transferred == 0 && result.replaced == 0 &&
+                      result.trashSessionPaths.count == 0 && [WQMTrashStore itemCount] == binBefore &&
+                      [WQMRead([r1Dst stringByAppendingPathComponent:@"first.txt"]) isEqualToString:@"old-1"] &&
+                      [WQMRead([r1Dst stringByAppendingPathComponent:@"second.txt"]) isEqualToString:@"old-2"],
+                      [NSString stringWithFormat:@"R1 (%@) cancel before first leaves destinations and bin untouched", tag]);
+
+            // Between first and second item
+            __block NSUInteger checks = 0;
+            request = WQMRequest(mode, a, r1Src, @[@"first.txt", @"second.txt"], b, r1DstRel);
+            request.resolutions = @{@"first.txt": @(WQMMoveCopyResolutionReplace),
+                                    @"second.txt": @(WQMMoveCopyResolutionReplace)};
+            result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL {
+                checks += 1;
+                return checks >= 2;
+            }];
+            WQMAssert(result.cancelled && result.transferred == 1 && result.replaced == 1 &&
+                      [WQMTrashStore itemCount] == binBefore + 1 &&
+                      [WQMRead([r1Dst stringByAppendingPathComponent:@"first.txt"]) isEqualToString:@"new-1"] &&
+                      [WQMRead([r1Dst stringByAppendingPathComponent:@"second.txt"]) isEqualToString:@"old-2"],
+                      [NSString stringWithFormat:@"R1 (%@) cancel between items only bins the processed item", tag]);
+        }
+
+        // 6c. R1: nested merge cancellation stops outer items and preserves untouched nested replacements.
+        NSString *r1NestedSrc = [aDocs stringByAppendingPathComponent:@"R1NestedSrc"];
+        NSString *r1NestedDstRel = @"Documents/R1NestedDst";
+        NSString *r1NestedDst = [b.container.path stringByAppendingPathComponent:r1NestedDstRel];
+        WQMWrite([r1NestedSrc stringByAppendingPathComponent:@"Dir"], @"a.txt", @"new-a");
+        WQMWrite([r1NestedSrc stringByAppendingPathComponent:@"Dir"], @"b.txt", @"new-b");
+        WQMWrite(r1NestedSrc, @"after.txt", @"new-after");
+        WQMWrite([r1NestedDst stringByAppendingPathComponent:@"Dir"], @"a.txt", @"old-a");
+        WQMWrite([r1NestedDst stringByAppendingPathComponent:@"Dir"], @"b.txt", @"old-b");
+        WQMWrite(r1NestedDst, @"after.txt", @"old-after");
+        request = WQMRequest(WQMMoveCopyModeCopy, a, r1NestedSrc, @[@"Dir", @"after.txt"], b, r1NestedDstRel);
+        request.resolutions = @{@"Dir": @(WQMMoveCopyResolutionMerge),
+                                @"Dir/a.txt": @(WQMMoveCopyResolutionReplace),
+                                @"Dir/b.txt": @(WQMMoveCopyResolutionReplace),
+                                @"after.txt": @(WQMMoveCopyResolutionReplace)};
+        __block NSUInteger nestedChecks = 0;
+        result = [WQMMoveCopyService runRequest:request progress:nil isCancelled:^BOOL {
+            nestedChecks += 1;
+            // 1: Dir, 2: Dir/a.txt, 3: cancel before Dir/b.txt
+            return nestedChecks >= 3;
+        }];
+        WQMAssert(result.cancelled && result.transferred == 1 && result.replaced == 1 &&
+                  [WQMRead([r1NestedDst stringByAppendingPathComponent:@"Dir/a.txt"]) isEqualToString:@"new-a"] &&
+                  [WQMRead([r1NestedDst stringByAppendingPathComponent:@"Dir/b.txt"]) isEqualToString:@"old-b"] &&
+                  [WQMRead([r1NestedDst stringByAppendingPathComponent:@"after.txt"]) isEqualToString:@"old-after"],
+                  @"R1 nested merge cancel stops both child and outer replacements");
+
+        // 6d. R1: if placing the new item fails after binning the old destination, the old destination is restored.
+        NSString *r1FailSrc = [aDocs stringByAppendingPathComponent:@"R1FailSrc"];
+        NSString *r1FailDstRel = @"Documents/R1FailDst";
+        NSString *r1FailDst = [b.container.path stringByAppendingPathComponent:r1FailDstRel];
+        WQMWrite(r1FailSrc, @"vanish.txt", @"new-content");
+        WQMWrite(r1FailDst, @"vanish.txt", @"keep-old-content");
+        request = WQMRequest(WQMMoveCopyModeMove, a, r1FailSrc, @[@"vanish.txt"], b, r1FailDstRel);
+        request.resolutions = @{@"vanish.txt": @(WQMMoveCopyResolutionReplace)};
+        // Source disappears after capture, so rename fails after the destination was binned.
+        [WQMFM() removeItemAtPath:[r1FailSrc stringByAppendingPathComponent:@"vanish.txt"] error:NULL];
+        NSUInteger binBeforeRollback = [WQMTrashStore itemCount];
+        result = WQMRun(request);
+        WQMAssert(result.transferred == 0 && result.replaced == 0 && result.failures.count == 1 &&
+                  [WQMTrashStore itemCount] == binBeforeRollback &&
+                  result.trashSessionPaths.count == 0 &&
+                  [WQMRead([r1FailDst stringByAppendingPathComponent:@"vanish.txt"]) isEqualToString:@"keep-old-content"],
+                  @"R1 failed placement restores the binned destination item back in place");
+
+        // 6e. R2: explicit Skip wins even when the conflicting destination disappears before execution.
+        for (NSNumber *modeBox in @[@(WQMMoveCopyModeMove), @(WQMMoveCopyModeCopy)]) {
+            WQMMoveCopyMode mode = (WQMMoveCopyMode)modeBox.integerValue;
+            NSString *tag = mode == WQMMoveCopyModeMove ? @"move" : @"copy";
+            NSString *r2Src = [aDocs stringByAppendingPathComponent:[NSString stringWithFormat:@"R2Src-%@", tag]];
+            NSString *r2DstRel = [NSString stringWithFormat:@"Documents/R2Dst-%@", tag];
+            NSString *r2Dst = [b.container.path stringByAppendingPathComponent:r2DstRel];
+            WQMWrite(r2Src, @"skip.txt", @"source-stay");
+            WQMWrite(r2Dst, @"skip.txt", @"will-disappear");
+            request = WQMRequest(mode, a, r2Src, @[@"skip.txt"], b, r2DstRel);
+            request.resolutions = @{@"skip.txt": @(WQMMoveCopyResolutionSkip)};
+            [WQMFM() removeItemAtPath:[r2Dst stringByAppendingPathComponent:@"skip.txt"] error:NULL];
+            result = WQMRun(request);
+            WQMAssert(result.transferred == 0 && result.skipped == 1 && result.failures.count == 0 &&
+                      [WQMRead([r2Src stringByAppendingPathComponent:@"skip.txt"]) isEqualToString:@"source-stay"] &&
+                      !WQMExists([r2Dst stringByAppendingPathComponent:@"skip.txt"]),
+                      [NSString stringWithFormat:@"R2 (%@) explicit Skip still skips when destination disappeared", tag]);
+        }
+        // R2 inside a merged directory (e.g. "apply to remaining conflicts" sets Skip on child subpaths).
+        NSString *r2MergeSrc = [aDocs stringByAppendingPathComponent:@"R2MergeSrc"];
+        NSString *r2MergeDstRel = @"Documents/R2MergeDst";
+        NSString *r2MergeDst = [b.container.path stringByAppendingPathComponent:r2MergeDstRel];
+        WQMWrite([r2MergeSrc stringByAppendingPathComponent:@"Sub"], @"s1.txt", @"src-s1");
+        WQMWrite([r2MergeSrc stringByAppendingPathComponent:@"Sub"], @"s2.txt", @"src-s2");
+        WQMWrite([r2MergeDst stringByAppendingPathComponent:@"Sub"], @"s1.txt", @"dst-s1");
+        WQMWrite([r2MergeDst stringByAppendingPathComponent:@"Sub"], @"s2.txt", @"dst-s2");
+        request = WQMRequest(WQMMoveCopyModeMove, a, r2MergeSrc, @[@"Sub"], b, r2MergeDstRel);
+        request.resolutions = @{@"Sub": @(WQMMoveCopyResolutionMerge),
+                                @"Sub/s1.txt": @(WQMMoveCopyResolutionSkip),
+                                @"Sub/s2.txt": @(WQMMoveCopyResolutionSkip)};
+        [WQMFM() removeItemAtPath:[r2MergeDst stringByAppendingPathComponent:@"Sub/s1.txt"] error:NULL];
+        [WQMFM() removeItemAtPath:[r2MergeDst stringByAppendingPathComponent:@"Sub/s2.txt"] error:NULL];
+        result = WQMRun(request);
+        WQMAssert(result.transferred == 0 && result.skipped == 2 && result.failures.count == 0 &&
+                  WQMExists([r2MergeSrc stringByAppendingPathComponent:@"Sub/s1.txt"]) &&
+                  WQMExists([r2MergeSrc stringByAppendingPathComponent:@"Sub/s2.txt"]) &&
+                  !WQMExists([r2MergeDst stringByAppendingPathComponent:@"Sub/s1.txt"]) &&
+                  !WQMExists([r2MergeDst stringByAppendingPathComponent:@"Sub/s2.txt"]),
+                  @"R2 nested merged children with Skip do not transfer after target vanishes");
+
+        // 6f. R7 helper: nested replacements across levels keep every trash session path.
+        NSString *r7Src = [aDocs stringByAppendingPathComponent:@"R7MultiSrc"];
+        NSString *r7DstRel = @"Documents/R7MultiDst";
+        NSString *r7Dst = [b.container.path stringByAppendingPathComponent:r7DstRel];
+        WQMWrite(r7Src, @"top.txt", @"new-top");
+        WQMWrite([r7Src stringByAppendingPathComponent:@"Folder"], @"inner.txt", @"new-inner");
+        WQMWrite(r7Dst, @"top.txt", @"old-top");
+        WQMWrite([r7Dst stringByAppendingPathComponent:@"Folder"], @"inner.txt", @"old-inner");
+        request = WQMRequest(WQMMoveCopyModeCopy, a, r7Src, @[@"top.txt", @"Folder"], b, r7DstRel);
+        request.resolutions = @{@"top.txt": @(WQMMoveCopyResolutionReplace),
+                                @"Folder": @(WQMMoveCopyResolutionMerge),
+                                @"Folder/inner.txt": @(WQMMoveCopyResolutionReplace)};
+        result = WQMRun(request);
+        WQMAssert(result.replaced == 2 && result.trashSessionPaths.count == 2 &&
+                  [result.trashSessionPath isEqualToString:result.trashSessionPaths.lastObject],
+                  @"R7 multi-level replacements keep all trash session paths in order");
 
         // 7. A copy that does not fit is refused before anything starts.
         request = WQMRequest(WQMMoveCopyModeCopy, a, aDocs, @[@"run.txt"], b, @"Documents");

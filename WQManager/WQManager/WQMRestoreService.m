@@ -873,6 +873,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
     // In bytes of the backup, read once to check it; complete only when the check is.
     NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:(int64_t)MAX(backup.totalBytes, 1ULL) + 1];
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    load.shouldStop = ^BOOL { return inspection.cancelled; };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         if (inspection.cancelled) return;
         NSString *reason = nil;
@@ -974,7 +975,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
              progress:(nullable void (^)(NSString *status))progress
            completion:(void (^)(BOOL success, NSString *message, NSError *_Nullable error))completion
 {
+    __block NSString *lastStatus = WQML(@"PREPARING", @"准备中…");
     void (^report)(NSString *) = ^(NSString *status) {
+        if (status.length) lastStatus = status;
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
     };
     __block WQMOperationRecord *operation = nil;
@@ -1016,6 +1019,16 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
     };
 
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    __weak typeof(self) weakSelf = self;
+    load.thermalPauseHandler = ^(BOOL paused) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        NSString *status = paused
+            ? WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…")
+            : (lastStatus ?: WQML(@"PREPARING", @"准备中…"));
+        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+        void (^handler)(BOOL) = strongSelf.thermalPauseHandler;
+        if (handler) dispatch_async(dispatch_get_main_queue(), ^{ handler(paused); });
+    };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         WQMRestoreFinishCommittedJournals(load, report);
         for (NSDictionary *journal in WQMRestoreJournals()) {
@@ -1376,7 +1389,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                                             completion:(void (^)(BOOL success, NSString *message,
                                                                  NSError *_Nullable error))completion
 {
+    __block NSString *lastStatus = WQML(@"PREPARING", @"准备中…");
     void (^report)(NSString *) = ^(NSString *status) {
+        if (status.length) lastStatus = status;
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
     };
     __block WQMOperationRecord *operation = nil;
@@ -1391,6 +1406,12 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         dispatch_async(dispatch_get_main_queue(), ^{ completion(success, message, error); });
     };
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    load.thermalPauseHandler = ^(BOOL paused) {
+        NSString *status = paused
+            ? WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…")
+            : (lastStatus ?: WQML(@"PREPARING", @"准备中…"));
+        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+    };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         WQMRestoreFinishCommittedJournals(load, report);
         NSDictionary *active = nil;

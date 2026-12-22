@@ -41,6 +41,8 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
 @interface WQMTrashViewController ()
 
 @property (nonatomic, copy) NSArray<WQMTrashSession *> *sessions;
+@property (nonatomic, copy) NSSet<NSString *> *highlightedSessionNames;
+@property (nonatomic) BOOL didScrollToHighlighted;
 @property (nonatomic, strong) UIView *emptyView;
 
 @end
@@ -49,7 +51,19 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
 
 - (instancetype)init
 {
-    return [super initWithStyle:UITableViewStyleInsetGrouped];
+    return [self initWithHighlightedSessionPaths:nil];
+}
+
+- (instancetype)initWithHighlightedSessionPaths:(nullable NSArray<NSString *> *)sessionPaths
+{
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        NSMutableSet<NSString *> *names = [NSMutableSet new];
+        for (NSString *path in sessionPaths ?: @[]) {
+            if (path.lastPathComponent.length) [names addObject:path.lastPathComponent];
+        }
+        _highlightedSessionNames = [names copy];
+    }
+    return self;
 }
 
 - (void)viewDidLoad
@@ -143,6 +157,21 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
     self.emptyView.hidden = !empty;
     self.navigationItem.rightBarButtonItem.enabled = !empty;
     [self.tableView reloadData];
+    if (!self.didScrollToHighlighted && self.highlightedSessionNames.count && self.viewIfLoaded.window) {
+        for (NSUInteger section = 0; section < self.sessions.count; section++) {
+            if ([self.highlightedSessionNames containsObject:self.sessions[section].name]) {
+                self.didScrollToHighlighted = YES;
+                NSIndexPath *target = [NSIndexPath indexPathForRow:0 inSection:(NSInteger)section];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (target.section < [self.tableView numberOfSections] &&
+                        [self.tableView numberOfRowsInSection:target.section] > 0) {
+                        [self.tableView scrollToRowAtIndexPath:target atScrollPosition:UITableViewScrollPositionTop animated:YES];
+                    }
+                });
+                break;
+            }
+        }
+    }
 }
 
 #pragma mark - Table
@@ -164,11 +193,14 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
         ? [[WQMLanguageManager sharedManager] formattedDate:session.createdAt template:nil
                                                     format:WQML(@"LENS_TRASH_DATE_FORMAT", @"M月d日 HH:mm")]
         : @"";
-    if (!session.sourcePath.length) {
-        return [NSString stringWithFormat:@"%@ · %@", when, WQML(@"LENS_TRASH_UNKNOWN_SOURCE", @"原位置未知")];
+    NSString *base = !session.sourcePath.length
+        ? [NSString stringWithFormat:@"%@ · %@", when, WQML(@"LENS_TRASH_UNKNOWN_SOURCE", @"原位置未知")]
+        : [NSString stringWithFormat:@"%@ · %@ %@", when,
+           WQML(@"LENS_TRASH_SOURCE", @"来自"), session.sourcePath.lastPathComponent];
+    if ([self.highlightedSessionNames containsObject:session.name]) {
+        return [NSString stringWithFormat:@"%@ · %@", base, WQML(@"LENS_TRASH_FROM_THIS_OP", @"本次操作")];
     }
-    return [NSString stringWithFormat:@"%@ · %@ %@", when,
-            WQML(@"LENS_TRASH_SOURCE", @"来自"), session.sourcePath.lastPathComponent];
+    return base;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
@@ -326,7 +358,6 @@ static NSString *WQMTrashBytes(unsigned long long bytes)
                appName:WQMTrashAppName(item.bundleIdentifier)
       bundleIdentifier:(item.bundleIdentifier ?: @"")];
     operation.scope = (item.originalPath.length ? item.originalPath : item.path);
-    operation.safetyBackupPath = item.path;
     operation.bytes = item.bytes;
     BOOL ok = [WQMTrashStore restoreItem:item error:&error];
     if (item.containerPath.length) wq_drop_grant(item.containerPath);

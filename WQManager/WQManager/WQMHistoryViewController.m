@@ -1431,7 +1431,9 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [actions addObject:remove];
     }
 
-    NSString *path = record.backupPath.length ? record.backupPath : record.safetyBackupPath;
+    NSString *path = record.backupPath.length ? record.backupPath
+        : record.safetyBackupPath.length ? record.safetyBackupPath
+        : (record.trashSessionPaths.count ? [record.trashSessionPaths componentsJoinedByString:@"\n"] : @"");
     if (path.length) {
         UIContextualAction *copyPath = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
                                                                              title:WQML(@"COPY_PATH", @"复制路径")

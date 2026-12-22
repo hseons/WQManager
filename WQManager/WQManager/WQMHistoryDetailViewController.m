@@ -17,6 +17,7 @@
 #import "WQAccess.h"
 #import "WQMSpaceLensViewController.h"
 #import "WQMTheme.h"
+#import "WQMTrashStore.h"
 #import "WQMTrashViewController.h"
 
 #pragma mark - 行的数据模型
@@ -578,6 +579,7 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
     BOOL _safetyBackupAvailable;
     BOOL _availabilityLoaded;
     BOOL _recordGone;
+    BOOL _trashAvailable;
 
     WQMAppModel *_app;
     BOOL _appLookupStarted;
@@ -700,6 +702,7 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
     NSString *identifier = _record.identifier;
     NSString *backupPath = _record.backupPath;
     NSString *safetyPath = _record.safetyBackupPath;
+    NSArray<NSString *> *trashPaths = _record.trashSessionPaths ?: @[];
     NSUInteger generation = ++_loadGeneration;
 
     __weak typeof(self) weakSelf = self;
@@ -713,9 +716,23 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
                 }
             }
         }
+        NSArray<NSString *> *effectiveTrash = latest ? (latest.trashSessionPaths ?: @[]) : trashPaths;
         // recordAtPath: 会做清单检查，慢，只能在这里做。
         BOOL hasBackup = backupPath.length ? ([WQMBackupRecord recordAtPath:backupPath error:NULL] != nil) : NO;
         BOOL hasSafety = safetyPath.length ? ([WQMBackupRecord recordAtPath:safetyPath error:NULL] != nil) : NO;
+        BOOL hasTrash = NO;
+        if (effectiveTrash.count) {
+            NSMutableSet<NSString *> *wantedNames = [NSMutableSet new];
+            for (NSString *path in effectiveTrash) {
+                if (path.lastPathComponent.length) [wantedNames addObject:path.lastPathComponent];
+            }
+            for (WQMTrashSession *session in [WQMTrashStore sessions]) {
+                if ([wantedNames containsObject:session.name] && session.items.count > 0) {
+                    hasTrash = YES;
+                    break;
+                }
+            }
+        }
 
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
@@ -724,6 +741,7 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
             self->_recordGone = identifier.length > 0 && latest == nil;
             self->_backupAvailable = hasBackup;
             self->_safetyBackupAvailable = hasSafety;
+            self->_trashAvailable = hasTrash;
             self->_availabilityLoaded = YES;
             [self rebuildSections];
         });
@@ -851,6 +869,21 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
                                        copyable:YES
                                          danger:NO]];
     }
+    if (_record.trashSessionPaths.count == 1) {
+        [rows addObject:[self valueRowWithTitle:WQML(@"HISTORY_DETAIL_TRASH_SESSION", @"回收站会话")
+                                          value:_record.trashSessionPaths.firstObject
+                                       copyable:YES
+                                         danger:NO]];
+    } else if (_record.trashSessionPaths.count > 1) {
+        for (NSUInteger i = 0; i < _record.trashSessionPaths.count; i++) {
+            NSString *label = [NSString stringWithFormat:WQML(@"HISTORY_DETAIL_TRASH_SESSION_INDEX", @"回收站会话 %lu"),
+                               (unsigned long)(i + 1)];
+            [rows addObject:[self valueRowWithTitle:label
+                                              value:_record.trashSessionPaths[i]
+                                           copyable:YES
+                                             danger:NO]];
+        }
+    }
     if (_record.journalPath.length) {
         [rows addObject:[self valueRowWithTitle:WQML(@"HISTORY_DETAIL_JOURNAL_PATH", @"恢复日志")
                                           value:_record.journalPath
@@ -869,9 +902,10 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
 /// 动作推导是纯函数（见头文件），这里只做运行期过滤：App 已经不在了就别给点进去只会错的入口。
 - (NSArray<NSNumber *> *)visibleActions
 {
-    NSArray<NSNumber *> *derived = WQMHistoryDetailActionsForRecord(_record,
-                                                                   _backupAvailable,
-                                                                   _safetyBackupAvailable);
+    NSArray<NSNumber *> *derived = WQMHistoryDetailActionsForRecordWithTrash(_record,
+                                                                             _backupAvailable,
+                                                                             _safetyBackupAvailable,
+                                                                             _trashAvailable);
     NSMutableArray<NSNumber *> *visible = [NSMutableArray array];
     for (NSNumber *number in derived) {
         WQMHistoryDetailAction action = (WQMHistoryDetailAction)number.integerValue;
@@ -897,7 +931,7 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
     }
 
     BOOL waitingForBackupCheck = !_availabilityLoaded &&
-        (_record.backupPath.length > 0 || _record.safetyBackupPath.length > 0);
+        (_record.backupPath.length > 0 || _record.safetyBackupPath.length > 0 || _record.trashSessionPaths.count > 0);
 
     if (WQMHistoryDetailBackupIsGone(_record, _backupAvailable)) {
         [rows addObject:[self noteRowWithText:
@@ -909,6 +943,12 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
         [rows addObject:[self noteRowWithText:
             WQML(@"HISTORY_DETAIL_SAFETY_GONE",
                  @"安全备份已删除：恢复前的快照已经不在了。")
+                                       symbol:@"trash"]];
+    }
+    if (_availabilityLoaded && WQMHistoryDetailTrashIsGone(_record, _trashAvailable)) {
+        [rows addObject:[self noteRowWithText:
+            WQML(@"HISTORY_DETAIL_TRASH_GONE",
+                 @"回收站中的相关文件已清空或已还原。")
                                        symbol:@"trash"]];
     }
     if (waitingForBackupCheck) {
@@ -1154,7 +1194,7 @@ static NSString *WQMDetailDurationText(NSTimeInterval interval)
             [self openCleaner];
             break;
         case WQMHistoryDetailActionOpenTrash:
-            [self pushViewController:[WQMTrashViewController new]];
+            [self pushViewController:[[WQMTrashViewController alloc] initWithHighlightedSessionPaths:_record.trashSessionPaths]];
             break;
         case WQMHistoryDetailActionReviewFailure:
             [self reviewFailure];

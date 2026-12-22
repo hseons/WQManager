@@ -543,7 +543,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                                                           appName:self.title
                                                  bundleIdentifier:@""];
     record.scope = self.title;
-    record.safetyBackupPath = session ?: @"";
+    record.trashSessionPaths = session.length ? @[session] : @[];
     [WQMOperationStore updateRecord:record];
     [self setEditing:NO animated:YES];
 
@@ -567,7 +567,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
         NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];
-            if (!moved) record.safetyBackupPath = @"";
+            if (!moved) record.trashSessionPaths = @[];
             record.bytes = freed;
             record.finishedAt = NSDate.date;
             record.status = moved == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;

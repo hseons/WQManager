@@ -1233,7 +1233,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                                                           appName:_app.displayName
                                                  bundleIdentifier:_app.bundleIdentifier];
     record.scope = [_titles componentsJoinedByString:@" / "];
-    record.safetyBackupPath = trash ?: @"";
+    record.trashSessionPaths = trash.length ? @[trash] : @[];
     [WQMOperationStore updateRecord:record];
     [self setPicking:NO];
 
@@ -1259,7 +1259,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
         NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];
-            if (!removed) record.safetyBackupPath = @"";
+            if (!removed) record.trashSessionPaths = @[];
             record.bytes = freed;
             record.finishedAt = NSDate.date;
             record.status = removed == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
@@ -1391,18 +1391,19 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                             relativePath:(NSString *)relative
 {
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    WQMBackupService *service = [WQMBackupService new];
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
                                                   status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
+                                           cancelHandler:^{ [service cancel]; }]) return;
     WQMAppModel *app = _app;
     __weak typeof(self) weakSelf = self;
-    WQMBackupService *service = [WQMBackupService new];
     [service backupApp:app selection:descriptor reason:@"" progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(WQMBackupRecord *backup, NSError *error) {
         [banner hideWithCompletion:^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self) return;
+            if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) return;
             if (error != nil || !backup) {
                 [self presentMessage:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
                                 body:error.localizedDescription ?: WQML(@"LENS_UNREADABLE", @"无法读取这个目录")];
