@@ -22,6 +22,10 @@
   <a href="docs/FAQ.md">常见问题</a>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/351894?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-351894" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/351894/daily?language=Objective-C" alt="hseons%2FWQManager | Trendshift" width="250" height="55"/></a>
+</p>
+
 > WQManager 与 Apple 无关。iOS 的 App 数据天然隔离，本项目能工作完全依赖
 > [worse_query](https://github.com/forcequitOS/worse_query) 公开的沙盒扩展技巧。
 > 在存有重要数据的设备上使用前，请先读 [SAFETY.md](SAFETY.md) 与

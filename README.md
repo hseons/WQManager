@@ -23,6 +23,10 @@
   <a href="docs/FAQ.md">FAQ</a>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/351894?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-351894" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/351894/daily?language=Objective-C" alt="hseons%2FWQManager | Trendshift" width="250" height="55"/></a>
+</p>
+
 > WQManager is not affiliated with Apple. iOS app data is private by design;
 > this project only works because of a sandbox-extension technique published in
 > [worse_query](https://github.com/forcequitOS/worse_query). Read
