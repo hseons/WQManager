@@ -124,8 +124,14 @@ static NSString *WQMUITargetName(void)
     }
     [self attachScreenshot:app name:bottomTabBar ? @"tab-bar-minimized" : @"tab-bar-ipad"];
 
-    for (NSInteger attempt = 0; attempt < 4 && !(clean.exists && clean.hittable); attempt++) {
-        [backups swipeDown];
+    for (NSInteger attempt = 0; attempt < 3 && !(clean.exists && clean.hittable); attempt++) {
+        [backups swipeDownWithVelocity:XCUIGestureVelocitySlow];
+    }
+    if (![self waitUntilHittable:clean timeout:5]) {
+        // iOS 26.5 can keep the bar minimized after the list has returned to the
+        // top; tapping the selected tab is the user-visible way to expand it.
+        XCUIElement *selected = app.tabBars.buttons[@"Backups"];
+        if ([selected waitForExistenceWithTimeout:3] && selected.hittable) [selected tap];
     }
     XCTAssertTrue([self waitUntilHittable:clean timeout:15], @"tab bar should come back");
     [clean tap];
