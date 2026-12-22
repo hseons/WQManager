@@ -23,6 +23,37 @@ static inline NSString *WQCanonicalVarPath(NSString *path)
     return path;
 }
 
+// The App Group folder the container manager hands out tokens for. Inside
+// LiveContainer, NSFileManager returns a stand-in under LiveContainer's own
+// group (<real group>/LiveContainer/Data/AppGroup/<id>); the token is for the
+// real group's Library/Caches, so swapping the stand-in never works.
+static inline NSString *WQGroupRootForPath(NSString *path)
+{
+    if (!path.length) return nil;
+    NSRange lc = [path rangeOfString:@"/LiveContainer/Data/AppGroup/"];
+    if (lc.location == NSNotFound) return path;
+    NSString *real = [path substringToIndex:lc.location];
+    // Only a container directly under Shared/AppGroup qualifies.
+    NSString *parent = WQCanonicalVarPath(real.stringByDeletingLastPathComponent);
+    if (![parent isEqualToString:@"/private/var/mobile/Containers/Shared/AppGroup"]) return path;
+    return real;
+}
+
+// The group container root from the path an App Group token covers:
+// "/private/var/mobile/Containers/Shared/AppGroup/<one name>/Library/Caches"
+// gives ".../AppGroup/<one name>"; anything else gives nil.
+static inline NSString *WQGroupRootFromTokenPath(NSString *path)
+{
+    if (!path.length) return nil;
+    NSString *p = WQCanonicalVarPath(path);
+    if (![p hasSuffix:@"/Library/Caches"]) return nil;
+    NSString *root = [p substringToIndex:p.length - @"/Library/Caches".length];
+    if (![root.stringByDeletingLastPathComponent isEqualToString:@"/private/var/mobile/Containers/Shared/AppGroup"]) return nil;
+    NSString *name = root.lastPathComponent;
+    if (!name.length || [name isEqualToString:@"."] || [name isEqualToString:@".."]) return nil;
+    return root;
+}
+
 static inline int WQOpenDirectoryNoLinksFlags(NSString *path, int flags)
 {
     path = WQCanonicalVarPath(path);
@@ -252,6 +283,71 @@ static inline BOOL WQRecoverCacheSwapAtPath(NSString *libraryPath)
     close(library);
     if (!ok) errno = error;
     return ok;
+}
+
+// Repair (auto or Settings): puts Library/Caches back to a plain folder
+// whatever state it is in, e.g. a symbolic link left by another worse_query
+// app sharing the App Group. Nothing is deleted: anything in the way is
+// renamed to .wq-caches-reset-<id>. `done` gets a short description of the
+// steps, for the Log.
+static inline BOOL WQCacheSwapReset(int library, NSMutableArray<NSString *> *done)
+{
+    if (unlinkat(library, WQCacheMarkerTemp, 0) == 0) [done addObject:@"removed the temporary marker"];
+    NSString *(^aside)(void) = ^NSString *{ return [@".wq-caches-reset-" stringByAppendingString:NSUUID.UUID.UUIDString]; };
+    struct stat st;
+    if (fstatat(library, "Caches", &st, AT_SYMLINK_NOFOLLOW) == 0) {
+        if (S_ISLNK(st.st_mode)) {
+            if (unlinkat(library, "Caches", 0) != 0) return NO;
+            [done addObject:@"removed the Caches link"];
+        } else if (!S_ISDIR(st.st_mode)) {
+            NSString *name = aside();
+            if (renameatx_np(library, "Caches", library, name.fileSystemRepresentation, RENAME_EXCL) != 0) return NO;
+            [done addObject:[@"moved a non-folder Caches to " stringByAppendingString:name]];
+        }
+    } else if (errno != ENOENT) return NO;
+    if (fstatat(library, WQCacheSaved, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+        BOOL cachesFree = fstatat(library, "Caches", &st, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT;
+        if (cachesFree) {
+            if (renameatx_np(library, WQCacheSaved, library, "Caches", RENAME_EXCL) != 0) return NO;
+            [done addObject:@"restored the preserved Caches"];
+        } else {
+            NSString *name = aside();
+            if (renameatx_np(library, WQCacheSaved, library, name.fileSystemRepresentation, RENAME_EXCL) != 0) return NO;
+            [done addObject:[@"moved the preserved Caches to " stringByAppendingString:name]];
+        }
+    } else if (errno != ENOENT) return NO;
+    if (unlinkat(library, WQCacheMarker, 0) == 0) [done addObject:@"removed the swap marker"];
+    else if (errno != ENOENT) return NO;
+    if (fstatat(library, "Caches", &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno != ENOENT || mkdirat(library, "Caches", 0755) != 0) return NO;
+        [done addObject:@"created Caches"];
+    } else if (!S_ISDIR(st.st_mode)) { errno = EINVAL; return NO; }
+    return fsync(library) == 0;
+}
+
+// Repair only. Token requests keep refusing a .wq-caches-lock that is not a
+// regular file. Repair moves such an entry aside with a no-replace rename;
+// its target and contents are never followed, opened or removed.
+static const char *const WQCacheLock = ".wq-caches-lock";
+static inline int WQCacheLockOpenForRepair(int library, NSMutableArray<NSString *> *done)
+{
+    int lock = WQOpenRegularAt(library, WQCacheLock, O_RDWR | O_CREAT, 0600);
+    if (lock >= 0) return lock;
+    struct stat st;
+    if (fstatat(library, WQCacheLock, &st, AT_SYMLINK_NOFOLLOW) != 0) return -1;
+    if (S_ISREG(st.st_mode)) { errno = EBUSY; return -1; }
+    NSString *name = [@".wq-caches-lock-quarantine-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    if (renameatx_np(library, WQCacheLock, library, name.fileSystemRepresentation, RENAME_EXCL) != 0) return -1;
+    struct stat moved;
+    BOOL same = fstatat(library, name.fileSystemRepresentation, &moved, AT_SYMLINK_NOFOLLOW) == 0 && WQSameObject(&moved, &st);
+    NSString *kind = S_ISLNK(st.st_mode) ? @"link" : S_ISDIR(st.st_mode) ? @"folder" : @"special file";
+    [done addObject:[NSString stringWithFormat:@"moved a non-regular lock (%@%@) to %@", kind,
+                     same ? @"" : @", replaced meanwhile", name]];
+    lock = WQOpenRegularAt(library, WQCacheLock, O_RDWR | O_CREAT | O_EXCL, 0600);
+    if (lock < 0) return -1;
+    if (fsync(library) != 0) { int err = errno; close(lock); errno = err; return -1; }
+    [done addObject:@"created a new lock"];
+    return lock;
 }
 
 static inline BOOL WQCacheSwapBegin(int library, NSString *target)

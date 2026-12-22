@@ -1,6 +1,6 @@
 # HDManager
 
-独立 App，访问层只走 hotd0g。`WQAccess.m` 里的 worse_query 分支在 `HD_MANAGER` 下不参与编译，也没有运行时回落。
+独立 App，访问层优先走 hotd0g。hotd0g 在连接层失败（例如以 LiveContainer 访客运行）时，`WQAccess.m` 会在 worse_query 尚未被系统修补的 iOS 版本上回落到 worse_query；iOS 27.3 beta 2 起 worse_query 已修补，不再尝试。LiveContainer 访客里 `NSFileManager` 返回的 App Group 路径是 LiveContainer 自己组下的替身目录，而 worse_query 的访问令牌针对真实组目录签发；`wq_group_root()` 以令牌覆盖的真实目录（其次容器管理器报告的目录）为准，日志会写 `Access tokens are issued for …; using it instead of …`。
 
 ## 访问层
 
@@ -8,9 +8,12 @@
 wq_grant(path)
   -> hd_photos_grant(path)   /Containers、/Media 走 PhotosFileProvider 路径穿越
   -> hd_grant(path)          其他路径走普通 bookmark
+  -> wq_query(path)          hotd0g 连接失败且 worse_query 未修补时回落
 ```
 
-`WQManager/WQManager/WQAccess.m` 在 `HD_MANAGER` 下只调用 hotd0g。拿不到 token 就是失败。
+`WQManager/WQManager/WQAccess.m` 在 `HD_MANAGER` 下先调用 hotd0g；只有连接层失败（而非单个路径被拒）才会把 hotd0g 标记为本次运行不可用并转向 worse_query。
+
+App 列表先在 `HD_MANAGER` 下尝试直接列 `/private/var/mobile/Containers/Data/Application`；如果打不开（例如 LiveContainer 访客里父目录不可读），不会直接判定失败，而是继续走标准枚举路径（LaunchServices 数据库、按容器逐个授权），并把直接列目录的失败原因写进扫描诊断。
 
 ## 覆盖范围
 
@@ -103,11 +106,11 @@ iOS 26   glassButtonConfiguration / prominentGlassButtonConfiguration
 ## 与 WQManager 的关系
 
 HDmanager 与 WQManager 在同一工程维护，共享界面、备份格式、恢复校验和清理规则。
-HDManager 和 HDManagerShare 是独立的产品目标，版本与 WQManager 分别管理。HD 的访问层在编译期选择
-hotd0g，不会运行时回落到 worse_query：
+HDManager 和 HDManagerShare 是独立的产品目标，版本与 WQManager 分别管理。HD 的访问层优先选择
+hotd0g，在连接失败且 worse_query 未被系统修补时回落到 worse_query：
 
 ```text
-HDManager target   hotd0g，覆盖 App 数据容器、Media、Mobile Documents
+HDManager target   hotd0g（连接失败时回落到 worse_query），覆盖 App 数据容器、Media、Mobile Documents
 ```
 
 两个 App 可以同时安装，备份互读。

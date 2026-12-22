@@ -60,7 +60,7 @@ The app and share extension both have an **iOS 16.0 minimum deployment target**.
 
 [hotd0g](https://github.com/lostfnm/hotd0g) is the upstream access technique by Simon Münch. **Its stated iOS 15.0–27.3 RC coverage describes hotd0g, not HDmanager's tested support.** HDmanager deliberately starts at iOS 16.0 for UI adaptation. Actual access depends on the iOS build and signing environment.
 
-HDmanager requests access to app data containers, `/Media`, and Mobile Documents through hotd0g. It does not switch to WQManager's worse_query backend when a hotd0g grant fails. The implementation is described in [docs/IMPLEMENTATION.md](IMPLEMENTATION.md).
+HDmanager requests access to app data containers, `/Media`, and Mobile Documents through hotd0g. When hotd0g's connection cannot be established at all (for example when the app runs as a LiveContainer guest), it falls back to WQManager's worse_query technique on iOS builds where that technique is not patched (iOS 27.3 beta 2 and later are patched). Under LiveContainer, the App Group folder reported by `NSFileManager` is a stand-in under LiveContainer's own group, while worse_query tokens are issued for the real group folder; HDmanager resolves the real group root (from the token's covered path, then the container manager) before swapping `Library/Caches`. The implementation is described in [docs/IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 Local tests, a simulator Debug build and an unsigned device-target Release build passed for this release. **Share-sheet import on iOS 16/17 devices and first-load speed on devices remain unverified.** The simulator screenshots are UI samples, not compatibility evidence.
 

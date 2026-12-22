@@ -127,6 +127,14 @@ static NSString *WQMDiagPlural(NSNumber *number, NSString *one, NSString *many)
         : mcmApps.longLongValue > 1 ? [WQMDiagPlural(mcmApps, @"app container", @"app containers") stringByAppendingString:@", used"]
         : mcmApps.longLongValue == 1 ? @"own container only (1)"
         : @"no app containers";
+    NSString *mcmProblem = WQMDiagToken(e[@"containerManagerProblem"], @{
+        @"permission-denied": @"permission denied", @"grant-failed": @"access not granted",
+        @"missing": @"folder missing", @"cancelled": @"cancelled", @"other": @"could not be read"});
+    NSNumber *mcmError = WQMDiagNumber(e[@"containerManagerError"]);
+    if (mcmProblem && mcmApps.longLongValue == 0) {
+        step1 = [step1 stringByAppendingFormat:@" (%@%@)", mcmProblem,
+                 mcmError && mcmError.intValue != 0 ? [NSString stringWithFormat:@", errno %@", WQMDiagCount(mcmError)] : @""];
+    }
     [lines addObject:[@"1 Container list: " stringByAppendingString:step1]];
 
     // 2. LaunchServices API (iOS 27 refuses it; it's only used before 27).

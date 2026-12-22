@@ -148,6 +148,13 @@ HDmanager 的直连路线不需要 `com.apple.siri.VoiceShortcuts.xpc`；但作�
 这些工具会重新签名。重签后仍要检查 App 的 Bundle ID 是否与描述文件匹配、
 签名是否包含对应的 `application-identifier`；不匹配可能导致安装失败，
 缺少该 entitlement 则可能使 hotd0g 连接返回 `CONNECTION_INTERRUPTED`。
+在 LiveContainer 这类访客环境里 hotd0g 服务可能无法连接，此时访问层会在
+worse_query 尚未被系统修补的 iOS 版本上回落到 worse_query（iOS 27.3 beta 2 起已修补）。
+LiveContainer 内 `NSFileManager` 给出的 App Group 目录是 LiveContainer 自己组下的替身目录，
+而 worse_query 的访问令牌针对真实组目录签发；访问层会先通过令牌覆盖的目录（其次容器管理器）
+解析出真实组根目录，再执行 `Library/Caches` 交换。
+
+即使 App 容器父目录仍无法直接打开，扫描会继续用 LaunchServices 数据库和按容器授权来枚举 App，而不是停在“no app containers / failed”。
 
 装好后启动，日志应出现：
 
