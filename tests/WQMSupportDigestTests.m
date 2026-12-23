@@ -1,5 +1,22 @@
 #import <Foundation/Foundation.h>
+// Failure before Foundation can supply an error callback. Only this test
+// translation unit sees the substituted file manager, never other threads.
+@interface DigestFileManager : NSFileManager
+@property (class, nonatomic, readonly) DigestFileManager *defaultManager;
+@end
+static BOOL failEnumeration;
+@implementation DigestFileManager
++ (DigestFileManager *)defaultManager { return [self new]; }
+- (NSDirectoryEnumerator<NSURL *> *)enumeratorAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray<NSURLResourceKey> *)keys
+    options:(NSDirectoryEnumerationOptions)options errorHandler:(BOOL (^)(NSURL *, NSError *))handler
+{
+    if (failEnumeration) return nil;
+    return [super enumeratorAtURL:url includingPropertiesForKeys:keys options:options errorHandler:handler];
+}
+@end
+#define NSFileManager DigestFileManager
 #import "WQAppsSupport.h"
+#undef NSFileManager
 #import "WQMFileCopy.h"
 #import "legacy/WQAppsSupport_v0.6.2.h"
 #import <unistd.h>
@@ -142,6 +159,16 @@ int main(void)
 
         NSString *error = nil;
         BOOL exists = NO;
+        failEnumeration = YES;
+        WQMAssert(!WQAppsSupportTreeContentSignature(root, NULL, &error) && error.length,
+                  @"a nil enumerator must not produce the digest of an empty directory");
+        error = nil;
+        WQMAssert(!WQAppsSupportTreeDigests(root, NULL, NULL, NULL, NULL, &error) && error.length,
+                  @"a nil enumerator must fail metadata verification too");
+        failEnumeration = NO;
+        error = nil;
+        WQMAssert([WQAppsSupportCompleteTreePaths(empty, nil, &error) isEqual:@[]] && !error,
+                  @"an actual empty directory is still readable");
         NSString *legacyIdentity = WQAppsSupportTreeSignature(root, YES, &exists, &error);
         WQMAssert(legacyIdentity.length > 0 && exists, error ?: @"legacy identity should succeed");
         NSString *legacyShape = WQAppsSupportTreeSignature(root, NO, &exists, &error);

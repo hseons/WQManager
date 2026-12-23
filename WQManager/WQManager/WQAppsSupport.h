@@ -213,6 +213,12 @@ static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkip
                 handlerURL = url;
                 return NO;
             }];
+        // A failed enumerator creation need not invoke its error handler.
+        // Keep callback errors on the existing retry path.
+        if (!enumerator && !handlerError) {
+            failure = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+            break;
+        }
         for (NSURL *item in enumerator) {
             @autoreleasepool {
                 if (progress.cancelled) return nil;

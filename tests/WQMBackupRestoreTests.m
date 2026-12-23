@@ -105,6 +105,7 @@ NSString *wq_container_label(NSString *path) {
     return [path.lastPathComponent isEqual:@"SealedContainer"] ? @"com.fixture.sealed" : @"com.fixture.restore";
 }
 static WQAppRunState gRunState = WQAppRunStateNotRunning;
+static WQAppRunState stateAfterCopyFailure = WQAppRunStateNotRunning;
 int wq_process_id_for_bundle(NSString *bundleID) { return gRunState == WQAppRunStateRunning ? 4242 : 0; }
 WQAppRunState wq_app_run_state(NSString *bundleID) { return gRunState; }
 void wq_log(NSString *format, ...) { }
@@ -157,6 +158,7 @@ BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, N
             removeAfterCopy = nil;
         }
         if (failTargetCopies && [destination hasPrefix:[containerRoot stringByAppendingString:@"/"]]) {
+            gRunState = stateAfterCopyFailure;
             failTargetCopies -= 1; if (reason) *reason = @"injected apply failure"; return NO;
         }
     }
@@ -1109,6 +1111,25 @@ int main(int argc, char **argv) { @autoreleasepool {
     Check([Read(selected) isEqual:@"before failing restore"], @"automatic safety backup rolls selected subtree back");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"rollback does not widen the directory scope");
     Check([WQMRestoreService activeRecoverySummary] == nil, @"successful rollback clears recovery journal");
+    // A preflight check cannot tell whether the app restarted while the copy ran.
+    for (NSNumber *state in @[@(WQAppRunStateRunning), @(WQAppRunStateUnknown)]) {
+        Write(selected, @"before interrupted write");
+        stateAfterCopyFailure = state.integerValue;
+        failTargetCopies = 1;
+        finished = NO;
+        WQMRestoreService *interrupted = [WQMRestoreService new];
+        [interrupted restoreBackup:backup toApp:app targetConfirmedClosed:(state.integerValue == WQAppRunStateRunning)
+                          progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && interrupted.outcome == WQMRestoreOutcomeRollbackFailed &&
+              [WQMRestoreService activeRecoverySummary] && ![Read(selected) isEqual:@"before interrupted write"],
+              @"unsafe automatic rollback must leave the target alone and keep the journal");
+        gRunState = stateAfterCopyFailure = WQAppRunStateNotRunning;
+        finished = NO;
+        [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && restored && ![WQMRestoreService activeRecoverySummary] &&
+              [Read(selected) isEqual:@"before interrupted write"], @"after close, the retained safety copy restores the original");
+    }
     Write(selected, @"before manual recovery");
     failTargetCopies = 2; finished = NO;
     [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];

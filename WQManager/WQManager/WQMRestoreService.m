@@ -393,6 +393,20 @@ static BOOL WQMRestoreBackupMetadataUnchanged(WQMBackupRecord *backup,
     return YES;
 }
 
+// Both recovery paths must check again: the target can restart during a write.
+static NSString *WQMRestoreRollbackBlocker(NSString *bundleID, BOOL targetConfirmedClosed)
+{
+    WQAppRunState state = wq_app_run_state(bundleID);
+    if (state == WQAppRunStateRunning) {
+        return [NSString stringWithFormat:WQML(@"RECOVERY_ERROR_APP_RUNNING",
+            @"目标 App 正在运行（pid %d），请从多任务界面关闭它后再修复。"), wq_process_id_for_bundle(bundleID)];
+    }
+    if (state == WQAppRunStateUnknown && !targetConfirmedClosed) {
+        return WQML(@"RECOVERY_ERROR_APP_STATE_UNKNOWN", @"无法确认目标 App 是否已关闭，没有修复。");
+    }
+    return nil;
+}
+
 /// `stage`, when given, hears Write (per part copied) and Check (bytes read back).
 static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedParts,
                             WQMBackupRecord *source, WQMLoadController *load,
@@ -1300,9 +1314,16 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                     return;
                 }
 
-                report(WQML(@"RESTORE_PROGRESS_ROLLBACK", @"替换失败，正在回滚…"));
                 NSString *rollbackError = nil;
-                BOOL rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, nil, &rollbackError);
+                BOOL targetValid = WQMRestoreValidateApp(app, NO, &rollbackError);
+                if (targetValid) {
+                    rollbackError = WQMRestoreRollbackBlocker(app.bundleIdentifier, targetConfirmedClosed);
+                }
+                BOOL rolledBack = NO;
+                if (targetValid && !rollbackError) {
+                    report(WQML(@"RESTORE_PROGRESS_ROLLBACK", @"替换失败，正在回滚…"));
+                    rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, nil, &rollbackError);
+                }
                 if (rolledBack) {
                     NSString *note = nil;
                     WQMBackupRecord *kept = WQMRestoreCloseJournal(journal, journalPath, safety, restoreID, load, report, &note);
@@ -1324,7 +1345,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                 }
 
                 self.outcome = WQMRestoreOutcomeRollbackFailed;
-                self.reason = applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
+                self.reason = rollbackError ?: applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
                 wq_log(@"restore %@: FAILED (%@), rollback FAILED (%@), journal %@",
                        app.bundleIdentifier, applyError ?: @"unknown",
                        rollbackError ?: @"unknown", journalPath);
@@ -1519,17 +1540,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                             @"目标 App 的容器标识不再匹配，不能自动回滚。"), nil);
             return;
         }
-        WQAppRunState targetState = wq_app_run_state(bundleID);
-        if (targetState == WQAppRunStateRunning) {
-            finish(NO, [NSString stringWithFormat:
-                        WQML(@"RECOVERY_ERROR_APP_RUNNING",
-                             @"目标 App 正在运行（pid %d），请从多任务界面关闭它后再修复。"),
-                        wq_process_id_for_bundle(bundleID)], nil);
-            return;
-        }
-        if (targetState == WQAppRunStateUnknown && !targetConfirmedClosed) {
-            finish(NO, WQML(@"RECOVERY_ERROR_APP_STATE_UNKNOWN",
-                            @"无法确认目标 App 是否已关闭，没有修复。"), nil);
+        reason = WQMRestoreRollbackBlocker(bundleID, targetConfirmedClosed);
+        if (reason) {
+            finish(NO, reason, nil);
             return;
         }
         report(WQML(@"RECOVERY_PROGRESS", @"正在回滚上次中断的恢复…"));
