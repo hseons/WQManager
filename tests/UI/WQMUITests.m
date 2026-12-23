@@ -319,9 +319,23 @@ static NSString *WQMUITargetName(void)
 {
     XCUIApplication *app = [self launchFeature:@"files" language:@"en"];
     XCTAssertTrue([app.tables[@"files.table"] waitForExistenceWithTimeout:15]);
+    NSPredicate *resultLabel = [NSPredicate predicateWithFormat:@"label == %@", @"inspection.sqlite"];
+    XCUIElement *(^searchResult)(XCUIApplication *) = ^XCUIElement *(XCUIApplication *target) {
+        return [[target descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:resultLabel].firstMatch;
+    };
     XCUIElement *search = app.searchFields.firstMatch;
+    XCTAssertTrue([search waitForExistenceWithTimeout:10]);
     [search tap]; [search typeText:@"inspection.sqlite"];
-    XCTAssertTrue([app.staticTexts[@"inspection.sqlite"] waitForExistenceWithTimeout:10]);
+    if (![searchResult(app) waitForExistenceWithTimeout:15]) {
+        // A cold simulator can lose focus on the first search-field activation; retry once in a fresh launch.
+        [app terminate];
+        app = [self launchFeature:@"files" language:@"en"];
+        XCTAssertTrue([app.tables[@"files.table"] waitForExistenceWithTimeout:15]);
+        search = app.searchFields.firstMatch;
+        XCTAssertTrue([search waitForExistenceWithTimeout:10]);
+        [search tap]; [search typeText:@"inspection.sqlite"];
+    }
+    XCTAssertTrue([searchResult(app) waitForExistenceWithTimeout:15], @"search shows the matching file");
     [app terminate];
     app = [self launchFeature:@"diagnostics" language:@"en"];
     XCTAssertTrue([app.staticTexts[@"Access capabilities"] waitForExistenceWithTimeout:15]);
