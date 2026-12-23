@@ -2,7 +2,7 @@
 
 The project builds two independent app/extension pairs. This guide covers
 `WQManager` and `WQManagerShare`. For `HDManager` and `HDManagerShare`
-(0.7.2, build 14, iOS 16+), see the [HD build guide](hd/BUILDING.md).
+(0.7.3, build 15, iOS 16+), see the [HD build guide](hd/BUILDING.md).
 
 ## Validate documentation
 
@@ -35,7 +35,7 @@ only. No project files, app binaries or remote operations are involved.
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.7.2` (build `11`, release revision `0.7.2`) |
+| Marketing version | `0.7.3` (build `13`, release revision `0.7.3`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -132,8 +132,8 @@ App Group access based on that string — so the recycle bin, the share inbox an
 the shared-container browser keep using the container the shipping build expects.
 
 ```sh
-scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa            # defaults to group.mumu.wqmanager
-scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa group.you.own
+scripts/sign_ldid.sh dist/WQManager-0.7.3.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.7.3.ipa group.you.own
 scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 
@@ -173,8 +173,8 @@ only bumps the build number still reports the same release revision.
 Run the release check on the signed IPA before it is uploaded:
 
 ```sh
-scripts/check_release.sh dist/WQManager-0.7.2.ipa                  # App Group group.mumu.wqmanager
-scripts/check_release.sh dist/WQManager-0.7.2.ipa group.you.own     # signed for another group
+scripts/check_release.sh dist/WQManager-0.7.3.ipa                  # App Group group.mumu.wqmanager
+scripts/check_release.sh dist/WQManager-0.7.3.ipa group.you.own     # signed for another group
 ```
 
 The same script checks HD Manager's IPA (see [docs/hd/BUILDING.md](hd/BUILDING.md)).
