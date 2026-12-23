@@ -930,35 +930,37 @@ static NSString *WQMUITargetName(void)
         }
         return nil;
     };
-    XCUIElement *(^pickerSave)(void) = ^XCUIElement *{
-        for (XCUIApplication *host in pickerHosts) {
-            XCUIElement *button = [host.buttons matchingPredicate:saveLabel].firstMatch;
-            if (button.exists && button.enabled) return button;
-        }
-        return [app.buttons matchingPredicate:saveLabel].firstMatch;
-    };
-    BOOL (^waitForPickerSave)(void) = ^BOOL{
-        if ([self waitUntilEnabled:pickerSave() timeout:15]) return YES;
-        // A cold Files picker may open on Recents/Browse without a writable destination selected.
-        XCUIElement *browse = pickerButton(browseTabLabel);
-        if (browse) [browse tap];
-        for (XCUIApplication *host in pickerHosts) {
-            for (XCUIElementQuery *query in @[host.cells, host.buttons, host.staticTexts]) {
-                XCUIElement *location = [query matchingPredicate:browseLocationLabel].firstMatch;
-                if (location.exists && location.hittable) {
-                    [location tap];
-                    break;
+    // The picker can appear in either process after the tap. Resolve the
+    // host on each poll, not just before waiting for the presentation.
+    XCUIElement *(^waitForPickerSave)(void) = ^XCUIElement *{
+        for (NSUInteger attempt = 0; attempt < 2; attempt++) {
+            NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:attempt == 0 ? 5 : 25];
+            do {
+                XCUIElement *button = pickerButton(saveLabel);
+                if (button && button.enabled) return button;
+                [NSThread sleepForTimeInterval:0.2];
+            } while (deadline.timeIntervalSinceNow > 0);
+            if (attempt != 0) break;
+            // Cold Files can start on Recents or Browse without a destination.
+            XCUIElement *browse = pickerButton(browseTabLabel);
+            if (browse) [browse tap];
+            XCUIElement *location = nil;
+            for (XCUIApplication *host in pickerHosts) {
+                for (XCUIElementQuery *query in @[host.cells, host.buttons, host.staticTexts]) {
+                    XCUIElement *item = [query matchingPredicate:browseLocationLabel].firstMatch;
+                    if (item.exists && item.hittable) { location = item; break; }
                 }
+                if (location) break;
             }
+            if (location) [location tap];
         }
-        return [self waitUntilEnabled:pickerSave() timeout:15];
+        return nil;
     };
 
-    // First open: verify system Files destination picker opens, then cancel and return cleanly to preview.
+    // Neither a failed presentation nor a disabled Save is a simulator skip.
     [save tap];
-    if (!waitForPickerSave()) XCTSkip(@"the system Files destination picker controls are not exposed on this simulator");
-    XCUIElement *destination = pickerSave();
-    XCTAssertTrue(destination.exists && destination.enabled, @"the system Files destination picker opens with Save enabled");
+    XCUIElement *destination = waitForPickerSave();
+    XCTAssertNotNil(destination, @"the system Files destination picker opens with Save enabled: %@", app.debugDescription);
     XCUIElement *cancelPicker = pickerButton(cancelLabel);
     if (cancelPicker) {
         [cancelPicker tap];
@@ -969,18 +971,33 @@ static NSString *WQMUITargetName(void)
             bar = host.navigationBars[@"FullDocumentManagerViewControllerNavigationBar"];
             if (bar.exists) break;
         }
-        if (bar.exists) [bar swipeDown];
+        XCTAssertTrue(bar.exists, @"the picker must expose Cancel or a dismissible navigation bar");
+        [bar swipeDown];
     }
     XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:10], @"cancelling export returns to preview");
-    XCTAssertTrue([save waitForExistenceWithTimeout:10], @"save button remains interactive after cancelling export");
+    XCTAssertTrue([self waitUntilHittable:save timeout:10], @"save button remains interactive after cancelling export");
 
     // Second open: verify _exportFile state was cleared and tapping Save completes export back to preview.
     [save tap];
-    if (!waitForPickerSave()) XCTSkip(@"the system Files destination picker controls are not exposed on this simulator");
-    destination = pickerSave();
-    XCTAssertTrue(destination.exists && destination.enabled, @"the system Files destination picker reopens after cancel");
+    destination = waitForPickerSave();
+    XCTAssertNotNil(destination, @"the Files picker must reopen after cancel: %@", app.debugDescription);
     [destination tap];
-    XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:10], @"saving file returns to preview");
+    // The two targets may export note.txt to the same simulator folder.
+    // Never replace an existing file. A different prompt still fails the test.
+    NSPredicate *keepBoth = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Keep Both", @"保留两者"]];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+    while (deadline.timeIntervalSinceNow > 0 && !(save.exists && save.hittable)) {
+        XCUIElement *keep = pickerButton(keepBoth);
+        if (keep && keep.enabled) {
+            // Files can expose the button during the sheet animation before
+            // the first tap is accepted. Only retry while that choice remains.
+            [keep tap];
+            if ([keep waitForNonExistenceWithTimeout:2]) break;
+        }
+        [NSThread sleepForTimeInterval:0.2];
+    }
+    XCTAssertTrue([self waitUntilHittable:save timeout:10], @"saving dismisses the picker and returns to preview");
+    XCTAssertTrue(app.navigationBars[@"note.txt"].exists);
     [app terminate];
 }
 
