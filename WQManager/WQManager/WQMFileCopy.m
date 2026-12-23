@@ -1,10 +1,11 @@
 #import "WQMFileCopy.h"
+#import "WQAppsSupport.h"
 #include <sys/stat.h>
 
 BOOL WQMIsSpecialFileAtPath(NSString *path)
 {
     struct stat info;
-    if (lstat(path.fileSystemRepresentation, &info) != 0) return NO;
+    if (WQAppsSupportLstatWithGrant(path, &info) != 0) return NO;
     return S_ISSOCK(info.st_mode) || S_ISFIFO(info.st_mode) || S_ISCHR(info.st_mode) || S_ISBLK(info.st_mode);
 }
 

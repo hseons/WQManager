@@ -7,6 +7,14 @@ semantic versioning once it reaches 1.0.
 This file covers WQManager. HD Manager, built from the same project, keeps its
 own log in [docs/hd/CHANGELOG.md](docs/hd/CHANGELOG.md).
 
+## [0.7.3] — 2026-12-23
+
+### 修复
+
+- 修复恢复时 LiveContainer 访客环境被误判为运行状态未知的问题，恢复和回滚前改为使用系统运行状态检查，避免目标 App 仍在写入时恢复失败。
+- 修复备份与恢复中受保护目录、文件复制和校验未重试授权的问题，并在 HDManager 中导出 `WQAppsSupportRequestAccess` 访问钩子。
+- 备份和恢复校验会在复制、校验阶段再次核对 App 身份及授权感知的文件元数据。
+
 ## [0.7.2] — 2026-12-22
 
 ### 新增

@@ -2,6 +2,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <errno.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <string.h>
@@ -11,6 +12,83 @@
 #include <unistd.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+static inline BOOL WQAppsSupportErrnoDenied(int err)
+{
+    return err == EACCES || err == EPERM;
+}
+
+static inline BOOL WQAppsSupportRequestAccessIfAvailable(NSString * _Nullable path)
+{
+    if (!path.length) return NO;
+    static BOOL (*request)(NSString *);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        request = (BOOL (*)(NSString *))dlsym(RTLD_DEFAULT, "WQAppsSupportRequestAccess");
+    });
+    return request ? request(path) : NO;
+}
+
+static inline BOOL WQAppsSupportErrorIsPermission(NSError * _Nullable error)
+{
+    if (!error) return NO;
+    if ([error.domain isEqualToString:NSPOSIXErrorDomain])
+        return error.code == EACCES || error.code == EPERM;
+    if ([error.domain isEqualToString:NSCocoaErrorDomain] &&
+        (error.code == NSFileReadNoPermissionError || error.code == NSFileWriteNoPermissionError))
+        return YES;
+    id underlying = error.userInfo[NSUnderlyingErrorKey];
+    return [underlying isKindOfClass:NSError.class] ? WQAppsSupportErrorIsPermission(underlying) : NO;
+}
+
+static inline int WQAppsSupportLstatWithGrant(NSString *path, struct stat *info)
+{
+    int result = lstat(path.fileSystemRepresentation, info);
+    if (result != 0 && WQAppsSupportErrnoDenied(errno)) {
+        WQAppsSupportRequestAccessIfAvailable(path);
+        result = lstat(path.fileSystemRepresentation, info);
+    }
+    return result;
+}
+
+static inline int WQAppsSupportOpenReadWithGrant(NSString *path)
+{
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0 && WQAppsSupportErrnoDenied(errno)) {
+        WQAppsSupportRequestAccessIfAvailable(path);
+        fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0 && WQAppsSupportErrnoDenied(errno)) {
+            WQAppsSupportRequestAccessIfAvailable(path.stringByDeletingLastPathComponent);
+            fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        }
+    }
+    return fd;
+}
+
+static inline NSArray<NSString *> * _Nullable WQAppsSupportContentsOfDirectory(
+    NSString *path, NSError * _Nullable * _Nullable errorOut)
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSError *error = nil;
+    NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:path error:&error];
+    if (!items && WQAppsSupportErrorIsPermission(error)) {
+        WQAppsSupportRequestAccessIfAvailable(path);
+        error = nil;
+        items = [fm contentsOfDirectoryAtPath:path error:&error];
+    }
+    if (errorOut) *errorOut = error;
+    return items;
+}
+
+static inline ssize_t WQAppsSupportReadlinkWithGrant(NSString *path, char *buffer, size_t size)
+{
+    ssize_t length = readlink(path.fileSystemRepresentation, buffer, size);
+    if (length < 0 && WQAppsSupportErrnoDenied(errno)) {
+        WQAppsSupportRequestAccessIfAvailable(path);
+        length = readlink(path.fileSystemRepresentation, buffer, size);
+    }
+    return length;
+}
 
 // Portable, side-effect-free validation shared by the Apps implementation and
 // its macOS fixture tests. Filesystem agreement is checked by WQApps.m.
@@ -116,51 +194,66 @@ static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePathsSkip
 {
     NSMutableDictionary<NSString *, NSNumber *> *skippedCounts = [NSMutableDictionary new];
     if (skipped) *skipped = skippedCounts;
-    NSURL *root = [NSURL fileURLWithPath:path isDirectory:YES];
-    __block NSError *scanError = nil;
-    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
-        enumeratorAtURL:root includingPropertiesForKeys:@[NSURLFileResourceTypeKey] options:0
-        errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull error) {
-            scanError = error;
-            return NO;
-        }];
     NSMutableArray<NSString *> *paths = [NSMutableArray new];
     // Retain errors across each pool, then write back to the caller outside it.
     NSString *failure = nil;
-    for (NSURL *item in enumerator) {
-        @autoreleasepool {
-            if (progress.cancelled) return nil;
-            NSArray<NSString *> *components = item.pathComponents;
-            NSUInteger depth = enumerator.level;
-            if (!depth || depth >= components.count) {
-                failure = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
-                break;
+    NSError *scanError = nil;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        [skippedCounts removeAllObjects];
+        [paths removeAllObjects];
+        failure = nil;
+        scanError = nil;
+        __block NSError *handlerError = nil;
+        __block NSURL *handlerURL = nil;
+        NSURL *root = [NSURL fileURLWithPath:path isDirectory:YES];
+        NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
+            enumeratorAtURL:root includingPropertiesForKeys:@[NSURLFileResourceTypeKey] options:0
+            errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull error) {
+                handlerError = error;
+                handlerURL = url;
+                return NO;
+            }];
+        for (NSURL *item in enumerator) {
+            @autoreleasepool {
+                if (progress.cancelled) return nil;
+                NSArray<NSString *> *components = item.pathComponents;
+                NSUInteger depth = enumerator.level;
+                if (!depth || depth >= components.count) {
+                    failure = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+                    break;
+                }
+                // Sockets, pipes and device nodes are left out of backups (WQMFileCopy.h), so every
+                // listing, digest and content signature leaves them out too.
+                NSString *type = nil;
+                [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
+                NSRange relative = NSMakeRange(components.count - depth, depth);
+                NSString *relativePath = [[components subarrayWithRange:relative] componentsJoinedByString:@"/"];
+                if (depth == 1 && [excludedTop containsObject:relativePath]) {
+                    [enumerator skipDescendants];
+                    continue;
+                }
+                if ([type isEqualToString:NSURLFileResourceTypeSocket] || [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
+                    [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] || [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) {
+                    NSString *parent = relativePath.stringByDeletingLastPathComponent;
+                    skippedCounts[parent] = @(skippedCounts[parent].unsignedIntegerValue + 1);
+                    continue;
+                }
+                [paths addObject:relativePath];
             }
-            // Sockets, pipes and device nodes are left out of backups (WQMFileCopy.h), so every
-            // listing, digest and content signature leaves them out too.
-            NSString *type = nil;
-            [item getResourceValue:&type forKey:NSURLFileResourceTypeKey error:NULL];
-            NSRange relative = NSMakeRange(components.count - depth, depth);
-            NSString *relativePath = [[components subarrayWithRange:relative] componentsJoinedByString:@"/"];
-            if (depth == 1 && [excludedTop containsObject:relativePath]) {
-                [enumerator skipDescendants];
-                continue;
-            }
-            if ([type isEqualToString:NSURLFileResourceTypeSocket] || [type isEqualToString:NSURLFileResourceTypeNamedPipe] ||
-                [type isEqualToString:NSURLFileResourceTypeCharacterSpecial] || [type isEqualToString:NSURLFileResourceTypeBlockSpecial]) {
-                NSString *parent = relativePath.stringByDeletingLastPathComponent;
-                skippedCounts[parent] = @(skippedCounts[parent].unsignedIntegerValue + 1);
-                continue;
-            }
-            [paths addObject:relativePath];
         }
+        if (failure) break;
+        scanError = handlerError;
+        if (!scanError) break;
+        if (attempt == 0 && WQAppsSupportErrorIsPermission(scanError)) {
+            NSString *failedPath = handlerURL.path ?: path;
+            if (WQAppsSupportRequestAccessIfAvailable(failedPath)) continue;
+            if (![failedPath isEqualToString:path] && WQAppsSupportRequestAccessIfAvailable(path)) continue;
+        }
+        if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+        return nil;
     }
     if (failure) {
         if (errorOut) *errorOut = failure;
-        return nil;
-    }
-    if (!enumerator || scanError) {
-        if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
         return nil;
     }
     [paths sortUsingSelector:@selector(compare:)];
@@ -194,7 +287,7 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
                                                    NSString * _Nullable * _Nullable errorOut)
 {
     struct stat rootStat;
-    if (lstat(path.fileSystemRepresentation, &rootStat) != 0) {
+    if (WQAppsSupportLstatWithGrant(path, &rootStat) != 0) {
         if (errno == ENOENT) {
             if (exists) *exists = NO;
             return @"<missing>";
@@ -207,7 +300,7 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
         return nil;
     }
     NSError *listError = nil;
-    if (![NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:&listError]) {
+    if (!WQAppsSupportContentsOfDirectory(path, &listError)) {
         if (errorOut) *errorOut = listError.localizedDescription ?: [NSString stringWithFormat:@"Cannot read %@", path.lastPathComponent];
         return nil;
     }
@@ -225,7 +318,7 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
         @autoreleasepool {
             NSString *item = [path stringByAppendingPathComponent:relative];
             struct stat itemStat;
-            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+            if (WQAppsSupportLstatWithGrant(item, &itemStat) != 0) {
                 failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
                 break;
             }
@@ -252,7 +345,7 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
                 WQAppsSupportHashU64(&ctx, (uint64_t)itemStat.st_size);
             } else if (type == S_IFLNK) {
                 char target[PATH_MAX];
-                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                ssize_t length = WQAppsSupportReadlinkWithGrant(item, target, sizeof(target) - 1);
                 if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
                     failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
                     break;
@@ -285,7 +378,7 @@ static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSStr
                                                      NSString * _Nullable * _Nullable errorOut)
 {
     struct stat rootStat;
-    if (lstat(path.fileSystemRepresentation, &rootStat) != 0) {
+    if (WQAppsSupportLstatWithGrant(path, &rootStat) != 0) {
         if (errno == ENOENT) {
             if (exists) *exists = NO;
             if (identityOut) *identityOut = @"<missing>";
@@ -301,7 +394,7 @@ static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSStr
         return NO;
     }
     NSError *listError = nil;
-    if (![NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:&listError]) {
+    if (!WQAppsSupportContentsOfDirectory(path, &listError)) {
         if (errorOut) *errorOut = listError.localizedDescription ?: [NSString stringWithFormat:@"Cannot read %@", path.lastPathComponent];
         return NO;
     }
@@ -319,7 +412,7 @@ static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSStr
         @autoreleasepool {
             NSString *item = [path stringByAppendingPathComponent:relative];
             struct stat itemStat;
-            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+            if (WQAppsSupportLstatWithGrant(item, &itemStat) != 0) {
                 failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
                 break;
             }
@@ -353,7 +446,7 @@ static inline BOOL WQAppsSupportTreeDigestsExcluding(NSString *path, NSSet<NSStr
                 total += (unsigned long long)itemStat.st_size;
             } else if (itemType == S_IFLNK) {
                 char target[PATH_MAX];
-                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                ssize_t length = WQAppsSupportReadlinkWithGrant(item, target, sizeof(target) - 1);
                 if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
                     failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
                     break;
@@ -425,7 +518,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
 {
     if (progress.cancelled) return nil;
     struct stat rootStat;
-    if (lstat(path.fileSystemRepresentation, &rootStat) != 0) {
+    if (WQAppsSupportLstatWithGrant(path, &rootStat) != 0) {
         if (errno == ENOENT) {
             if (exists) *exists = NO;
             return @"<missing>";
@@ -438,7 +531,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
         return nil;
     }
     NSError *listError = nil;
-    if (![NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:&listError]) {
+    if (!WQAppsSupportContentsOfDirectory(path, &listError)) {
         if (errorOut) *errorOut = listError.localizedDescription ?: [NSString stringWithFormat:@"Cannot read %@", path.lastPathComponent];
         return nil;
     }
@@ -459,7 +552,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
             if (progress.cancelled) return nil;
             NSString *item = [path stringByAppendingPathComponent:relative];
             struct stat itemStat;
-            if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
+            if (WQAppsSupportLstatWithGrant(item, &itemStat) != 0) {
                 failure = [NSString stringWithFormat:@"Cannot inspect %@", relative];
                 break;
             }
@@ -475,7 +568,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
             WQAppsSupportHashU64(&ctx, (uint64_t)(itemStat.st_mode & 07777));
             WQAppsSupportHashU64(&ctx, WQAppsSupportListedSize(&itemStat, relative, skipped));
             if (S_ISREG(itemStat.st_mode)) {
-                int fd = open(item.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+                int fd = WQAppsSupportOpenReadWithGrant(item);
                 if (fd < 0) {
                     failure = [NSString stringWithFormat:@"Cannot read %@", relative];
                     break;
@@ -518,7 +611,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignatureExcluding(
                 }
             } else if (S_ISLNK(itemStat.st_mode)) {
                 char target[PATH_MAX];
-                ssize_t length = readlink(item.fileSystemRepresentation, target, sizeof(target) - 1);
+                ssize_t length = WQAppsSupportReadlinkWithGrant(item, target, sizeof(target) - 1);
                 if (length < 0 || length >= (ssize_t)sizeof(target) - 1) {
                     failure = [NSString stringWithFormat:@"Cannot inspect link %@", relative];
                     break;
