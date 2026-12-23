@@ -109,7 +109,7 @@ file is removed after the share sheet finishes. Other container categories and
 write capability are explicitly untested. Simulator fixtures are marked as
 synthetic and do not establish device compatibility.
 
-The `HDManager` app and `HDManagerShare` extension use version `0.7.2` (build `13`). Update checks
+The `HDManager` app and `HDManagerShare` extension use version `0.7.3` (build `15`). Update checks
 compare `WQMReleaseVersion` with the GitHub release tag. See
 [Building](BUILDING.md#identifiers-used-by-this-repository) for version metadata.
 

@@ -17,7 +17,7 @@
 | App Group (share inbox) | `group.mumu.wqmanager.hotd0g` |
 | Scheme | `HDManager` |
 | Deployment target | `16.0` |
-| Marketing version | `0.7.2` (build `14`) |
+| Marketing version | `0.7.3` (build `15`) |
 
 If you fork the project, change the bundle identifiers and both entitlements
 templates to your own values. Keep the extension bundle id prefixed with the
