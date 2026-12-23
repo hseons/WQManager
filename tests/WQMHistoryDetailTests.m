@@ -113,9 +113,35 @@ int main(void)
                          @[@(WQMHistoryDetailActionViewSafetyBackup), @(WQMHistoryDetailActionOpenApp)],
                          @"回滚成功");
 
-        // 4. 删除文件成功：只指向回收站。
+        // 4. 删除文件成功：有回收站会话且存活时指向回收站；清空后隐藏失效入口并提示已清空。
         WQMOperationRecord *deleted = WQMMakeRecord(WQMOperationKindDeleteFiles, WQMOperationStatusSuccess);
         WQMAssertActions(deleted, NO, NO, @[@(WQMHistoryDetailActionOpenTrash)], @"删除文件成功");
+        deleted.trashSessionPaths = @[@"/Trash/session-a"];
+        WQMAssert(WQMEqualsActions(WQMHistoryDetailActionsForRecordWithTrash(deleted, NO, NO, YES),
+                                   @[@(WQMHistoryDetailActionOpenTrash)]), @"删除文件且回收站仍在时可打开回收站");
+        WQMAssert(!WQMHistoryDetailTrashIsGone(deleted, YES), @"回收站仍在时不应提示已清空");
+        WQMAssert(WQMEqualsActions(WQMHistoryDetailActionsForRecordWithTrash(deleted, NO, NO, NO), @[]),
+                  @"删除文件且回收站已清空时不再给失效入口");
+        WQMAssert(WQMHistoryDetailTrashIsGone(deleted, NO), @"回收站已清空时必须提示已清空");
+
+        // 4b. 移动/复制产生多层替换回收站会话：与安全备份独立，存活时提供回收站入口，清空后保留打开文件入口。
+        WQMOperationRecord *moveReplaced = WQMMakeRecord(WQMOperationKindMoveFiles, WQMOperationStatusSuccess);
+        moveReplaced.trashSessionPaths = @[@"/Trash/session-1", @"/Trash/session-2"];
+        WQMAssert(WQMEqualsActions(WQMHistoryDetailActionsForRecordWithTrash(moveReplaced, NO, NO, YES),
+                                   @[@(WQMHistoryDetailActionOpenFiles), @(WQMHistoryDetailActionOpenTrash)]),
+                  @"移动替换产生回收站会话且存活时同时给打开文件和查看回收站");
+        WQMAssert(WQMEqualsActions(WQMHistoryDetailActionsForRecordWithTrash(moveReplaced, NO, NO, NO),
+                                   @[@(WQMHistoryDetailActionOpenFiles)]),
+                  @"移动替换回收站清空后仍可打开文件");
+        WQMAssert(WQMHistoryDetailTrashIsGone(moveReplaced, NO), @"移动替换回收站清空后应提示已清空");
+        WQMAssert(!WQMHistoryDetailSafetyBackupIsGone(moveReplaced, NO), @"移动替换记录绝不应误报安全备份已删除");
+
+        // 取消但已产生替换会话：仍允许直达回收站查看旧文件。
+        WQMOperationRecord *cancelledMove = WQMMakeRecord(WQMOperationKindCopyFiles, WQMOperationStatusCancelled);
+        cancelledMove.trashSessionPaths = @[@"/Trash/session-partial"];
+        WQMAssert(WQMEqualsActions(WQMHistoryDetailActionsForRecordWithTrash(cancelledMove, NO, NO, YES),
+                                   @[@(WQMHistoryDetailActionOpenTrash)]),
+                  @"取消但已替换过项目时允许直达回收站");
 
         // 5. 失败记录：有备份就先看失败时留下的备份，并且永远能复制错误原文。
         WQMOperationRecord *failure = WQMMakeRecord(WQMOperationKindRestore, WQMOperationStatusFailure);

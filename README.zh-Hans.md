@@ -22,6 +22,10 @@
   <a href="docs/FAQ.md">常见问题</a>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/351894?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-351894" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/351894/daily?language=Objective-C" alt="hseons%2FWQManager | Trendshift" width="250" height="55"/></a>
+</p>
+
 > WQManager 与 Apple 无关。iOS 的 App 数据天然隔离，本项目能工作完全依赖
 > [worse_query](https://github.com/forcequitOS/worse_query) 公开的沙盒扩展技巧。
 > 在存有重要数据的设备上使用前，请先读 [SAFETY.md](SAFETY.md) 与
@@ -396,7 +400,7 @@ WQManager 围绕三条工作流设计：
 右上角可主动导出 JSON 报告，包含环境、失败阶段和错误码，去除 App 名、
 Bundle ID、完整路径、token、原始日志和文件内容。报告只在本机生成，
 由用户选择分享。模拟器和合成样本会明确标记，不能作为真机兼容性证据。
-当前界面版本为 0.7.1（构建 10），检查更新使用发布修订号比对 GitHub 标签。
+当前版本为 0.7.2（构建 12），检查更新使用发布修订号比对 GitHub 标签。
 
 ## 关于图标（未越狱真机）
 
@@ -484,10 +488,14 @@ WQManager/
     WQMSettingsViewController.m  设置、许可、致谢
     WQMCreditsViewController.m   第三方致谢（含头像）
     Base.lproj/, zh-Hans.lproj/, en.lproj/   界面与文案
+    HD/                          只属于 HD Manager：Info.plist、entitlements、文档、图片
   WQManagerShare/                分享扩展（.wqbackup 收件箱）
 tests/run_tests.sh               可移植的安全测试
 docs/                            架构、构建、FAQ、截图
+docs/hd/                         HD Manager：说明、构建、更新记录、发布说明
 ```
+
+同一个工程还会编出 **HD Manager**（target `HDManager` 和 `HDManagerShare`，iOS 16.0 起，容器访问走 hotd0g）。它和上面共用源码，自己的代码只在 `HD_MANAGER=1` 时编译。详见 [docs/hd/README.zh-Hans.md](docs/hd/README.zh-Hans.md)。
 
 ## 工作原理
 

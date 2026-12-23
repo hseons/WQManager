@@ -73,24 +73,24 @@ BOOL wq_stat(NSString *path, struct stat *st);
 - (void)cancel;
 @end
 
-// Discovers direct children of dir by brute-forcing inode numbers with
-// fsgetpath (not sandbox-gated), the way KAMUI/bad_query_list do. Needs no
-// token on dir. maxInode bounds the scan (0 = up to the newest id on the
+// WQManager lists App Data children directly after hotd0g opens the parent;
+// this path never falls back to an inode scan. Other roots may use fsgetpath.
+// maxInode bounds an inode scan (0 = up to the newest id on the
 // volume); progress is called off the main thread, from several threads.
 // Returns absolute child paths, sorted, or nil on failure/cancellation, including
 // when the dynamic bound cannot be discovered. No implicit fixed-range fallback.
-// With maxInode 0, the App Data, Extensions and Internal Daemons parents are
-// scanned together in one pass, reused for 10 minutes (or until
-// wq_enumerate_invalidate) and saved: later scans only check the ids created
-// since the saved one (a full scan runs weekly). The scan keeps running when
-// its caller cancels; concurrent callers wait for that one scan.
-// Forget the shared container scan (App Data, Extensions, Internal Daemons),
-// so the next wq_enumerate of those scans the ids created since. Call on a
-// user's refresh.
+// Other inode-based discovery routes may retain a shared scan result.
+// The hotd0g App Data direct listing is always performed anew.
 void wq_enumerate_invalidate(void);
 // NO on iOS 26: there worse_query can't reach System Data, the system groups
 // or the App Groups parent folder (only the individual containers).
 BOOL wq_system_areas_reachable(void);
+// YES on an iOS build where worse_query, the only way WQManager opens other apps'
+// data, has been patched away (27.3 beta 2 and later; WQWorseQueryPatchedBuild).
+// The scan still runs there; this only explains why it finds nothing.
+BOOL wq_worse_query_patched(void);
+// The build it judged (kern.osversion), or nil when it could not be read.
+NSString *_Nullable wq_os_build(void);
 NSArray<NSString *> *_Nullable wq_enumerate(NSString *dir, int64_t maxInode,
                                             WQScanCancellation *_Nullable cancellation,
                                             void (^_Nullable progress)(int64_t done, int64_t total, NSUInteger found));
@@ -160,6 +160,12 @@ BOOL wq_copy_contents_paced_excluding(NSString *srcDir, NSString *dstDir,
                                       void (^ _Nullable consumeEntry)(void),
                                       NSString *_Nullable *_Nullable errorText);
 
+BOOL wq_copy_contents_cancellable_excluding(NSString *srcDir, NSString *dstDir,
+                                            NSSet<NSString *> *_Nullable excludedNames,
+                                            void (^ _Nullable consumeEntry)(void),
+                                            BOOL (^ _Nullable isCancelled)(void),
+                                            NSString *_Nullable *_Nullable errorText);
+
 // Copies one item (file, folder with its contents, or link) from `src` to
 // `dst`, replacing what is at `dst`. For a backup that re-reads an entry that
 // changed while the whole tree was being copied. `dst` must be in this app's
@@ -176,6 +182,15 @@ NSString *_Nullable wq_container_label(NSString *dir);
 // /Shared/AppGroup/, so a container seen through LaunchServices too compares
 // equal by path.
 NSDictionary<NSString *, NSString *> *_Nullable wq_app_group_container_map(void);
+
+// Internal daemon data containers reported by the container manager. Read-only,
+// needs no per-path grant; used to find the LaunchServices name database when
+// the app list comes from a direct container listing.
+NSArray<NSString *> *_Nullable wq_internal_daemon_containers(void);
+/// Finds the LaunchServices database by scanning the newest volume object ids.
+/// Works where the daemon container's Caches folder cannot be listed.
+/// completed is NO when the search timed out or could not start.
+NSString *_Nullable wq_locate_ls_store(BOOL *completed);
 
 // Best-effort check through FrontBoardServices. Returns 0 when the private API
 // is unavailable, so callers must treat 0 as "unknown", not "not running".
@@ -205,6 +220,15 @@ void wq_set_full_scan_ui(BOOL (*_Nullable confirm)(NSString *what, int64_t ids, 
 void wq_full_scan_stop(void);
 // Whether the last listing failed because a full scan wasn't confirmed.
 BOOL wq_full_scan_was_declined(void);
+// What the last app-container listing tried and how each step went, for the
+// scan diagnostics: fixed tokens, counts and durations, never a path, an
+// identifier or a name. Empty before the first listing.
+NSDictionary<NSString *, id> *wq_enumeration_report(void);
+// A container list provider leaves how its read went (fixed tokens and counts) in the
+// calling thread's threadDictionary under this key; the app listing records it in
+// wq_enumeration_report as "databaseRead". Per thread, so a read made at the same
+// time by another page can't take the listing's place.
+extern NSString *const WQContainerListReadKey;
 void wq_set_container_list_provider(NSArray<NSString *> *_Nullable (*_Nullable provider)(NSString *_Nullable storeHint));
 void wq_set_container_label_resolver(NSString *_Nullable (*_Nullable resolver)(NSString *path));
 

@@ -8,12 +8,14 @@ typedef NS_ENUM(NSInteger, WQMBackupJobStatus) {
 @property (nonatomic, strong) WQMAppModel *app;
 @property (nonatomic) WQMBackupJobStatus status;
 @property (nonatomic, copy) NSString *message;
-/// A finished backup: its size and how long it took (0 before, or for older records).
+/// A finished backup: its size, duration and files that kept changing while copied
+/// (0 before, or for older records).
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic) NSTimeInterval seconds;
+@property (nonatomic) NSUInteger changedDuringBackupCount;
 @end
-/// `completion`: whether it worked, a message, and the backup's size.
-typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long));
+/// `completion`: whether it worked, a message, the backup's size, and changed-file count.
+typedef void (^WQMBackupQueueExecutor)(WQMAppModel *app, NSInteger scope, void (^progress)(NSString *), void (^completion)(BOOL, NSString *, unsigned long long, NSUInteger));
 /// Main-thread-owned serial queue. Stopping finishes the current atomic backup.
 @interface WQMBackupQueue : NSObject
 @property (nonatomic, copy, readonly) NSArray<WQMBackupJob *> *jobs;

@@ -71,10 +71,12 @@
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didTakeScreenshot:)
                                                    name:UIApplicationUserDidTakeScreenshotNotification object:nil];
         __weak typeof(self) weakSelf = self;
-        [self registerForTraitChanges:@[UITraitSceneCaptureState.class]
-                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
-            [weakSelf captureChanged];
-        }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitSceneCaptureState.class]
+                                      withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+                        [weakSelf captureChanged];
+                    }];
+        }
     }
 }
 
@@ -86,7 +88,10 @@
 
 - (void)captureChanged
 {
-    BOOL captured = _migrationDigest && self.traitCollection.sceneCaptureState == UISceneCaptureStateActive;
+    BOOL captured = NO;
+    if (@available(iOS 17.0, *)) {
+        captured = _migrationDigest && self.traitCollection.sceneCaptureState == UISceneCaptureStateActive;
+    }
 #if DEBUG
     if (_migrationDigest && getenv("WQM_UI_FORCE_CAPTURED")) captured = YES;
 #endif
@@ -268,7 +273,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     if (section != 1 || !_file) return nil;
-    if (_migrationDigest) return WQML(@"MIGRATION_SEND_HINT_SEALED", @"内容加密后传输，只有扫了这个码的手机能解开。请保持本页打开，迁移码 15 分钟后失效。接收的手机需要 WQManager 0.7.1 或更高版本。");
+    if (_migrationDigest) return WQML(@"MIGRATION_SEND_HINT_SEALED", @"内容加密后传输，只有扫了这个码的手机能解开。请保持本页打开，迁移码 15 分钟后失效。接收的手机需要 {APP} 0.7.1 或更高版本。");
     return WQML(@"WIFI_INSTRUCTIONS", @"接收设备连接同一 Wi‑Fi 后，可扫码或在浏览器打开链接。链接 15 分钟后失效，离开本页也会停止分享。HTTP 传输未加密，请在信任的网络使用。");
 }
 

@@ -1,3 +1,4 @@
+#import "WQMProjectLinks.h"
 #import "WQMOperationStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMBackupStorage.h"
@@ -29,18 +30,29 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindCleanCache:
         case WQMOperationKindDeleteFiles:
         case WQMOperationKindRestoreFiles:
+        case WQMOperationKindMoveFiles:
+        case WQMOperationKindCopyFiles:
             return YES;
         case WQMOperationKindBackup:
         case WQMOperationKindSafetyBackup:
         case WQMOperationKindExport:
         case WQMOperationKindImport:
         case WQMOperationKindDeleteBackup:
+        case WQMOperationKindCrash:
             return NO;
     }
     return NO;
 }
 
 @implementation WQMOperationRecord
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _trashSessionPaths = @[];
+    }
+    return self;
+}
 
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -56,7 +68,10 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
     copy.errorMessage = self.errorMessage;
     copy.backupPath = self.backupPath;
     copy.safetyBackupPath = self.safetyBackupPath;
+    copy.trashSessionPaths = self.trashSessionPaths ?: @[];
     copy.journalPath = self.journalPath;
+    copy.targetAppName = self.targetAppName;
+    copy.targetBundleIdentifier = self.targetBundleIdentifier;
     copy.bytes = self.bytes;
     copy.startedAt = self.startedAt;
     copy.finishedAt = self.finishedAt;
@@ -77,6 +92,9 @@ BOOL WQMOperationWritesContainer(WQMOperationKind kind)
         case WQMOperationKindCleanCache: return WQML(@"OPERATION_CLEAN_CACHE", @"清理缓存");
         case WQMOperationKindDeleteFiles: return WQML(@"OPERATION_DELETE_FILES", @"删除文件");
         case WQMOperationKindRestoreFiles: return WQML(@"OPERATION_RESTORE_FILES", @"还原文件");
+        case WQMOperationKindCrash: return WQML(@"OPERATION_CRASH", @"意外退出");
+        case WQMOperationKindMoveFiles: return WQML(@"OPERATION_MOVE_FILES", @"移动文件");
+        case WQMOperationKindCopyFiles: return WQML(@"OPERATION_COPY_FILES", @"复制文件");
     }
     return WQML(@"OPERATION", @"操作");
 }
@@ -130,9 +148,20 @@ static NSDictionary *WQMOperationDictionary(WQMOperationRecord *record)
         @"BackupPath": [WQMBackupStorage storedPathForPath:record.backupPath ?: @""],
         @"SafetyBackupPath": [WQMBackupStorage storedPathForPath:record.safetyBackupPath ?: @""],
         @"JournalPath": [WQMBackupStorage storedPathForPath:record.journalPath ?: @""],
+        @"TargetAppName": record.targetAppName ?: @"",
+        @"TargetBundleID": record.targetBundleIdentifier ?: @"",
         @"Bytes": @(record.bytes),
         @"StartedAt": record.startedAt ?: NSDate.date,
     } mutableCopy];
+    if (record.trashSessionPaths.count) {
+        NSMutableArray<NSString *> *storedTrash = [NSMutableArray new];
+        for (NSString *path in record.trashSessionPaths) {
+            if (![path isKindOfClass:NSString.class] || !path.length) continue;
+            NSString *stored = [WQMBackupStorage storedPathForPath:path];
+            if (stored.length && ![storedTrash containsObject:stored]) [storedTrash addObject:stored];
+        }
+        if (storedTrash.count) dictionary[@"TrashSessionPaths"] = storedTrash;
+    }
     if (record.finishedAt) dictionary[@"FinishedAt"] = record.finishedAt;
     return dictionary;
 }
@@ -156,10 +185,38 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     record.errorMessage = [dictionary[@"ErrorMessage"] isKindOfClass:NSString.class] ? dictionary[@"ErrorMessage"] : @"";
     record.backupPath = [dictionary[@"BackupPath"] isKindOfClass:NSString.class]
         ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"BackupPath"]] : @"";
-    record.safetyBackupPath = [dictionary[@"SafetyBackupPath"] isKindOfClass:NSString.class]
-        ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"SafetyBackupPath"]] : @"";
+    NSString *storedSafety = [dictionary[@"SafetyBackupPath"] isKindOfClass:NSString.class]
+        ? dictionary[@"SafetyBackupPath"] : @"";
+    record.safetyBackupPath = storedSafety.length ? [WQMBackupStorage resolvedPathForStoredPath:storedSafety] : @"";
+    NSMutableArray<NSString *> *trashPaths = [NSMutableArray new];
+    if ([dictionary[@"TrashSessionPaths"] isKindOfClass:NSArray.class]) {
+        for (id entry in dictionary[@"TrashSessionPaths"]) {
+            if (![entry isKindOfClass:NSString.class] || ![entry length]) continue;
+            NSString *resolved = [WQMBackupStorage resolvedPathForStoredPath:entry];
+            if (resolved.length && ![trashPaths containsObject:resolved]) [trashPaths addObject:resolved];
+        }
+    }
+    // Migrate older records where Space Lens recycle bin sessions were stored in SafetyBackupPath.
+    BOOL isTrashKind = record.kind == WQMOperationKindDeleteFiles ||
+                       record.kind == WQMOperationKindMoveFiles ||
+                       record.kind == WQMOperationKindCopyFiles;
+    BOOL looksLikeTrash = [storedSafety hasPrefix:@"trash:"] ||
+                          [storedSafety containsString:@"/Trash/"] ||
+                          [storedSafety containsString:@"/SpaceLensTrash/"];
+    if (record.safetyBackupPath.length && (isTrashKind || looksLikeTrash)) {
+        if (!trashPaths.count && record.kind != WQMOperationKindRestoreFiles) {
+            [trashPaths addObject:record.safetyBackupPath];
+        }
+        record.safetyBackupPath = @"";
+    } else if (record.kind == WQMOperationKindRestoreFiles && record.safetyBackupPath.length) {
+        record.safetyBackupPath = @"";
+    }
+    record.trashSessionPaths = trashPaths;
     record.journalPath = [dictionary[@"JournalPath"] isKindOfClass:NSString.class]
         ? [WQMBackupStorage resolvedPathForStoredPath:dictionary[@"JournalPath"]] : @"";
+    record.targetAppName = [dictionary[@"TargetAppName"] isKindOfClass:NSString.class] ? dictionary[@"TargetAppName"] : @"";
+    record.targetBundleIdentifier = [dictionary[@"TargetBundleID"] isKindOfClass:NSString.class]
+        ? dictionary[@"TargetBundleID"] : @"";
     record.bytes = [dictionary[@"Bytes"] unsignedLongLongValue];
     record.startedAt = dictionary[@"StartedAt"];
     record.finishedAt = [dictionary[@"FinishedAt"] isKindOfClass:NSDate.class] ? dictionary[@"FinishedAt"] : nil;
@@ -214,14 +271,19 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     return data && [data writeToFile:WQMOperationFile() options:NSDataWritingAtomic error:error];
 }
 
-+ (void)persistLocked
++ (BOOL)persistLockedWithError:(NSError **)error
 {
     while (gOperationRecords.count > kWQMMaxOperationRecords) {
         [gOperationRecords removeObjectAtIndex:0];
     }
     NSMutableArray *items = [NSMutableArray new];
     for (WQMOperationRecord *record in gOperationRecords) [items addObject:WQMOperationDictionary(record)];
-    [self writeRecordsLocked:items error:nil];
+    return [self writeRecordsLocked:items error:error];
+}
+
++ (void)persistLocked
+{
+    [self persistLockedWithError:nil];
 }
 
 + (WQMOperationRecord *)beginOperation:(WQMOperationKind)kind
@@ -257,7 +319,12 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
 
 + (void)updateRecord:(WQMOperationRecord *)record
 {
-    if (!record.identifier.length) return;
+    [self updateRecord:record error:nil];
+}
+
++ (BOOL)updateRecord:(WQMOperationRecord *)record error:(NSError **)error
+{
+    if (!record.identifier.length) return NO;
     NSLock *lock = WQMOperationLock();
     [lock lock];
     [self loadRecordsIfNeededLocked];
@@ -268,13 +335,54 @@ static WQMOperationRecord *WQMOperationRecordFromDictionary(NSDictionary *dictio
     WQMOperationRecord *snapshot = [record copy];
     if (index != NSNotFound) gOperationRecords[index] = snapshot;
     else [gOperationRecords addObject:snapshot];
-    [self persistLocked];
+    BOOL saved = [self persistLockedWithError:error];
     [lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification
                                                             object:nil
                                                           userInfo:@{WQMOperationStoreRecordKey: record}];
     });
+    return saved;
+}
+
++ (BOOL)recordCompletedOperation:(WQMOperationRecord *)record error:(NSError **)error
+{
+    if (!record) return NO;
+    if (!record.identifier.length) record.identifier = NSUUID.UUID.UUIDString;
+    if (!record.startedAt) record.startedAt = NSDate.date;
+    if (!record.finishedAt) record.finishedAt = record.startedAt;
+
+    NSLock *lock = WQMOperationLock();
+    [lock lock];
+    [self loadRecordsIfNeededLocked];
+    if (record.kind == WQMOperationKindCrash && record.errorMessage.length) {
+        for (WQMOperationRecord *existing in gOperationRecords) {
+            if (existing.kind == WQMOperationKindCrash &&
+                [existing.errorMessage isEqualToString:record.errorMessage]) {
+                [lock unlock];
+                return YES;
+            }
+        }
+    }
+    NSMutableArray<WQMOperationRecord *> *candidate = [gOperationRecords mutableCopy];
+    [candidate addObject:[record copy]];
+    while (candidate.count > kWQMMaxOperationRecords) {
+        [candidate removeObjectAtIndex:0];
+    }
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray new];
+    for (WQMOperationRecord *entry in candidate) [items addObject:WQMOperationDictionary(entry)];
+    BOOL saved = [self writeRecordsLocked:items error:error];
+    if (saved) gOperationRecords = candidate;
+    [lock unlock];
+    if (saved) {
+        WQMOperationRecord *posted = [record copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:WQMOperationStoreDidChangeNotification
+                                                                object:nil
+                                                              userInfo:@{WQMOperationStoreRecordKey: posted}];
+        });
+    }
+    return saved;
 }
 
 + (NSArray<WQMOperationRecord *> *)allOperations
@@ -398,7 +506,7 @@ static NSString *WQMCSVTimestamp(NSDate *date)
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.dateFormat = @"yyyyMMdd-HHmmss";
-    return [NSString stringWithFormat:@"WQManager-history-%@.csv", [formatter stringFromDate:date ?: NSDate.date]];
+    return [NSString stringWithFormat:WQM_REPOSITORY_NAME @"-history-%@.csv", [formatter stringFromDate:date ?: NSDate.date]];
 }
 
 @end

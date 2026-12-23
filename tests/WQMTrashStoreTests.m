@@ -44,6 +44,13 @@ static NSString *WQMWriteFile(NSString *directory, NSString *name, NSUInteger by
     return path;
 }
 
+// Each app falls back to its own App Group (run once without and once with HD_MANAGER).
+#ifdef HD_MANAGER
+static NSString *const kExpectedDefaultGroup = @"group.mumu.wqmanager.hotd0g";
+#else
+static NSString *const kExpectedDefaultGroup = @"group.mumu.wqmanager";
+#endif
+
 int main(void)
 {
     @autoreleasepool {
@@ -210,10 +217,10 @@ int main(void)
         BOOL (^onlyCustom)(NSString *) = ^BOOL(NSString *group) { return [group isEqualToString:@"group.custom.build"]; };
         WQMAssert([WQMSharedAppGroupChoose(@[@"group.missing", @"group.custom.build"], onlyCustom) isEqualToString:@"group.custom.build"],
                   @"the first entitled group with a container is chosen");
-        WQMAssert([WQMSharedAppGroupChoose(@[@7, @"", @"group.missing"], onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+        WQMAssert([WQMSharedAppGroupChoose(@[@7, @"", @"group.missing"], onlyCustom) isEqualToString:kExpectedDefaultGroup],
                   @"no usable entitled group falls back to the default");
-        WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:@"group.mumu.wqmanager"] &&
-                  [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:@"group.mumu.wqmanager"],
+        WQMAssert([WQMSharedAppGroupChoose(nil, onlyCustom) isEqualToString:kExpectedDefaultGroup] &&
+                  [WQMSharedAppGroupChoose(@"group.custom.build", onlyCustom) isEqualToString:kExpectedDefaultGroup],
                   @"unreadable or malformed entitlements fall back to the default");
 
         // Restores that carry the container's identity must match it, open the

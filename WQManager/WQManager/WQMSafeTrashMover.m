@@ -6,6 +6,7 @@
 #import "WQMSafeTrashMover.h"
 #import "WQAccess.h"
 #import "WQAccessSafety.h"
+#import "WQMFileCopy.h"
 #import "WQMLanguageManager.h"
 #include <stdio.h>
 #include <sys/stat.h>
@@ -188,49 +189,77 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
     return items;
 }
 
-+ (WQMSafeTrashOutcome)moveItem:(WQMSafeTrashItem *)item
-                  fromContainer:(WQMSafeTrashContainer *)container
-                      toSession:(int)session
-            appsConfirmedClosed:(BOOL)appsConfirmedClosed
++ (int)openVerifiedContainer:(WQMSafeTrashContainer *)container outcome:(WQMSafeTrashOutcome *)outcome
 {
-    if (!item.captured) return WQMSafeTrashOutcomeItemChanged;
+    return [self openContainer:container checkLabel:YES outcome:outcome];
+}
+
++ (int)openParentOfItem:(WQMSafeTrashItem *)item
+          fromContainer:(WQMSafeTrashContainer *)container
+    appsConfirmedClosed:(BOOL)appsConfirmedClosed
+                outcome:(WQMSafeTrashOutcome *)outcome
+{
+    if (!item.captured) { *outcome = WQMSafeTrashOutcomeItemChanged; return -1; }
     // Checked per item: an app can be launched while a long batch is moving.
     // Not being able to tell is not the same as closed: nothing moves on a
     // guess, only on the user's word that the apps are closed.
     switch ([self containerAppsState:container appsConfirmedClosed:appsConfirmedClosed]) {
-        case WQMSafeTrashAppsRunning: return WQMSafeTrashOutcomeAppRunning;
-        case WQMSafeTrashAppsUnknown: return WQMSafeTrashOutcomeAppStateUnknown;
+        case WQMSafeTrashAppsRunning: *outcome = WQMSafeTrashOutcomeAppRunning; return -1;
+        case WQMSafeTrashAppsUnknown: *outcome = WQMSafeTrashOutcomeAppStateUnknown; return -1;
         case WQMSafeTrashAppsClosed: break;
     }
 
-    WQMSafeTrashOutcome outcome = WQMSafeTrashOutcomeMoved;
-    int root = [self openContainer:container checkLabel:YES outcome:&outcome];
-    if (root < 0) return outcome;
+    int root = [self openContainer:container checkLabel:YES outcome:outcome];
+    if (root < 0) return -1;
 
     NSString *leaf = item.originalPath.lastPathComponent;
     NSString *relative = WQRelativePathInside(container.path, item.originalPath.stringByDeletingLastPathComponent);
-    if (!relative || ![self validLeaf:leaf] || ![self validLeaf:item.storedName]) {
+    if (!relative || ![self validLeaf:leaf]) {
         close(root);
-        return WQMSafeTrashOutcomeUnsafePath;
+        *outcome = WQMSafeTrashOutcomeUnsafePath;
+        return -1;
     }
     int parent = WQOpenDirectoryBelow(root, relative);
+    int openError = errno;
     close(root);
-    if (parent < 0) return WQMSafeTrashOutcomeUnsafePath;
+    if (parent < 0) {
+        // A folder on the way is gone: changed since it was confirmed. Anything else stays a
+        // path problem, a link included (a link and a file both give ENOTDIR here).
+        *outcome = openError == ENOENT ? WQMSafeTrashOutcomeItemChanged : WQMSafeTrashOutcomeUnsafePath;
+        return -1;
+    }
 
     struct stat st;
     if (fstatat(parent, leaf.fileSystemRepresentation, &st, AT_SYMLINK_NOFOLLOW) != 0 || ![item matchesStat:&st]) {
         close(parent);
-        return WQMSafeTrashOutcomeItemChanged;
+        *outcome = WQMSafeTrashOutcomeItemChanged;
+        return -1;
     }
-    // RENAME_EXCL: never replace something already in the session.
-    if (renameatx_np(parent, leaf.fileSystemRepresentation,
-                     session, item.storedName.fileSystemRepresentation, RENAME_EXCL) != 0) {
+    return parent;
+}
+
++ (WQMSafeTrashOutcome)renameItem:(WQMSafeTrashItem *)item
+                    fromContainer:(WQMSafeTrashContainer *)container
+                    intoDirectory:(int)directory
+                             name:(NSString *)name
+              appsConfirmedClosed:(BOOL)appsConfirmedClosed
+{
+    if (directory < 0 || ![self validLeaf:name]) return WQMSafeTrashOutcomeFailed;
+    WQMSafeTrashOutcome outcome = WQMSafeTrashOutcomeMoved;
+    int parent = [self openParentOfItem:item fromContainer:container appsConfirmedClosed:appsConfirmedClosed
+                                outcome:&outcome];
+    if (parent < 0) return outcome;
+    // RENAME_EXCL: never replace something already at the destination.
+    if (renameatx_np(parent, item.originalPath.lastPathComponent.fileSystemRepresentation,
+                     directory, WQMExactPath(name), RENAME_EXCL) != 0) {
         int err = errno;
         close(parent);
         if (err == EXDEV) return WQMSafeTrashOutcomeCrossDevice;
         if (err == ENOENT) return WQMSafeTrashOutcomeItemChanged;
+        if (err == EEXIST) return WQMSafeTrashOutcomeNameTaken;
         return WQMSafeTrashOutcomeFailed;
     }
+    // The destination folder is the caller's to flush, once after a batch.
     WQSyncDirectory(parent);
     close(parent);
     return WQMSafeTrashOutcomeMoved;
@@ -252,8 +281,12 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
     int session = WQOpenDirectoryNoLinks(sessionPath);
     for (WQMSafeTrashItem *item in items) {
         WQMSafeTrashOutcome outcome = session >= 0
-            ? [self moveItem:item fromContainer:container toSession:session appsConfirmedClosed:appsConfirmedClosed]
+            ? [self renameItem:item fromContainer:container intoDirectory:session name:item.storedName
+                appsConfirmedClosed:appsConfirmedClosed]
             : WQMSafeTrashOutcomeFailed;
+        // A taken slot in a fresh session is not the user's name clash: the bin
+        // reports it as it always has, a failed move with nothing changed.
+        if (outcome == WQMSafeTrashOutcomeNameTaken) outcome = WQMSafeTrashOutcomeFailed;
         [outcomes addObject:@(outcome)];
     }
     if (session >= 0) {
@@ -299,8 +332,13 @@ static BOOL WQMSafeTrashNeedsGrant(NSString *path)
     }
     if (counts[WQMSafeTrashOutcomeCrossDevice]) {
         [lines addObject:[NSString stringWithFormat:WQML(@"TRASH_OUTCOME_VOLUME",
-            @"%lu 项未移动：它和回收站不在同一个磁盘卷上，WQManager 不会改用复制再删除。"),
+            @"%lu 项未移动：它和回收站不在同一个磁盘卷上，{APP} 不会改用复制再删除。"),
             (unsigned long)counts[WQMSafeTrashOutcomeCrossDevice]]];
+    }
+    if (counts[WQMSafeTrashOutcomeNameTaken]) {
+        [lines addObject:[NSString stringWithFormat:WQML(@"TRASH_OUTCOME_NAME_TAKEN",
+            @"%lu 项未移动：目标处已有同名项目，没有覆盖它。"),
+            (unsigned long)counts[WQMSafeTrashOutcomeNameTaken]]];
     }
     if (counts[WQMSafeTrashOutcomeFailed]) {
         [lines addObject:[NSString stringWithFormat:WQML(@"TRASH_OUTCOME_FAILED",

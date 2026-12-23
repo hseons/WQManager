@@ -144,6 +144,9 @@ static NSString *WQMHistorySymbol(WQMOperationKind kind)
         case WQMOperationKindDeleteFiles: return @"trash.fill";
         case WQMOperationKindCleanCache: return @"trash";
         case WQMOperationKindRestoreFiles: return @"arrow.uturn.backward";
+        case WQMOperationKindCrash: return @"exclamationmark.triangle.fill";
+        case WQMOperationKindMoveFiles: return @"arrow.right.doc.on.clipboard";
+        case WQMOperationKindCopyFiles: return @"doc.on.doc";
     }
     return @"clock";
 }
@@ -734,7 +737,7 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     item.leftBarButtonItem = titleItem;
 
     UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
@@ -1428,7 +1431,9 @@ typedef NS_ENUM(NSInteger, WQMHistoryRowType) {
         [actions addObject:remove];
     }
 
-    NSString *path = record.backupPath.length ? record.backupPath : record.safetyBackupPath;
+    NSString *path = record.backupPath.length ? record.backupPath
+        : record.safetyBackupPath.length ? record.safetyBackupPath
+        : (record.trashSessionPaths.count ? [record.trashSessionPaths componentsJoinedByString:@"\n"] : @"");
     if (path.length) {
         UIContextualAction *copyPath = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
                                                                              title:WQML(@"COPY_PATH", @"复制路径")

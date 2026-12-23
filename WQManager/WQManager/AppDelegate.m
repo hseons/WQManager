@@ -8,10 +8,17 @@
 #import "AppDelegate.h"
 #import "WQMFixtureNames.h"
 #import "WQMBackupStore.h"
+#import "WQMBackupStorage.h"
 #import "WQMContainerOverviewService.h"
+#import "WQMCrashRecorder.h"
 #import "WQMOperationStore.h"
 #import "WQMPerfProbe.h"
+#import "WQMMoveCopyProbe.h"
+#import "WQMMoveCopyService.h"
 #import "WQMSecurityProbe.h"
+#ifdef HD_MANAGER
+#import "WQMSandboxTokenStore.h"
+#endif
 #if DEBUG
 #import "WQAppsSupport.h"
 #endif
@@ -24,8 +31,34 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    // First, so a crash in anything after it is recorded too. An earlier run's report is
+    // read before the next one starts (WQMCrashRecorder.h).
+    _crashFolder = [WQMBackupStorage.supportRoot stringByAppendingPathComponent:@"Crash"];
+    self.previousCrashReport = WQMCrashUnrecordedReport(_crashFolder);
+    WQMCrashInstall(_crashFolder, WQMCrashDefaultHeader());
+#if DEBUG
+    // Crashes on purpose a moment after launch, to check the report on the next launch:
+    // exception (uncaught NSException) or signal (bad memory access).
+    NSString *crashTest = NSProcessInfo.processInfo.environment[@"WQM_UI_CRASH"];
+    if (crashTest.length) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if ([crashTest isEqualToString:@"signal"]) {
+                volatile int *nowhere = (volatile int *)(uintptr_t)8;
+                *nowhere = 1;
+            }
+            @throw [NSException exceptionWithName:@"WQMDebugCrash" reason:@"WQM_UI_CRASH" userInfo:nil];
+        });
+    }
+#endif
+#ifdef HD_MANAGER
+    // Tokens issued by a hotd0g activation helper are process-wide and must be
+    // consumed before the first container scan.
+    [WQMSandboxTokenStore.sharedStore consumeSavedTokens];
+#endif
     // Scan experiments, only in timing builds and only when asked for (docs/SCAN_INDEX_PLAN.md §8).
     WQMPerfProbeRunIfRequested();
+    // Move and copy checks, same conditions (docs/SPACE_LENS_MOVE_COPY_PLAN.md §6).
+    WQMMoveCopyProbeRunIfRequested();
     // Keychain, Secure Enclave and file protection checks, only in S0 test builds.
     WQMSecurityProbeRunIfBuilt();
 #if DEBUG
@@ -96,6 +129,12 @@
         [[WQMContainerOverviewService new] buildWithCancellation:nil progress:nil
                                                       completion:^(WQMContainerOverviewResult *result) {}];
     }
+    // A copy into an app's container that was killed midway left a hidden
+    // staging folder there (docs/SPACE_LENS_MOVE_COPY_PLAN.md §3.4).
+    NSDate *launched = NSDate.date;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [WQMMoveCopyService cleanUpInterruptedCopiesRecordedBefore:launched];
+    });
     return YES;
 }
 

@@ -225,7 +225,7 @@
             @"这个容器属于别的 App：选中后同样能移到回收站，但对方 App 会立刻看不到这些文件。")];
     } else if (self.cleanupAllowed) {
         [lines addObject:WQML(@"BROWSER_FOOTER_CLEANUP",
-            @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。")];
+            @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 {APP} 自己的 App Group 里。")];
     } else {
         [lines addObject:WQML(@"BROWSER_FOOTER_READONLY",
             @"只读浏览：不会写入、删除或恢复共享容器里的内容。")];
@@ -322,8 +322,10 @@
         export.accessibilityIdentifier = @"container.browser.export";
         self.navigationItem.rightBarButtonItems = @[trash, export];
     } else {
+        UIBarButtonItemStyle exportStyle = UIBarButtonItemStylePlain;
+        if (@available(iOS 26.0, *)) exportStyle = UIBarButtonItemStyleProminent;
         UIBarButtonItem *export = [[UIBarButtonItem alloc]
-            initWithTitle:exportTitle style:UIBarButtonItemStyleProminent
+            initWithTitle:exportTitle style:exportStyle
                    target:self action:@selector(exportSelection)];
         export.enabled = count > 0 && !self.exporting;
         export.accessibilityIdentifier = @"container.browser.export";
@@ -384,9 +386,11 @@
         : WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站");
     // A symbol instead of a long title: two text items in an editing bar push
     // the destructive action into the overflow menu, where it is easy to miss.
+    UIBarButtonItemStyle trashStyle = UIBarButtonItemStylePlain;
+    if (@available(iOS 26.0, *)) trashStyle = UIBarButtonItemStyleProminent;
     UIBarButtonItem *item = [[UIBarButtonItem alloc]
         initWithImage:[UIImage systemImageNamed:@"trash"]
-                style:UIBarButtonItemStyleProminent
+                style:trashStyle
                target:self
                action:@selector(confirmMoveSelectionToTrash)];
     item.tintColor = WQMTheme.dangerColor;
@@ -436,17 +440,17 @@
         ? [NSString stringWithFormat:
            WQML(@"BROWSER_TRASH_FOREIGN_MESSAGE",
                 @"「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；"
-                @"内容会进 WQManager 的回收站，可以还原。"),
+                @"内容会进 {APP} 的回收站，可以还原。"),
            self.title, WQMFormatBytes(bytes)]
         : [NSString stringWithFormat:
            WQML(@"BROWSER_TRASH_MESSAGE",
                 @"从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。"
-                @"项目进入 WQManager 的回收站，可以还原。"),
+                @"项目进入 {APP} 的回收站，可以还原。"),
            self.title, WQMFormatBytes(bytes)];
     // Which apps use a shared container is only partly known, so the running
     // check cannot cover all of them: say so before anything moves.
     body = [NSString stringWithFormat:@"%@\n\n%@", body,
-            WQML(@"BROWSER_TRASH_CLOSE_APPS", @"移动前请先完全关闭所有使用这个容器的 App。WQManager 只能检查已知的使用者是否在运行。")];
+            WQML(@"BROWSER_TRASH_CLOSE_APPS", @"移动前请先完全关闭所有使用这个容器的 App。{APP} 只能检查已知的使用者是否在运行。")];
     WQMTwoStepConfirmation *confirmation = [WQMTwoStepConfirmation new];
     confirmation.host = self;
     confirmation.scopeTitle = title;
@@ -539,7 +543,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                                                           appName:self.title
                                                  bundleIdentifier:@""];
     record.scope = self.title;
-    record.safetyBackupPath = session ?: @"";
+    record.trashSessionPaths = session.length ? @[session] : @[];
     [WQMOperationStore updateRecord:record];
     [self setEditing:NO animated:YES];
 
@@ -563,7 +567,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
         NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];
-            if (!moved) record.safetyBackupPath = @"";
+            if (!moved) record.trashSessionPaths = @[];
             record.bytes = freed;
             record.finishedAt = NSDate.date;
             record.status = moved == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;

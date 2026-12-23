@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// A code from WQManager 0.7.0 (no transfer key): not accepted, but recognised, so the person
 /// is told to update the sending phone rather than that the code is invalid.
 + (BOOL)isLegacyCode:(NSString *)code;
+/// Whether the text starts like a transfer code this app reads (scheme://receive?),
+/// so a camera or photo can skip unrelated QR codes before parsing.
++ (BOOL)hasReceivePrefix:(NSString *)text;
 @end
 
 @interface WQMMigrationTransfer : NSObject

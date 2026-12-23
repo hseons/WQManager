@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+This file covers WQManager. HD Manager, built from the same project, keeps its
+own log in [docs/hd/CHANGELOG.md](docs/hd/CHANGELOG.md).
+
+## [Unreleased] — 未发布
+
+### 修复
+
+- 备份和恢复校验无法创建目录枚举器时返回错误，不再把枚举失败当成空目录。
+- 恢复写入失败后，自动回滚前再次核对目标容器和 App 运行状态。若目标正在运行，或状态未知且用户未确认关闭，保留恢复日志和安全备份，待关闭 App 后再修复。
+- 读取目录和校验文件遇到权限错误时重试授权。
+- 完整查找后未找到名称库的结果缓存一天，手动刷新可立即重试。共享容器列表在后台解析名称，滚动时不再同步查库。
+
+## [0.7.2] — 2026-12-22
+
+### 新增
+
+- 扫描不到任何 App 时，可以「复制诊断信息」，反馈问题时附上；不含 App 名称和文件路径（#8）。
+- 备份时有文件一直在变化，完成页、备份详情和恢复前都会说明有几个，保存的是最后读到的版本。
+- WQManager 意外退出后，下次打开会提示，崩溃报告放进「记录」，反馈问题时可以复制附上；报告里没有 App 名称和文件路径。
+
+### 空间透镜
+
+- 新增「移动到…」「复制到…」：把文件、文件夹放进同一个 App 或另一个 App 的数据目录。
+- 同名时可以选替换（旧的进回收站）、保留两者、跳过；文件夹还可以合并。
+
+### 性能
+
+- 降低超大备份的内存占用，调整文件读取节流，减轻长时间备份时的资源压力。
+
+### 修复
+
+- 在已不能读取其他 App 数据的系统上（iOS 27.3 beta 2 及以后），扫描结果和「访问能力」会直接说明原因，不再只显示空列表、「刷新失败」或「受限」。
+- 修复了开启「减弱动态效果」时，顶部进度提示被灵动岛挡住的问题（#10）。
+- iOS 27.3.1 上按最新 LaunchServices 名称库布局读取 App 名称，扫描诊断新增名称库信息，工具菜单可复制诊断。
+
 ## [0.7.1] — 2026-12-10
 
 Version 0.7.1, build 10.

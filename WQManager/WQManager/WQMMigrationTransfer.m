@@ -5,6 +5,7 @@
 #import "WQMEncryptedBackup.h"
 #import "WQMLanguageManager.h"
 #import "WQAppsSupport.h"
+#import "WQMProjectLinks.h"
 #import <TargetConditionals.h>
 #import <arpa/inet.h>
 
@@ -50,11 +51,30 @@ static NSData *WQMTransferKeyFromText(NSString *text)
     return key.length == 32 && [WQMBase64URL(key) isEqualToString:text] ? key : nil;
 }
 
+/// Schemes whose transfer codes this app reads: its own and, on HD Manager, also codes
+/// made by WQManager, so a backup can move from WQManager to HD Manager.
+static NSArray<NSString *> *WQMMigrationSchemes(void)
+{
+#ifdef HD_MANAGER
+    return @[WQM_URL_SCHEME, @"wqmanager"];
+#else
+    return @[WQM_URL_SCHEME];
+#endif
+}
+
++ (BOOL)hasReceivePrefix:(NSString *)text
+{
+    for (NSString *scheme in WQMMigrationSchemes()) {
+        if ([text hasPrefix:[scheme stringByAppendingString:@"://receive?"]]) return YES;
+    }
+    return NO;
+}
+
 + (NSString *)codeWithDownloadURL:(NSURL *)url digest:(NSString *)digest transferKey:(NSData *)transferKey
 {
     if (!url || !digest.length || transferKey.length != 32) return nil;
     NSURLComponents *components = [NSURLComponents new];
-    components.scheme = @"wqmanager";
+    components.scheme = WQM_URL_SCHEME;
     components.host = @"receive";
     components.queryItems = @[[NSURLQueryItem queryItemWithName:@"url" value:url.absoluteString],
                               [NSURLQueryItem queryItemWithName:@"sha256" value:digest],
@@ -77,7 +97,8 @@ static NSData *WQMTransferKeyFromText(NSString *text)
     if (!code.length || code.length > 700) return nil;
     NSURLComponents *input = [NSURLComponents componentsWithString:
         [code stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
-    if (![input.scheme isEqualToString:@"wqmanager"] || ![input.host isEqualToString:@"receive"] ||
+    if (![WQMMigrationSchemes() containsObject:input.scheme ?: @""] ||
+        ![input.host isEqualToString:@"receive"] ||
         input.path.length || input.user || input.password || input.port || input.fragment ||
         input.queryItems.count != (legacy ? 2 : 3)) return nil;
     NSString *downloadLink = nil;

@@ -23,6 +23,10 @@
   <a href="docs/FAQ.md">FAQ</a>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/351894?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-351894" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/351894/daily?language=Objective-C" alt="hseons%2FWQManager | Trendshift" width="250" height="55"/></a>
+</p>
+
 > WQManager is not affiliated with Apple. iOS app data is private by design;
 > this project only works because of a sandbox-extension technique published in
 > [worse_query](https://github.com/forcequitOS/worse_query). Read
@@ -490,7 +494,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.7.1, build 10; release revisions remain
+marked. The current version is 0.7.2, build 12; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
@@ -584,10 +588,17 @@ WQManager/
     WQMSettingsViewController.m  settings, licenses, credits
     WQMCreditsViewController.m   third-party credits with avatars
     Base.lproj/, zh-Hans.lproj/, en.lproj/   storyboard + strings
+    HD/                          HD Manager only: Info.plist, entitlements, documents, images
   WQManagerShare/                share extension (.wqbackup inbox)
 tests/run_tests.sh               portable C/Objective-C safety tests
 docs/                            architecture, building, FAQ, screenshots
+docs/hd/                         HD Manager: README, building, changelog, releases
 ```
+
+The same project also builds **HD Manager** (targets `HDManager` and
+`HDManagerShare`, iOS 16.0+, container access through hotd0g). It shares the
+sources above; its own code is compiled only with `HD_MANAGER=1`. See
+[docs/hd/README.md](docs/hd/README.md).
 
 ## How it works
 

@@ -92,8 +92,10 @@
         [root isKindOfClass:WQMBackupsViewController.class] ||
         [root isKindOfClass:WQMHistoryViewController.class];
     BOOL shouldMinimize = self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone && browsing;
-    UITabBarMinimizeBehavior behavior = shouldMinimize ? UITabBarMinimizeBehaviorOnScrollDown : UITabBarMinimizeBehaviorNever;
-    if (self.tabBarMinimizeBehavior != behavior) self.tabBarMinimizeBehavior = behavior;
+    if (@available(iOS 26.0, *)) {
+        UITabBarMinimizeBehavior behavior = shouldMinimize ? UITabBarMinimizeBehaviorOnScrollDown : UITabBarMinimizeBehaviorNever;
+        if (self.tabBarMinimizeBehavior != behavior) self.tabBarMinimizeBehavior = behavior;
+    }
 }
 
 // 再次点按当前 tab：回到该 tab 的根页面并滚回顶部，收缩的 tab bar 随之上展。

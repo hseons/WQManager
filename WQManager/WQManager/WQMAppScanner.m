@@ -6,6 +6,7 @@
 #import "WQMAppModel.h"
 #import "WQMLanguageManager.h"
 #import "WQAccess.h"
+#import "WQMAccessPresentation.h"
 #import "WQLaunchServices.h"
 #import "WQMContainerAccess.h"
 
@@ -194,6 +195,25 @@ static NSString *WQMSeedContainerFixture(void)
 }
 #endif
 
+#if DEBUG
+// 剪辑's container for the move and copy UI tests (WQM_UI_MOVECOPY): a few
+// folders to pick as a destination, one of them clashing with 社交's.
+static NSString *WQMSeedEditorContainerFixture(void)
+{
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WQMContainerFixtureEditor"];
+    // Every launch: tests/UI/prepare_fixtures.py may have made only part of it.
+    for (NSString *folder in @[@"Documents/Projects", @"Documents/Download", @"Library/Caches", @"tmp", @"SystemData"]) {
+        [NSFileManager.defaultManager createDirectoryAtPath:[root stringByAppendingPathComponent:folder]
+                                withIntermediateDirectories:YES attributes:nil error:NULL];
+    }
+    NSString *settings = [root stringByAppendingPathComponent:@"Documents/settings.json"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:settings]) {
+        [@"editor settings\n" writeToFile:settings atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+    return root;
+}
+#endif
+
 static dispatch_queue_t WQMScanQueue(void)
 {
     static dispatch_queue_t queue;
@@ -274,14 +294,17 @@ static dispatch_queue_t WQMScanQueue(void)
                 @[@"文件", @"com.apple.DocumentsApp", @(2473901162ULL)],
             ];
             NSMutableArray<WQMAppModel *> *apps = [NSMutableArray new];
+            BOOL moveCopyFixture = [NSProcessInfo.processInfo.environment[@"WQM_UI_MOVECOPY"] boolValue];
             BOOL limitedFixture =
                 [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES_LIMITED"] boolValue];
             for (NSArray *fixture in fixtures) {
+                BOOL editorFixture = moveCopyFixture && [fixture[1] isEqual:@"com.example.editor"];
                 WQMAppModel *app = [[WQMAppModel alloc]
                     initWithBundleIdentifier:fixture[1]
                                 displayName:WQMFixtureName(fixture[0])
                               containerPath:(apps.count == 0
                                              ? WQMSeedContainerFixture()
+                                             : editorFixture ? WQMSeedEditorContainerFixture()
                                              : [@"/private/var/mobile/Containers/Data/Application/"
                                                 stringByAppendingString:NSUUID.UUID.UUIDString])
                                    dataSize:[fixture[2] unsignedLongLongValue]];
@@ -290,7 +313,8 @@ static dispatch_queue_t WQMScanQueue(void)
                 app.containerDevice = 1;
                 app.containerInode = 1;
                 struct stat fixtureIdentity;
-                if (apps.count == 0 && lstat(app.containerPath.fileSystemRepresentation, &fixtureIdentity) == 0) {
+                if ((apps.count == 0 || editorFixture) &&
+                    lstat(app.containerPath.fileSystemRepresentation, &fixtureIdentity) == 0) {
                     app.containerDevice = fixtureIdentity.st_dev;
                     app.containerInode = fixtureIdentity.st_ino;
                 }
@@ -361,9 +385,18 @@ static dispatch_queue_t WQMScanQueue(void)
             return;
         }
 
+#if DEBUG
+        // Screenshots of the scan-failed state: the listing above really ran
+        // (so the diagnostics are real), and its result is dropped.
+        if (getenv("WQM_UI_SCAN_FAIL")) containers = nil;
+#endif
         if (!containers) {
+            result.enumerationFailed = YES;
             result.fullScanDeclined = wq_full_scan_was_declined();
-            result.status = result.fullScanDeclined
+            // On an iOS build that closed the way in, say so: an empty list there is not a fault.
+            result.status = WQMShowWQRestriction()
+                ? WQML(@"SCAN_SYSTEM_PATCHED", @"这个 iOS 版本已不允许 {APP} 读取其他 App 的数据，所以找不到 App。")
+                : result.fullScanDeclined
                 ? WQML(@"SCAN_DATABASE_UNAVAILABLE",
                        @"未找到可用的 App 数据库；本阶段不启动耗时的全盘扫描。")
                 : WQML(@"SCAN_ENUMERATION_FAILED", @"无法枚举 App 容器，请查看日志或稍后重试。");
@@ -375,6 +408,7 @@ static dispatch_queue_t WQMScanQueue(void)
         report(WQML(@"SCAN_READING_NAMES", @"正在读取 App 名称…"));
         WQM_PERF_RESTART(perfStage);
         BOOL namesWereLoaded = wq_display_names_loaded();
+        // Only the explicit refresh action invalidates the miss cache.
         if (!namesWereLoaded) wq_load_display_names();
         WQM_PERF_END(perfStage, @"apps.names", @"%@", namesWereLoaded ? @"already loaded" : @"loaded now");
         (void)namesWereLoaded;
@@ -390,6 +424,10 @@ static dispatch_queue_t WQMScanQueue(void)
         // Several apps are read at once (WQMScanWidth): the grant, label and size of
         // one app do not depend on another's. Everything shared below is changed
         // under `gate`; the list is still sorted at the end.
+        // HD Manager reads in two passes: it identifies every container first, so the
+        // names appear before any tree measurement, then fills sizes into the same
+        // models (partial snapshots are detached). WQManager measures each app as it
+        // identifies it.
         NSObject *gate = [NSObject new];
         __block NSUInteger reached = 0;
         __block BOOL stopped = NO;
@@ -433,8 +471,25 @@ static dispatch_queue_t WQMScanQueue(void)
                                                                      dataSize:0];
             app.accessAvailable = granted;
             app.identityKnown = hasIdentity;
+            app.sizeKnown = NO;
             app.containerDevice = hasIdentity ? identity.st_dev : 0;
             app.containerInode = hasIdentity ? identity.st_ino : 0;
+#ifdef HD_MANAGER
+
+            WQMScanDiagSetStage(index, @"drop");
+            if (granted) wq_grant_release(container);
+            WQMScanDiagAppend([NSString stringWithFormat:
+                @"%lu/%lu grant=%.0fms label=%.0fms ok=%d %@\n",
+                (unsigned long)index, (unsigned long)containers.count,
+                (t1 - t0) * 1000.0, (t2 - t1) * 1000.0,
+                granted, container.lastPathComponent]);
+            WQM_PERF_ITEM(perfItem, @"apps.identify", bundleID ?: container.lastPathComponent,
+                          @"grant %.0f label %.0f ms", (t1 - t0) * 1000.0, (t2 - t1) * 1000.0);
+            @synchronized (gate) {
+                [apps addObject:app];
+                if (apps.count % 12 == 0) publish([apps copy]);
+            }
+#else
 
             unsigned long long bytes = 0;
             BOOL overBudget = NO;
@@ -480,12 +535,64 @@ static dispatch_queue_t WQMScanQueue(void)
                 if (overBudget) [deferred addObject:app];
                 if (apps.count % 12 == 0) publish([apps copy]);
             }
+#endif
         });
         if (cancellation.isCancelled || stopped) result.cancelled = YES;
+#ifdef HD_MANAGER
+        WQM_PERF_FLUSH(perfStage, @"apps.identify", @"%lu apps, %lu at a time",
+                       (unsigned long)apps.count, (unsigned long)width);
+        if (!result.cancelled && partial && !cancellation.cancelled) {
+            NSMutableArray<WQMAppModel *> *identified = [NSMutableArray arrayWithCapacity:apps.count];
+            for (WQMAppModel *app in apps) [identified addObject:[app snapshotCopy]];
+            // Deliver the complete name list before the worker starts measuring trees.
+            dispatch_sync(dispatch_get_main_queue(), ^{ if (!cancellation.cancelled) partial(identified); });
+        }
+
+        WQM_PERF_RESTART(perfStage);
+        if (!result.cancelled) {
+            __block NSUInteger measuredCount = 0;
+            NSArray<WQMAppModel *> *identified = [apps copy];
+            WQMRunConcurrently(identified.count, width, QOS_CLASS_USER_INITIATED, shouldStop, ^(NSUInteger offset) {
+                WQMAppModel *app = identified[offset];
+                if (!app.accessAvailable || !app.identityKnown) return;
+                NSString *path = app.containerPath;
+                WQMScanDiagSetStage(offset + 1, @"measure");
+                BOOL borrowed = wq_grant_acquire(path);
+                struct stat identity = {0};
+                BOOL same = borrowed && wq_stat(path, &identity) && S_ISDIR(identity.st_mode) &&
+                    identity.st_dev == app.containerDevice && identity.st_ino == app.containerInode;
+                unsigned long long bytes = 0;
+                WQMeasureResult measured = WQMeasureResultLimited;
+                if (same) {
+                    // A slow tree cannot delay the first list; it is revisited below.
+                    WQMeasureBudget budget = { .maxEntries = 0, .maxSeconds = 1.5 };
+                    measured = wq_measure_tree_budgeted(path, cancellation, &bytes, budget);
+                }
+                if (borrowed) wq_grant_release(path);
+                if (measured == WQMeasureResultCancelled) {
+                    @synchronized (gate) { stopped = YES; }
+                    return;
+                }
+                @synchronized (gate) {
+                    if (!same) { app.accessAvailable = NO; app.identityKnown = NO; }
+                    app.dataSize = bytes;
+                    app.sizeKnown = measured == WQMeasureResultKnown;
+                    if (measured == WQMeasureResultBudgetExceeded) [deferred addObject:app];
+                    if (++measuredCount % 12 == 0) publish([apps copy]);
+                }
+            });
+            if (cancellation.isCancelled || stopped) result.cancelled = YES;
+            WQM_PERF_FLUSH(perfStage, @"apps.quick-size", @"%lu measured, %lu deferred",
+                           (unsigned long)measuredCount, (unsigned long)deferred.count);
+            publish([apps copy]);
+        }
+
+#else
         WQM_PERF_FLUSH(perfStage, @"apps.quick", @"%lu apps, %lu over budget, %lu at a time",
                        (unsigned long)apps.count, (unsigned long)deferred.count, (unsigned long)width);
         publish([apps copy]);
 
+#endif
         WQM_PERF_RESTART(perfStage);
         if (!result.cancelled && deferred.count > 0) {
             __block NSUInteger done = 0;
@@ -508,8 +615,10 @@ static dispatch_queue_t WQMScanQueue(void)
                         @synchronized (gate) { stopped = YES; }
                         return;
                     }
-                    app.dataSize = bytes;
-                    app.sizeKnown = measured != WQMeasureResultLimited;
+                    @synchronized (gate) {
+                        app.dataSize = bytes;
+                        app.sizeKnown = measured == WQMeasureResultKnown;
+                    }
                 }
                 WQM_PERF_ITEM(perfItem, @"apps.deferred", app.bundleIdentifier, @"%llu bytes", app.dataSize);
                 @synchronized (gate) { publish([apps copy]); }
@@ -536,7 +645,12 @@ static dispatch_queue_t WQMScanQueue(void)
             }];
             result.apps = [apps copy];
             result.limitedCount = limited;
-            if (limited > 0) {
+            if (limited > 0 && WQMShowWQRestriction()) {
+                result.status = [NSString stringWithFormat:
+                                 WQML(@"SCAN_LIMITED_PATCHED_STATUS",
+                                      @"%lu 个 App · 这个 iOS 版本已不允许读取它们的数据"),
+                                 (unsigned long)apps.count];
+            } else if (limited > 0) {
                 result.status = [NSString stringWithFormat:
                                  WQML(@"SCAN_LIMITED_STATUS",
                                       @"%lu 个 App · %lu 个项目的访问、身份或大小受限"),

@@ -167,7 +167,7 @@ typedef NS_ENUM(NSInteger, WQMEncryptionRow) {
 {
     // Under the last group there is.
     BOOL last = section == (self.showsKeyAction ? WQMBackupEncryptionSectionKeyAction : WQMBackupEncryptionSectionKey);
-    return last ? WQML(@"BACKUP_STORAGE_KEY_FOOTER", @"密钥只在这台手机上，删除 WQManager 会连同备份一起删除。") : nil;
+    return last ? WQML(@"BACKUP_STORAGE_KEY_FOOTER", @"密钥只在这台手机上，删除 {APP} 会连同备份一起删除。") : nil;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath

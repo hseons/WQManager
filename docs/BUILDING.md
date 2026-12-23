@@ -1,5 +1,23 @@
 # Building and running WQManager
 
+The project builds two independent app/extension pairs. This guide covers
+`WQManager` and `WQManagerShare`. For `HDManager` and `HDManagerShare`
+(0.7.2, build 14, iOS 16+), see the [HD build guide](hd/BUILDING.md).
+
+## Validate documentation
+
+From the repository root, run `python3 scripts/export_hd_docs.py --check` to
+validate local links without writing files. To read the HD documentation with
+its release layout, use an empty directory outside the checkout:
+
+```sh
+out=$(mktemp -d "${TMPDIR%/}/hd-docs.XXXXXX")
+python3 scripts/export_hd_docs.py --output "$out"
+```
+
+This exports documentation, cited design notes, the license and local images
+only. No project files, app binaries or remote operations are involved.
+
 ## Requirements
 
 - macOS with Xcode **27.2** and its iOS 27.2 SDK for the documented local build.
@@ -17,7 +35,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.7.0` (build `8`, release revision `0.7.0`) |
+| Marketing version | `0.7.2` (build `11`, release revision `0.7.2`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -114,8 +132,8 @@ App Group access based on that string — so the recycle bin, the share inbox an
 the shared-container browser keep using the container the shipping build expects.
 
 ```sh
-scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa            # defaults to group.mumu.wqmanager
-scripts/sign_ldid.sh dist/WQManager-0.7.0.ipa group.you.own
+scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.7.2.ipa group.you.own
 scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 
@@ -149,6 +167,50 @@ way, so crash logs still symbolicate.
 `CURRENT_PROJECT_VERSION=n` to override it for a one-off build, and remember that
 `WQMReleaseVersion` in `Info.plist` follows `MARKETING_VERSION`, so a build that
 only bumps the build number still reports the same release revision.
+
+### Check before publishing
+
+Run the release check on the signed IPA before it is uploaded:
+
+```sh
+scripts/check_release.sh dist/WQManager-0.7.2.ipa                  # App Group group.mumu.wqmanager
+scripts/check_release.sh dist/WQManager-0.7.2.ipa group.you.own     # signed for another group
+```
+
+The same script checks HD Manager's IPA (see [docs/hd/BUILDING.md](hd/BUILDING.md)).
+It tells the two apps apart by the app's bundle identifier, and from then on uses
+only that app's targets, entitlements files, default App Group and changelog.
+
+It fails, and says why, unless all of these hold:
+
+- `tests/check_project.py` and `tests/run_tests.sh` pass. `WQM_SKIP_TESTS=1`
+  skips them with a warning; the build is then only checked for its packaging.
+- The app and the share extension have the project's bundle identifiers,
+  `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and minimum iOS, and
+  `WQMReleaseVersion` matches the version.
+- Each binary is signed with exactly the entitlements of its `.entitlements` file
+  in the repository: nothing dropped (the App Group the recycle bin, share inbox
+  and backup keys need) and nothing added (an `application-identifier` or
+  `keychain-access-groups` from a re-signing tool moves the keychain items, the
+  backup encryption key among them). HD Manager alone is signed with
+  `application-identifier`, `com.apple.developer.team-identifier` and
+  `get-task-allow` (siriactionsd needs the first); they are accepted for it only
+  with the values `scripts/sign_hdmanager_ldid.sh` writes.
+- The app bundle includes all required documents and localizations (`DISCLAIMER*.md`,
+  `SAFETY*.md`, `THIRD_PARTY_NOTICES*.md`, `LICENSE.md`, `Assets.car`,
+  `Localizable.strings`, `InfoPlist.strings`) belonging to that app target.
+- It is a Release build: no Debug switches (`WQM_UI_*`) and no timing code.
+- The app's changelog (`CHANGELOG.md`; `docs/hd/CHANGELOG.md` for HD Manager) has a
+  dated `## [version] — YYYY-MM-DD` section.
+
+When publishing HD Manager to both the WQManager and HDManager release pages,
+build and sign `HDmanager-<version>.ipa`, its `.sha256` and `-dSYM.zip` once,
+verify them with `scripts/check_release.sh`, and upload the exact same files to
+both releases so the digests match. Never silently overwrite a published IPA;
+publish a new revision with release notes describing the difference.
+
+It reads entitlements with `ldid -e` (or `codesign` for a build signed with a
+certificate), so it needs `ldid` like `scripts/sign_ldid.sh`.
 
 ## Tests
 
@@ -204,10 +266,16 @@ only in `DEBUG` builds.
 | `WQM_UI_LENS_EXPORT=1` | run the export flow for the current selection |
 | `WQM_UI_LENS_DELETE_PROMPT=1` | open the delete confirmation for the current selection |
 | `WQM_UI_LENS_DELETE_NOW=1` | delete the selection without the dialogs (skips confirmation, for screenshots only) |
+| `WQM_UI_LENS_MOVE=1` | open **Move To…** for the current selection |
+| `WQM_UI_LENS_COPY=1` | open **Copy To…** for the current selection |
+| `WQM_UI_MOVECOPY=1` | give fixture app 剪辑 a synthetic container too (`tmp/WQMContainerFixtureEditor`), as a second app to move and copy into |
 | `WQM_UI_TRASH=1` | open Settings and push the Space Lens bin straight away |
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |
 | `WQM_UI_FORCE_SCAN=1` | scan on launch even when a recent scan is cached |
+| `WQM_UI_CRASH=exception` | crash on purpose two seconds after launch (`signal` for a bad memory access); the next launch records the report in History and offers it once |
+| `WQM_UI_OS_BUILD=24C5049d` | judge the system as that iOS build: from 24C5049d (iOS 27.3 beta 2) on, the scan, Copy Diagnostics and Access say worse_query is patched; combine with `WQM_UI_SCAN_FAIL=1` for the empty state |
+| `WQM_UI_SCAN_FAIL=1` | run the app listing, then treat it as failed: shows the empty state with **Copy Diagnostics** (`copy` also presses it once) |
 | `WQM_UI_WIFI_LOOPBACK=1` | let the Wi-Fi share session and the migration receiver bind `127.0.0.1`, so simulator UI tests can exercise both without a real network |
 
 ### Scan timing

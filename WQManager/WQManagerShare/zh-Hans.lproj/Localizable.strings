@@ -1,0 +1,7 @@
+"SHARE_TITLE" = "{APP}";
+"SHARE_STARTING" = "正在交给 {APP}…";
+"SHARE_NO_FILE" = "没有找到可导入的 .wqbackup 文件。";
+"SHARE_OPENING" = "已保存，正在打开 {APP}…";
+"SHARE_SAVED" = "已保存。若未自动打开，请回到 {APP} 的备份页继续导入。";
+"SHARE_MANUAL_OPENING" = "当前签名未启用 App Group，正在打开手动导入…";
+"SHARE_MANUAL" = "当前签名未启用 App Group。请打开 {APP} → 备份 → 导入，手动添加文件。";

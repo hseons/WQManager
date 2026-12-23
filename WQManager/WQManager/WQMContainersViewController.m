@@ -403,6 +403,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
 - (void)configureWithTitle:(NSString *)title
                  monospace:(BOOL)monospace
                     owners:(NSArray<NSString *> *)owners
+              displayNames:(NSDictionary<NSString *, NSString *> *)displayNames
                     detail:(NSAttributedString *)detail
                       size:(NSString *)size
                   readable:(BOOL)readable
@@ -492,8 +493,10 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             [stack.bottomAnchor constraintEqualToAnchor:_capsule.bottomAnchor constant:-11],
             [_capsule.heightAnchor constraintGreaterThanOrEqualToConstant:58],
         ]];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(WQMContainerRowCell *cell, __unused UITraitCollection *previous) { [cell setNeedsLayout]; }];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                      withHandler:^(WQMContainerRowCell *cell, __unused UITraitCollection *previous) { [cell setNeedsLayout]; }];
+        }
     }
     return self;
 }
@@ -518,6 +521,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
 - (void)configureWithTitle:(NSString *)title
                  monospace:(BOOL)monospace
                     owners:(NSArray<NSString *> *)owners
+              displayNames:(NSDictionary<NSString *, NSString *> *)displayNames
                     detail:(NSAttributedString *)detail
                       size:(NSString *)size
                   readable:(BOOL)readable
@@ -546,7 +550,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             [_ownersRow addArrangedSubview:link];
         }
         NSString *owner = owners[index];
-        NSString *name = wq_display_name(owner) ?: owner;
+        NSString *name = displayNames[owner] ?: owner;
         WQMBackupIconDisc *disc = [[WQMBackupIconDisc alloc] initWithDiameter:16 iconSide:16];
         [disc setBundleIdentifier:owner displayName:name];
         [disc setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -592,6 +596,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
 @interface WQMContainersViewController ()
 @property (nonatomic, strong, nullable) WQMContainerOverview *overview;
 @property (nonatomic, strong, nullable) WQMContainerOverviewResult *result;
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *displayNames;
 @property (nonatomic, copy) NSArray<NSArray<WQMContainerEntry *> *> *sections;
 @property (nonatomic, strong, nullable) WQScanCancellation *cancellation;
 @property (nonatomic) BOOL loading;
@@ -733,12 +738,25 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
             [WQMLongOperationBanner.shared updateStatus:[self statusTextForStage:stage]];
         });
     } completion:^(WQMContainerOverviewResult *result) {
+        // The service completes on its worker. Resolve each name once there;
+        // neither cell reuse nor VoiceOver should wait on the name-store lock.
+        NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary new];
+        NSMutableSet<NSString *> *identifiers = [NSMutableSet new];
+        for (WQMContainerEntry *entry in result.overview.entries) {
+            if (entry.kind == WQMContainerKindExtension && entry.identifier.length) [identifiers addObject:entry.identifier];
+            [identifiers addObjectsFromArray:entry.owners];
+        }
+        for (NSString *identifier in identifiers) {
+            if (cancellation.cancelled || result.cancelled) break;
+            names[identifier] = wq_display_name(identifier);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];
             if (self.cancellation != cancellation) return;
             self.loading = NO;
             [self.refreshControl endRefreshing];
-            if (result.cancelled) return;
+            if (result.cancelled || cancellation.cancelled) return;
+            self.displayNames = names;
             self.result = result;
             self.overview = result.overview;
             [self rebuildSections];
@@ -910,10 +928,15 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         NSString *groups = self.result.entitlementGroups.count
             ? [self.result.entitlementGroups componentsJoinedByString:@", "]
             : WQML(@"CONTAINERS_NO_APP_GROUP_NONE", @"无");
-        [lines addObject:[NSString stringWithFormat:
-                          WQML(@"CONTAINERS_NO_APP_GROUP",
-                               @"本构建没有可用的 App Group，所以列不出共享容器，其他 App 的数据也读不到。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager 后重装即可。"),
-                          groups]];
+#ifdef HD_MANAGER
+        // HD Manager reaches other apps through hotd0g; without the group only the share inbox is lost.
+        NSString *format = WQML(@"CONTAINERS_NO_APP_GROUP_HD",
+                                @"本构建没有可用的 App Group，分享导入收件箱不可用。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager.hotd0g 后重装。");
+#else
+        NSString *format = WQML(@"CONTAINERS_NO_APP_GROUP",
+                                @"本构建没有可用的 App Group，所以列不出共享容器，其他 App 的数据也读不到。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager 后重装即可。");
+#endif
+        [lines addObject:[NSString stringWithFormat:format, groups]];
     }
     if (self.result.truncatedGroups) {
         [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_TRUNCATED", @"容器太多，只列出前 %lu 个"),
@@ -1265,13 +1288,13 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
 - (NSArray<NSString *> *)detailPartsForEntry:(WQMContainerEntry *)entry
 {
     BOOL extension = entry.kind == WQMContainerKindExtension;
-    NSString *displayName = entry.identifier.length ? wq_display_name(entry.identifier) : nil;
+    NSString *displayName = entry.identifier.length ? self.displayNames[entry.identifier] : nil;
     NSMutableArray<NSString *> *details = [NSMutableArray array];
     [details addObject:[self sizeTextForEntry:entry]];
     if (extension) {
         if (entry.owners.count) {
             NSMutableArray *names = [NSMutableArray array];
-            for (NSString *owner in entry.owners) [names addObject:wq_display_name(owner) ?: owner];
+            for (NSString *owner in entry.owners) [names addObject:self.displayNames[owner] ?: owner];
             [details addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_ROW_HOST", @"宿主 App：%@"),
                                 [names componentsJoinedByString:@", "]]];
         } else {
@@ -1280,15 +1303,15 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
         if (displayName && entry.identifier.length) [details addObject:entry.identifier];
     } else if (entry.ownership == WQMContainerOwnershipShared) {
         NSMutableArray *names = [NSMutableArray array];
-        for (NSString *owner in entry.owners) [names addObject:wq_display_name(owner) ?: owner];
+        for (NSString *owner in entry.owners) [names addObject:self.displayNames[owner] ?: owner];
         [details addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_ROW_SHARED", @"多 App 共用：%@"),
                             [names componentsJoinedByString:@", "]]];
     } else if (entry.ownership == WQMContainerOwnershipVerified) {
         [details addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_ROW_OWNER", @"归属：%@"),
-                            wq_display_name(entry.owners.firstObject) ?: entry.owners.firstObject]];
+                            self.displayNames[entry.owners.firstObject ?: @""] ?: entry.owners.firstObject]];
     } else if (entry.ownership == WQMContainerOwnershipSuspected) {
         [details addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_ROW_HINT", @"名称指向：%@（未确认）"),
-                            wq_display_name(entry.owners.firstObject) ?: entry.owners.firstObject]];
+                            self.displayNames[entry.owners.firstObject ?: @""] ?: entry.owners.firstObject]];
     } else {
         [details addObject:WQML(@"CONTAINERS_ROW_OWNER_UNKNOWN", @"归属未知")];
         NSString *reason = [self reasonTextForEntry:entry];
@@ -1328,7 +1351,7 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     if (extension) {
         if (entry.owners.count) [plain addObject:WQML(@"CONTAINERS_ROW_HOST_SHORT", @"宿主 App")];
         else [plain addObject:WQML(@"CONTAINERS_ROW_HOST_UNKNOWN", @"宿主 App 未找到")];
-        NSString *displayName = entry.identifier.length ? wq_display_name(entry.identifier) : nil;
+        NSString *displayName = entry.identifier.length ? self.displayNames[entry.identifier] : nil;
         if (displayName && entry.identifier.length) [plain addObject:entry.identifier];
     } else if (entry.ownership == WQMContainerOwnershipShared) {
         [plain addObject:WQML(@"CONTAINERS_ROW_SHARED_SHORT", @"多 App 共用")];
@@ -1368,13 +1391,14 @@ static NSAttributedString *WQMContainersSizeText(NSString *formatted, CGFloat sc
     if (!entry) return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     WQMContainerRowCell *cell = [tableView dequeueReusableCellWithIdentifier:@"container" forIndexPath:indexPath];
     BOOL extension = entry.kind == WQMContainerKindExtension;
-    NSString *displayName = entry.identifier.length ? wq_display_name(entry.identifier) : nil;
+    NSString *displayName = entry.identifier.length ? self.displayNames[entry.identifier] : nil;
     NSString *title = extension ? (displayName ?: entry.identifier ?: entry.path)
                                 : (entry.identifier ?: entry.path);
     NSArray<NSString *> *owners = entry.ownership == WQMContainerOwnershipUnknown && !extension ? @[] : entry.owners;
     [cell configureWithTitle:title
                    monospace:!extension
                       owners:owners
+                displayNames:self.displayNames
                       detail:[self visibleDetailForEntry:entry]
                         size:[self sizeTextForEntry:entry]
                     readable:entry.readable

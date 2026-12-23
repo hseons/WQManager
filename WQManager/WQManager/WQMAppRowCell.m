@@ -25,6 +25,8 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
     UIStackView *_trail;
     UIStackView *_texts;
     UIButton *_clearFiltersButton;
+    UIButton *_copyDiagnosticsButton;
+    UILabel *_diagnosticsHint;
     WQMMotionCounter *_sizeCounter;
 }
 
@@ -81,10 +83,41 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
         _clearFiltersButton.accessibilityIdentifier = @"apps.empty.clear-filters";
         _clearFiltersButton.hidden = YES;
         [_clearFiltersButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-        UIStackView *textColumn = [[UIStackView alloc] initWithArrangedSubviews:@[_texts, _clearFiltersButton]];
+        // Scan failed and nothing listed: the user copies what happened for a report.
+        UIButtonConfiguration *copy = [UIButtonConfiguration grayButtonConfiguration];
+        copy.title = WQML(@"SCAN_DIAG_COPY", @"复制诊断信息");
+        copy.image = [UIImage systemImageNamed:@"doc.on.doc"
+                             withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote]];
+        copy.imagePadding = 6;
+        copy.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        copy.baseForegroundColor = UIColor.labelColor;
+        copy.contentInsets = NSDirectionalEdgeInsetsMake(8, 15, 8, 15);
+        copy.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+            NSMutableDictionary *attributes = [incoming mutableCopy];
+            attributes[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+            return attributes;
+        };
+        _copyDiagnosticsButton = [UIButton buttonWithConfiguration:copy primaryAction:
+            [UIAction actionWithHandler:^(__unused UIAction *action) {
+                dispatch_block_t handler = weakSelf.copyDiagnosticsHandler;
+                if (handler) handler();
+            }]];
+        _copyDiagnosticsButton.accessibilityIdentifier = @"apps.empty.copy-diagnostics";
+        _copyDiagnosticsButton.hidden = YES;
+        [_copyDiagnosticsButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        _diagnosticsHint = [UILabel new];
+        _diagnosticsHint.text = WQML(@"SCAN_DIAG_HINT", @"反馈问题时粘贴给开发者。不含 App 名称和文件路径。");
+        _diagnosticsHint.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+        _diagnosticsHint.adjustsFontForContentSizeCategory = YES;
+        _diagnosticsHint.textColor = UIColor.tertiaryLabelColor;
+        _diagnosticsHint.numberOfLines = 0;
+        _diagnosticsHint.hidden = YES;
+        UIStackView *textColumn = [[UIStackView alloc] initWithArrangedSubviews:
+                                   @[_texts, _clearFiltersButton, _copyDiagnosticsButton, _diagnosticsHint]];
         textColumn.axis = UILayoutConstraintAxisVertical;
         textColumn.alignment = UIStackViewAlignmentLeading;
         textColumn.spacing = 10;
+        [textColumn setCustomSpacing:6 afterView:_copyDiagnosticsButton];
 
         _markLabel = [UILabel new];
         _markLabel.textAlignment = NSTextAlignmentCenter;
@@ -177,6 +210,7 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
     _showsSize = app.sizeKnown;
     _showsGrowth = growth > 0;
     _clearFiltersButton.hidden = YES;
+    [self setDiagnosticsVisible:NO];
     self.accessibilityCustomActions = nil;
     _disc.hidden = NO;
     _trail.hidden = NO;
@@ -232,10 +266,33 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
     _detailLabel.lineBreakMode = NSLineBreakByWordWrapping;
 }
 
+- (void)setDiagnosticsVisible:(BOOL)visible
+{
+    _copyDiagnosticsButton.hidden = !visible;
+    _diagnosticsHint.hidden = !visible;
+}
+
 - (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status
 {
+    [self configureEmptyScanning:scanning status:status canCopyDiagnostics:NO];
+}
+
+- (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status canCopyDiagnostics:(BOOL)canCopyDiagnostics
+{
     _clearFiltersButton.hidden = YES;
-    self.accessibilityCustomActions = nil;
+    BOOL copyable = canCopyDiagnostics && !scanning;
+    [self setDiagnosticsVisible:copyable];
+    // VoiceOver reads the cell as one element; the button is offered as its action.
+    __weak typeof(self) weakSelf = self;
+    NSString *copyTitle = WQML(@"SCAN_DIAG_COPY", @"复制诊断信息");
+    self.accessibilityCustomActions = copyable ? @[
+        [[UIAccessibilityCustomAction alloc] initWithName:copyTitle actionHandler:
+            ^BOOL(__unused UIAccessibilityCustomAction *action) {
+                dispatch_block_t handler = weakSelf.copyDiagnosticsHandler;
+                if (handler) handler();
+                return handler != nil;
+            }],
+    ] : nil;
     [self configureMessage:scanning ? WQML(@"SCANNING_APPS", @"正在扫描") : WQML(@"NO_APPS_FOUND", @"未找到 App")
                     detail:status.length ? status : WQML(@"APPS_EMPTY_HINT", @"下拉刷新或检查 App Group")
                     symbol:scanning ? [UIImage imageNamed:@"Scan"] : [UIImage systemImageNamed:@"rectangle.dashed"]];
@@ -252,6 +309,7 @@ NSString *WQMAppsRowKey(WQMAppModel *app)
     clear.title = clearTitle;
     _clearFiltersButton.configuration = clear;
     _clearFiltersButton.hidden = !canClearFilters;
+    [self setDiagnosticsVisible:NO];
     // VoiceOver reads the cell as one element; the button is offered as its action.
     __weak typeof(self) weakSelf = self;
     self.accessibilityCustomActions = canClearFilters ? @[

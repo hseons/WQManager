@@ -2,6 +2,7 @@
 #import "WQMBackupService.h"
 #import "WQMBackupArchiveService.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMProjectLinks.h"
 #import "WQMWiFiShareSession.h"
 #import "WQMRestoreService.h"
 #import "WQMBackupStore.h"
@@ -104,6 +105,7 @@ NSString *wq_container_label(NSString *path) {
     return [path.lastPathComponent isEqual:@"SealedContainer"] ? @"com.fixture.sealed" : @"com.fixture.restore";
 }
 static WQAppRunState gRunState = WQAppRunStateNotRunning;
+static WQAppRunState stateAfterCopyFailure = WQAppRunStateNotRunning;
 int wq_process_id_for_bundle(NSString *bundleID) { return gRunState == WQAppRunStateRunning ? 4242 : 0; }
 WQAppRunState wq_app_run_state(NSString *bundleID) { return gRunState; }
 void wq_log(NSString *format, ...) { }
@@ -156,10 +158,15 @@ BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, N
             removeAfterCopy = nil;
         }
         if (failTargetCopies && [destination hasPrefix:[containerRoot stringByAppendingString:@"/"]]) {
+            gRunState = stateAfterCopyFailure;
             failTargetCopies -= 1; if (reason) *reason = @"injected apply failure"; return NO;
         }
     }
     return YES;
+}
+BOOL wq_copy_contents_cancellable_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), BOOL (^isCancelled)(void), NSString **reason) {
+    if (isCancelled && isCancelled()) { if (reason) *reason = @"Cancelled"; return NO; }
+    return wq_copy_contents_paced_excluding(source, destination, excluded, consume, reason);
 }
 BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) {
     return wq_copy_contents_paced_excluding(source, destination, nil, consume, reason);
@@ -215,7 +222,7 @@ static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
     // 系统相机扫到的迁移码会以 deep link 进来，SceneDelegate 只放行 parse 通过的字符串。
     if (valid) {
         NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest transferKey:transferKey];
-        Check([validCode hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
+        Check([validCode hasPrefix:WQM_URL_SCHEME @"://receive?"] && [WQMMigrationCode parse:validCode] != nil,
               @"a receive deep link round-trips through the code parser");
         NSURLComponents *keyed = [NSURLComponents componentsWithString:validCode];
         NSString *keyText = nil;
@@ -1104,6 +1111,25 @@ int main(int argc, char **argv) { @autoreleasepool {
     Check([Read(selected) isEqual:@"before failing restore"], @"automatic safety backup rolls selected subtree back");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"rollback does not widen the directory scope");
     Check([WQMRestoreService activeRecoverySummary] == nil, @"successful rollback clears recovery journal");
+    // A preflight check cannot tell whether the app restarted while the copy ran.
+    for (NSNumber *state in @[@(WQAppRunStateRunning), @(WQAppRunStateUnknown)]) {
+        Write(selected, @"before interrupted write");
+        stateAfterCopyFailure = state.integerValue;
+        failTargetCopies = 1;
+        finished = NO;
+        WQMRestoreService *interrupted = [WQMRestoreService new];
+        [interrupted restoreBackup:backup toApp:app targetConfirmedClosed:(state.integerValue == WQAppRunStateRunning)
+                          progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && interrupted.outcome == WQMRestoreOutcomeRollbackFailed &&
+              [WQMRestoreService activeRecoverySummary] && ![Read(selected) isEqual:@"before interrupted write"],
+              @"unsafe automatic rollback must leave the target alone and keep the journal");
+        gRunState = stateAfterCopyFailure = WQAppRunStateNotRunning;
+        finished = NO;
+        [WQMRestoreService recoverActiveRecoveryWithTargetConfirmedClosed:NO progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && restored && ![WQMRestoreService activeRecoverySummary] &&
+              [Read(selected) isEqual:@"before interrupted write"], @"after close, the retained safety copy restores the original");
+    }
     Write(selected, @"before manual recovery");
     failTargetCopies = 2; finished = NO;
     [[WQMRestoreService new] restoreBackup:backup toApp:app targetConfirmedClosed:NO progress:nil completion:^(BOOL success, NSString *message, NSError *error) { finished = YES; }];

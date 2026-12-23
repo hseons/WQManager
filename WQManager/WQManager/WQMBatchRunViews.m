@@ -103,7 +103,9 @@ static const CGFloat kWQMStackRing = 4;
         [_badgeSymbol.centerXAnchor constraintEqualToAnchor:_badge.centerXAnchor],
         [_badgeSymbol.centerYAnchor constraintEqualToAnchor:_badge.centerYAnchor],
     ]];
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    }
     [self updateColors];
     self.isAccessibilityElement = NO;
     return self;
@@ -378,7 +380,9 @@ static const CGFloat kWQMStackRing = 4;
         [_rule.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
         [_rule.heightAnchor constraintEqualToConstant:0.5],
     ]];
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+    }
     [self updateColors];
     self.isAccessibilityElement = NO;
     return self;
@@ -421,11 +425,24 @@ static double WQMBatchFraction(NSString *message)
     _spinner.hidden = YES;
     NSString *lock = encrypted ? WQML(@"BATCH_ROW_ENCRYPTED", @"已加密") : WQML(@"BATCH_ROW_PLAIN", @"未加密");
     switch (job.status) {
-        case WQMBackupJobSucceeded:
-            _detail.text = job.seconds > 0 ? [NSString stringWithFormat:@"%@ · %@", lock, WQMBatchDurationText(job.seconds)] : lock;
+        case WQMBackupJobSucceeded: {
+            NSString *base = job.seconds > 0 ? [NSString stringWithFormat:@"%@ · %@", lock, WQMBatchDurationText(job.seconds)] : lock;
+            if (job.changedDuringBackupCount > 0) {
+                _detail.text = [NSString stringWithFormat:WQML(@"BATCH_ROW_CHANGED_DETAIL", @"%@ · %lu 个文件在变化"),
+                                base, (unsigned long)job.changedDuringBackupCount];
+                _detail.textColor = UIColor.systemOrangeColor;
+                _why.backgroundColor = [UIColor.systemOrangeColor colorWithAlphaComponent:0.10];
+                _whyLabel.text = [NSString stringWithFormat:
+                    WQML(@"BATCH_ROW_CHANGED_NOTE", @"%lu 个文件在备份期间一直在变化，保存的是最后读到的版本。"),
+                    (unsigned long)job.changedDuringBackupCount];
+                _why.superview.hidden = NO;
+            } else {
+                _detail.text = base;
+            }
             _size.hidden = job.bytes == 0;
             _size.text = WQMFormatBytes(job.bytes);
             break;
+        }
         case WQMBackupJobRunning: {
             _detail.text = job.message.length ? job.message : WQML(@"PREPARING", @"准备中…");
             _spinner.hidden = NO;
@@ -442,6 +459,7 @@ static double WQMBatchFraction(NSString *message)
         case WQMBackupJobFailed:
             _detail.text = WQML(@"BATCH_ROW_NOT_BACKED_UP", @"没有备份");
             _retry.hidden = self.retryHandler == nil;
+            _why.backgroundColor = [UIColor.systemRedColor colorWithAlphaComponent:0.09];
             _why.superview.hidden = job.message.length == 0;
             _whyLabel.text = job.message;
             break;
@@ -461,7 +479,7 @@ static double WQMBatchFraction(NSString *message)
     self.accessibilityLabel = job.app.displayName;
     NSMutableArray<NSString *> *value = [NSMutableArray arrayWithObject:_detail.text ?: @""];
     if (!_size.hidden) [value addObject:_size.text];
-    if (!_why.superview.hidden) [value addObject:job.message];
+    if (!_why.superview.hidden && _whyLabel.text.length) [value addObject:_whyLabel.text];
     self.accessibilityValue = [value componentsJoinedByString:@"，"];
     if (!_retry.hidden) {
         __weak typeof(self) weakSelf = self;

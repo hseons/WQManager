@@ -151,6 +151,21 @@ static BOOL WQMRestoreAllowedPart(NSString *part)
     return [WQMBackupSelection isAllowedPath:part];
 }
 
+static int WQMRestoreOpenDirectory(NSString *path)
+{
+    int fd = WQOpenDirectoryNoLinks(path);
+    if (fd < 0 && (errno == EACCES || errno == EPERM) && wq_grant(path)) fd = WQOpenDirectoryNoLinks(path);
+    return fd;
+}
+
+static BOOL WQMRestoreStat(NSString *path, struct stat *info)
+{
+    if (wq_stat(path, info)) return YES;
+    if (errno != EACCES && errno != EPERM) return NO;
+    if (!wq_grant(path)) return NO;
+    return wq_stat(path, info);
+}
+
 /// Names directly under `part` the backup left out on purpose (a quick backup's
 /// Library/Caches): the app's current data is compared with the backup without them,
 /// or a quick backup would never match the app it came from.
@@ -169,18 +184,22 @@ static NSSet<NSString *> *WQMRestoreExcludedNames(NSArray<NSString *> *excludedP
 
 static BOOL WQMRestoreValidateApp(WQMAppModel *app, BOOL readOnly, NSString **reason)
 {
-    if (!WQAppsSupportBundleIDValid(app.bundleIdentifier) ||
-        !app.accessAvailable || !app.identityKnown) {
+    if (!WQAppsSupportBundleIDValid(app.bundleIdentifier)) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_TARGET_INVALID",
                                    @"目标 App 缺少有效 Bundle ID、访问权限或容器身份");
         return NO;
     }
     struct stat current = {0};
-    if (!wq_stat(app.containerPath, &current) || !S_ISDIR(current.st_mode) ||
-        current.st_dev != app.containerDevice || current.st_ino != app.containerInode) {
+    if (!WQMRestoreStat(app.containerPath, &current) || !S_ISDIR(current.st_mode) ||
+        (app.identityKnown && (current.st_dev != app.containerDevice || current.st_ino != app.containerInode))) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_CONTAINER_CHANGED",
                                    @"目标 App 容器在扫描后发生变化");
         return NO;
+    }
+    if (!app.identityKnown) {
+        app.containerDevice = current.st_dev;
+        app.containerInode = current.st_ino;
+        app.identityKnown = YES;
     }
     NSString *label = wq_container_label(app.containerPath);
     if (![label isEqualToString:app.bundleIdentifier]) {
@@ -212,7 +231,7 @@ static BOOL WQMRestoreVerifyBackupIn(WQMBackupRecord *record, NSString *rootPath
     NSString *path = record.path.stringByStandardizingPath;
     if (![path hasPrefix:[root stringByAppendingString:@"/"]]) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT",
-                                   @"备份不在 WQManager 的备份目录内");
+                                   @"备份不在 {APP} 的备份目录内");
         return NO;
     }
     int directory = WQOpenDirectoryNoLinks(path);
@@ -271,7 +290,7 @@ static BOOL WQMRestoreSafetyBackupIntact(WQMBackupRecord *record, NSString **rea
     if (!record.manifestFingerprint ||
         ![path hasPrefix:[root stringByAppendingString:@"/"]]) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_OUTSIDE_ROOT",
-                                   @"备份不在 WQManager 的备份目录内");
+                                   @"备份不在 {APP} 的备份目录内");
         return NO;
     }
     NSString *loadError = nil;
@@ -339,8 +358,8 @@ static BOOL WQMRestoreTargetMatchesBackupMetadata(NSString *container,
         if ([backup.parts containsObject:part]) continue;
         NSString *target = [container stringByAppendingPathComponent:part];
         struct stat st = {0};
-        if (!wq_stat(target, &st)) continue;
-        NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+        if (!WQMRestoreStat(target, &st)) continue;
+        NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
         if (!children || children.count) {
             if (reason) *reason = [NSString stringWithFormat:
                 WQML(@"RESTORE_ERROR_TARGET_NEW_CONTENT_AFTER_SAFETY",
@@ -374,6 +393,20 @@ static BOOL WQMRestoreBackupMetadataUnchanged(WQMBackupRecord *backup,
     return YES;
 }
 
+// Both recovery paths must check again: the target can restart during a write.
+static NSString *WQMRestoreRollbackBlocker(NSString *bundleID, BOOL targetConfirmedClosed)
+{
+    WQAppRunState state = wq_app_run_state(bundleID);
+    if (state == WQAppRunStateRunning) {
+        return [NSString stringWithFormat:WQML(@"RECOVERY_ERROR_APP_RUNNING",
+            @"目标 App 正在运行（pid %d），请从多任务界面关闭它后再修复。"), wq_process_id_for_bundle(bundleID)];
+    }
+    if (state == WQAppRunStateUnknown && !targetConfirmedClosed) {
+        return WQML(@"RECOVERY_ERROR_APP_STATE_UNKNOWN", @"无法确认目标 App 是否已关闭，没有修复。");
+    }
+    return nil;
+}
+
 /// `stage`, when given, hears Write (per part copied) and Check (bytes read back).
 static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedParts,
                             WQMBackupRecord *source, WQMLoadController *load,
@@ -390,13 +423,16 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
         }
         NSString *target = [container stringByAppendingPathComponent:part];
         int parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
+        if (parentFD < 0 && (errno == EACCES || errno == EPERM) &&
+            wq_grant(target.stringByDeletingLastPathComponent))
+            parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
         if (parentFD < 0 && errno != ENOENT) {
             if (reason) *reason = WQML(@"RESTORE_SELECTION_LINK", @"恢复目录的父路径含链接或不可访问。");
             return NO;
         }
         if (parentFD >= 0) close(parentFD);
         struct stat current = {0};
-        if (wq_stat(target, &current) && !S_ISDIR(current.st_mode)) {
+        if (WQMRestoreStat(target, &current) && !S_ISDIR(current.st_mode)) {
             if (reason) *reason = [NSString stringWithFormat:
                                    WQML(@"RESTORE_ERROR_TARGET_NOT_DIRECTORY",
                                         @"目标 %@ 不是目录"), part];
@@ -445,7 +481,7 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
             struct stat st = {0};
             if (wq_stat(target, &st)) {
                 NSError *listError = nil;
-                NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:&listError];
+                NSArray *children = WQAppsSupportContentsOfDirectory(target, &listError);
                 if (!children || children.count) {
                     if (reason) *reason = [NSString stringWithFormat:
                                            WQML(@"RESTORE_ERROR_TARGET_NOT_EMPTY",
@@ -484,8 +520,8 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
             }
         } else {
             struct stat st = {0};
-            if (wq_stat(target, &st)) {
-                NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+            if (WQMRestoreStat(target, &st)) {
+                NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
                 if (!children || children.count) {
                     if (reason) *reason = [NSString stringWithFormat:
                                            WQML(@"RESTORE_ERROR_TARGET_NEW_CONTENT_AFTER_SAFETY",
@@ -873,6 +909,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
     // In bytes of the backup, read once to check it; complete only when the check is.
     NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:(int64_t)MAX(backup.totalBytes, 1ULL) + 1];
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    load.shouldStop = ^BOOL { return inspection.cancelled; };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         if (inspection.cancelled) return;
         NSString *reason = nil;
@@ -892,7 +929,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                 if (inspection.cancelled) return;
                 WQMRestorePartImpact impact = WQMRestorePartImpactUnknown;
                 NSString *target = [app.containerPath stringByAppendingPathComponent:part];
-                int parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
+                int parentFD = WQMRestoreOpenDirectory(target.stringByDeletingLastPathComponent);
                 if (parentFD < 0 && errno != ENOENT) {
                     impacts[part] = @(impact);
                     continue;
@@ -911,10 +948,10 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                     }
                 } else {
                     struct stat current = {0};
-                    if (lstat(target.fileSystemRepresentation, &current) != 0) {
+                    if (WQAppsSupportLstatWithGrant(target, &current) != 0) {
                         if (errno == ENOENT) impact = WQMRestorePartImpactEmpty;
                     } else if (S_ISDIR(current.st_mode)) {
-                        NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+                        NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
                         if (children) impact = children.count ? WQMRestorePartImpactClear : WQMRestorePartImpactEmpty;
                     }
                 }
@@ -974,7 +1011,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
              progress:(nullable void (^)(NSString *status))progress
            completion:(void (^)(BOOL success, NSString *message, NSError *_Nullable error))completion
 {
+    __block NSString *lastStatus = WQML(@"PREPARING", @"准备中…");
     void (^report)(NSString *) = ^(NSString *status) {
+        if (status.length) lastStatus = status;
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
     };
     __block WQMOperationRecord *operation = nil;
@@ -1016,6 +1055,16 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
     };
 
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    __weak typeof(self) weakSelf = self;
+    load.thermalPauseHandler = ^(BOOL paused) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        NSString *status = paused
+            ? WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…")
+            : (lastStatus ?: WQML(@"PREPARING", @"准备中…"));
+        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+        void (^handler)(BOOL) = strongSelf.thermalPauseHandler;
+        if (handler) dispatch_async(dispatch_get_main_queue(), ^{ handler(paused); });
+    };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         WQMRestoreFinishCommittedJournals(load, report);
         for (NSDictionary *journal in WQMRestoreJournals()) {
@@ -1265,9 +1314,16 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                     return;
                 }
 
-                report(WQML(@"RESTORE_PROGRESS_ROLLBACK", @"替换失败，正在回滚…"));
                 NSString *rollbackError = nil;
-                BOOL rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, nil, &rollbackError);
+                BOOL targetValid = WQMRestoreValidateApp(app, NO, &rollbackError);
+                if (targetValid) {
+                    rollbackError = WQMRestoreRollbackBlocker(app.bundleIdentifier, targetConfirmedClosed);
+                }
+                BOOL rolledBack = NO;
+                if (targetValid && !rollbackError) {
+                    report(WQML(@"RESTORE_PROGRESS_ROLLBACK", @"替换失败，正在回滚…"));
+                    rolledBack = WQMRestoreApply(app.containerPath, requestedParts, safety, load, nil, &rollbackError);
+                }
                 if (rolledBack) {
                     NSString *note = nil;
                     WQMBackupRecord *kept = WQMRestoreCloseJournal(journal, journalPath, safety, restoreID, load, report, &note);
@@ -1289,7 +1345,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                 }
 
                 self.outcome = WQMRestoreOutcomeRollbackFailed;
-                self.reason = applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
+                self.reason = rollbackError ?: applyError ?: WQML(@"UNKNOWN_ERROR", @"未知错误");
                 wq_log(@"restore %@: FAILED (%@), rollback FAILED (%@), journal %@",
                        app.bundleIdentifier, applyError ?: @"unknown",
                        rollbackError ?: @"unknown", journalPath);
@@ -1376,7 +1432,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                                             completion:(void (^)(BOOL success, NSString *message,
                                                                  NSError *_Nullable error))completion
 {
+    __block NSString *lastStatus = WQML(@"PREPARING", @"准备中…");
     void (^report)(NSString *) = ^(NSString *status) {
+        if (status.length) lastStatus = status;
         if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
     };
     __block WQMOperationRecord *operation = nil;
@@ -1391,6 +1449,12 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
         dispatch_async(dispatch_get_main_queue(), ^{ completion(success, message, error); });
     };
     WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    load.thermalPauseHandler = ^(BOOL paused) {
+        NSString *status = paused
+            ? WQML(@"THERMAL_PAUSED_STATUS", @"设备温度较高，已暂停等待降温…")
+            : (lastStatus ?: WQML(@"PREPARING", @"准备中…"));
+        if (progress) dispatch_async(dispatch_get_main_queue(), ^{ progress(status); });
+    };
     dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
         WQMRestoreFinishCommittedJournals(load, report);
         NSDictionary *active = nil;
@@ -1452,7 +1516,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             return;
         }
         struct stat current = {0};
-        if (!wq_stat(container, &current) || !S_ISDIR(current.st_mode) ||
+        if (!WQMRestoreStat(container, &current) || !S_ISDIR(current.st_mode) ||
             current.st_dev != [active[@"Device"] intValue] ||
             current.st_ino != [active[@"Inode"] unsignedLongLongValue]) {
             finish(NO, WQML(@"RECOVERY_ERROR_CONTAINER_CHANGED",
@@ -1476,17 +1540,9 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
                             @"目标 App 的容器标识不再匹配，不能自动回滚。"), nil);
             return;
         }
-        WQAppRunState targetState = wq_app_run_state(bundleID);
-        if (targetState == WQAppRunStateRunning) {
-            finish(NO, [NSString stringWithFormat:
-                        WQML(@"RECOVERY_ERROR_APP_RUNNING",
-                             @"目标 App 正在运行（pid %d），请从多任务界面关闭它后再修复。"),
-                        wq_process_id_for_bundle(bundleID)], nil);
-            return;
-        }
-        if (targetState == WQAppRunStateUnknown && !targetConfirmedClosed) {
-            finish(NO, WQML(@"RECOVERY_ERROR_APP_STATE_UNKNOWN",
-                            @"无法确认目标 App 是否已关闭，没有修复。"), nil);
+        reason = WQMRestoreRollbackBlocker(bundleID, targetConfirmedClosed);
+        if (reason) {
+            finish(NO, reason, nil);
             return;
         }
         report(WQML(@"RECOVERY_PROGRESS", @"正在回滚上次中断的恢复…"));

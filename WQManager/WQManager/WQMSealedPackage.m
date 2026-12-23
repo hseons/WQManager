@@ -268,7 +268,7 @@ static BOOL WQMSealedPlainIntact(WQMBackupRecord *backup, BOOL (^progress)(doubl
             case WQMSealedPackageErrorWrongPassword:
                 return WQML(@"SEALED_ERROR_PASSWORD", @"密码不正确，没有导入任何内容。");
             case WQMSealedPackageErrorInvalid:
-                return WQML(@"SEALED_ERROR_INVALID", @"这个文件无法导入：它不是 WQManager 的备份，或已损坏、被改动。");
+                return WQML(@"SEALED_ERROR_INVALID", @"这个文件无法导入：它不是有效的 .wqbackup 备份，或已损坏、被改动。");
             case WQMSealedPackageErrorAlreadyThere:
                 return WQML(@"SEALED_ERROR_ALREADY", @"这份备份已经在备份列表里了。");
             case WQMSealedPackageErrorChanged:

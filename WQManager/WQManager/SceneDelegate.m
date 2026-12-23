@@ -6,6 +6,11 @@
 //
 
 #import "SceneDelegate.h"
+#import "AppDelegate.h"
+#import "WQMAlertPresenter.h"
+#import "WQAccess.h"
+#import "WQMCrashRecorder.h"
+#import "WQMOperationStore.h"
 #import "WQMKeyStore.h"
 #import "WQMEncryptedBackupReader.h"
 #import "WQMRecoveryPasswordSheet.h"
@@ -22,6 +27,7 @@
 #import "WQMLanguageManager.h"
 #import "WQMMainTabBarController.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMProjectLinks.h"
 #import "WQMSharedInbox.h"
 #import "WQMTheme.h"
 #import "WQMHousekeeping.h"
@@ -170,6 +176,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
             [WQMEncryptedBackupReader adoptUnregisteredBackupsWithDeviceKey:nil];
         });
         [self applyBackupRetentionPolicy];
+        [self recordPreviousCrash];
         [self enqueueImportFromURLContexts:launchURLs];
         [self enqueuePendingSharedInbox];
     }];
@@ -188,7 +195,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
     if (getenv("WQM_UI_BACKUP_FLOW")) {
-        // UI checks of the backup sheet: WQM_UI_BACKUP_FLOW=first|running|choice|risk|progress|done.
+        // UI checks of the backup sheet: WQM_UI_BACKUP_FLOW=first|running|choice|risk|progress|done|done-changed[-plain].
         NSString *page = @(getenv("WQM_UI_BACKUP_FLOW"));
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WQMAppModel *app = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.example.app" displayName:@"示例 App"
@@ -266,7 +273,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
     if (getenv("WQM_UI_RESTORE_FLOW")) {
-        // UI checks of the restore sheet: WQM_UI_RESTORE_FLOW=confirm|running|unknown|progress|ok|back|no|repair.
+        // UI checks of the restore sheet: WQM_UI_RESTORE_FLOW=confirm|running|unknown|changed|progress|ok|back|no|repair.
         NSString *page = @(getenv("WQM_UI_RESTORE_FLOW"));
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             WQMRestoreFlowViewController *flow = [[WQMRestoreFlowViewController alloc] initForDebugWithAppName:@"示例 App" encrypted:YES];
@@ -340,6 +347,61 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
         });
     }
 #endif
+}
+
+/// The report the last run left goes into History (after the storage is ready: records may
+/// still be moving in from 0.7.0), and is offered once, ready to copy into a bug report.
+- (void)recordPreviousCrash
+{
+    AppDelegate *delegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
+    if (![delegate isKindOfClass:AppDelegate.class]) return;
+    NSString *report = delegate.previousCrashReport;
+    if (!report.length) return;
+    wq_log(@"previous run: %@", WQMCrashSummaryLine(report) ?: @"crash report without a summary line");
+    NSDate *now = NSDate.date;
+    WQMOperationRecord *record = [WQMOperationRecord new];
+    record.identifier = NSUUID.UUID.UUIDString;
+    record.kind = WQMOperationKindCrash;
+    record.status = WQMOperationStatusFailure;
+    record.appName = WQM_APP_NAME;
+    record.bundleIdentifier = @"";
+    record.scope = @"";
+    record.reason = @"";
+    record.message = WQML(@"CRASH_RECORD_MESSAGE", @"{APP} 上次意外退出。反馈问题时，复制下面的报告附上。");
+    record.errorMessage = report;
+    record.backupPath = @"";
+    record.safetyBackupPath = @"";
+    record.journalPath = @"";
+    record.targetAppName = @"";
+    record.targetBundleIdentifier = @"";
+    record.startedAt = now;
+    record.finishedAt = now;
+    NSError *saveError = nil;
+    BOOL saved = [WQMOperationStore recordCompletedOperation:record error:&saveError];
+    if (saved) {
+        // Only archive the pending report once History has durably written it to disk.
+        delegate.previousCrashReport = nil;
+        WQMCrashMarkRecorded(delegate.crashFolder);
+    } else {
+        wq_log(@"previous run: could not save crash report to History (%@); keeping pending report for retry",
+               saveError.localizedDescription ?: @"unknown error");
+    }
+    if (![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:WQML(@"CRASH_PROMPT_TITLE", @"{APP} 上次意外退出")
+                             message:saved
+                                     ? WQML(@"CRASH_PROMPT_MESSAGE",
+                                            @"崩溃报告已放进「记录」。反馈问题时可以复制附上，报告里没有 App 名称和文件路径。")
+                                     : WQML(@"CRASH_PROMPT_UNSAVED_MESSAGE",
+                                            @"暂时未能将崩溃报告写入「记录」，下次打开会自动重试。你现在可以先复制报告，报告里没有 App 名称和文件路径。")
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CRASH_PROMPT_COPY", @"复制报告") style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *action) { UIPasteboard.generalPasteboard.string = report; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定") style:UIAlertActionStyleCancel handler:nil]];
+        alert.view.accessibilityIdentifier = @"crashPrompt";
+        [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 #if DEBUG
@@ -428,7 +490,7 @@ static NSArray<WQMBackupRecord *> *WQMDebugMakeExampleBackups(NSUInteger count, 
 /// 记录一条外部链接的意图。返回 YES 表示它是迁移码，扫描应立即结束。
 - (BOOL)classifyOpenURL:(NSURL *)url
 {
-    if ([url.scheme caseInsensitiveCompare:@"wqmanager"] == NSOrderedSame) {
+    if ([url.scheme caseInsensitiveCompare:WQM_URL_SCHEME] == NSOrderedSame) {
         if ([url.host caseInsensitiveCompare:@"receive"] == NSOrderedSame) {
             // 系统相机扫到的迁移码以 deep link 进来；只接受 WQMMigrationCode 能校验通过的，
             // 否则任意链接都能把接收页顶到用户面前。

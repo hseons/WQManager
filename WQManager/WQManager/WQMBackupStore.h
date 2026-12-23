@@ -41,6 +41,10 @@ extern NSNotificationName const WQMBackupStoreDidChangeNotification;
 /// What the backup left out on purpose (manifest ExcludedPaths), such as a quick backup's
 /// "Library/Caches": comparisons with the app's current data skip the same folders.
 @property (nonatomic, copy) NSArray<NSString *> *excludedPaths;
+/// Files that kept changing while they were copied (manifest ChangedDuringBackupCount):
+/// the backup holds the last version read of each, so it may not be a consistent copy.
+/// 0 when none did or the manifest does not say.
+@property (nonatomic) NSUInteger changedDuringBackupCount;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

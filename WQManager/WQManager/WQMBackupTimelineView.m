@@ -113,7 +113,9 @@ NSString *WQMBackupTimelineDayAndTime(NSDate *date)
             [_stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         ]];
         // Larger text lays the cards out differently: build them again.
-        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withAction:@selector(rebuild)];
+        }
         [self rebuild];
     }
     return self;

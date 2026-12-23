@@ -29,6 +29,7 @@
 #import "WQMFilePreviewViewController.h"
 #import "WQMSharedInbox.h"
 #import "WQMPreferences.h"
+#import "WQMMoveCopyCoordinator.h"
 
 @interface WQMSpaceLensViewController () <UITableViewDataSource, UITableViewDelegate,
                                               UIGestureRecognizerDelegate>
@@ -181,6 +182,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     UILabel *_actionLabel;
     UIButton *_exportButton;
     UIButton *_deleteButton;
+    UIButton *_moveButton;
+    UIButton *_copyButton;
     UIBarButtonItem *_refreshItem;
     UIBarButtonItem *_sortItem;
     UIBarButtonItem *_editItem;
@@ -428,8 +431,22 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _deleteButton.accessibilityLabel = WQML(@"LENS_DELETE", @"删除");
     [_deleteButton addTarget:self action:@selector(deletePicked) forControlEvents:UIControlEventTouchUpInside];
 
+    _moveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_moveButton setImage:[UIImage systemImageNamed:@"arrow.forward.folder"] forState:UIControlStateNormal];
+    _moveButton.accessibilityLabel = WQML(@"MOVE_TO", @"移动到…");
+    _moveButton.accessibilityIdentifier = @"space.lens.move";
+    [_moveButton addTarget:self action:@selector(movePicked) forControlEvents:UIControlEventTouchUpInside];
+
+    _copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_copyButton setImage:[UIImage systemImageNamed:@"plus.square.on.square"] forState:UIControlStateNormal];
+    _copyButton.accessibilityLabel = WQML(@"COPY_TO", @"复制到…");
+    _copyButton.accessibilityIdentifier = @"space.lens.copy";
+    [_copyButton addTarget:self action:@selector(copyPicked) forControlEvents:UIControlEventTouchUpInside];
+
     _exportButton.enabled = NO;
     _deleteButton.enabled = NO;
+    _moveButton.enabled = NO;
+    _copyButton.enabled = NO;
 
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[crumbs, _summaryLabel]];
     header.axis = UILayoutConstraintAxisVertical;
@@ -452,9 +469,13 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 
     [self.view addSubview:_actionBar];
     [_actionBar addSubview:_actionLabel];
+    [_actionBar addSubview:_copyButton];
+    [_actionBar addSubview:_moveButton];
     [_actionBar addSubview:_exportButton];
     [_actionBar addSubview:_deleteButton];
     _actionLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _copyButton.translatesAutoresizingMaskIntoConstraints = NO;
+    _moveButton.translatesAutoresizingMaskIntoConstraints = NO;
     _exportButton.translatesAutoresizingMaskIntoConstraints = NO;
     _deleteButton.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -485,9 +506,19 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 
         [_actionLabel.leadingAnchor constraintEqualToAnchor:_actionBar.leadingAnchor constant:16],
         [_actionLabel.centerYAnchor constraintEqualToAnchor:_actionBar.centerYAnchor],
-        [_actionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_exportButton.leadingAnchor constant:-8],
+        [_actionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_copyButton.leadingAnchor constant:-8],
 
-        [_exportButton.trailingAnchor constraintEqualToAnchor:_deleteButton.leadingAnchor constant:-18],
+        [_copyButton.trailingAnchor constraintEqualToAnchor:_moveButton.leadingAnchor constant:-14],
+        [_copyButton.centerYAnchor constraintEqualToAnchor:_actionBar.centerYAnchor],
+        [_copyButton.widthAnchor constraintEqualToConstant:34],
+        [_copyButton.heightAnchor constraintEqualToConstant:34],
+
+        [_moveButton.trailingAnchor constraintEqualToAnchor:_exportButton.leadingAnchor constant:-14],
+        [_moveButton.centerYAnchor constraintEqualToAnchor:_actionBar.centerYAnchor],
+        [_moveButton.widthAnchor constraintEqualToConstant:34],
+        [_moveButton.heightAnchor constraintEqualToConstant:34],
+
+        [_exportButton.trailingAnchor constraintEqualToAnchor:_deleteButton.leadingAnchor constant:-14],
         [_exportButton.centerYAnchor constraintEqualToAnchor:_actionBar.centerYAnchor],
         [_exportButton.widthAnchor constraintEqualToConstant:34],
         [_exportButton.heightAnchor constraintEqualToConstant:34],
@@ -775,6 +806,14 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{ [self deletePicked]; });
         }
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_LENS_MOVE"] boolValue]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ [self movePicked]; });
+        }
+        if ([NSProcessInfo.processInfo.environment[@"WQM_UI_LENS_COPY"] boolValue]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ [self copyPicked]; });
+        }
         if ([NSProcessInfo.processInfo.environment[@"WQM_UI_LENS_DELETE_NOW"] boolValue]) {
             NSArray *target = [[self pickedChildren] copy];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
@@ -981,6 +1020,8 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
         : WQML(@"LENS_NOTHING_SELECTED", @"请先选择项目。");
     _exportButton.enabled = picked.count > 0;
     _deleteButton.enabled = picked.count > 0;
+    _moveButton.enabled = picked.count > 0;
+    _copyButton.enabled = picked.count > 0;
 }
 
 #pragma mark - Export and delete
@@ -1041,6 +1082,36 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     });
 }
 
+#pragma mark - Move and copy
+
+- (void)movePicked
+{
+    [self startMoveCopy:WQMMoveCopyModeMove children:[self pickedChildren]];
+}
+
+- (void)copyPicked
+{
+    [self startMoveCopy:WQMMoveCopyModeCopy children:[self pickedChildren]];
+}
+
+/// "Move to…" / "Copy to…" (docs/SPACE_LENS_MOVE_COPY_PLAN.md): the whole flow
+/// lives in WQMMoveCopyCoordinator; the record it writes refreshes this page.
+- (void)startMoveCopy:(WQMMoveCopyMode)mode children:(NSArray<NSDictionary<NSString *, id> *> *)children
+{
+    if (!children.count || !_app) return;
+    __weak typeof(self) weakSelf = self;
+    [WQMMoveCopyCoordinator startWithMode:mode app:_app level:[self currentPath] children:children host:self
+                                 finished:^(BOOL ran) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !ran) return;
+        if (self->_picking) [self setPicking:NO];
+        // The result alert kept the page from reloading when the record landed.
+        [self refreshChangedDataIfNeeded];
+    }];
+}
+
+#pragma mark - Delete
+
 - (void)deletePicked
 {
     [self confirmDeletionOfChildren:[self pickedChildren]];
@@ -1063,7 +1134,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
                                                                 @"将从该 App 容器移除约 %@。%@"),
                                  WQMFormatBytes(bytes),
                                  WQML(@"LENS_TRASH_NOTE",
-                                      @"删除的项目会移入 WQManager 内的空间透镜回收站，可以找回。")];
+                                      @"删除的项目会移入 {APP} 内的空间透镜回收站，可以找回。")];
     // A single file is one alert away from the bin; the typed word is reserved for
     // batches and folders, where an accidental tap would cost more.
     BOOL folder = NO;
@@ -1162,7 +1233,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                                                           appName:_app.displayName
                                                  bundleIdentifier:_app.bundleIdentifier];
     record.scope = [_titles componentsJoinedByString:@" / "];
-    record.safetyBackupPath = trash ?: @"";
+    record.trashSessionPaths = trash.length ? @[trash] : @[];
     [WQMOperationStore updateRecord:record];
     [self setPicking:NO];
 
@@ -1188,7 +1259,7 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
         NSString *summary = [WQMSafeTrashMover failureSummaryForOutcomes:outcomes];
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];
-            if (!removed) record.safetyBackupPath = @"";
+            if (!removed) record.trashSessionPaths = @[];
             record.bytes = freed;
             record.finishedAt = NSDate.date;
             record.status = removed == items.count ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
@@ -1320,18 +1391,19 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
                             relativePath:(NSString *)relative
 {
     WQMLongOperationBanner *banner = WQMLongOperationBanner.shared;
+    WQMBackupService *service = [WQMBackupService new];
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"BACKUP_PROGRESS_TITLE", @"正在备份")
                                                   status:WQML(@"PREPARING", @"准备中…")
-                                           cancelHandler:nil]) return;
+                                           cancelHandler:^{ [service cancel]; }]) return;
     WQMAppModel *app = _app;
     __weak typeof(self) weakSelf = self;
-    WQMBackupService *service = [WQMBackupService new];
     [service backupApp:app selection:descriptor reason:@"" progress:^(NSString *status) {
         [banner updateStatus:status];
     } completion:^(WQMBackupRecord *backup, NSError *error) {
         [banner hideWithCompletion:^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self) return;
+            if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) return;
             if (error != nil || !backup) {
                 [self presentMessage:WQML(@"BACKUP_FAILED_TITLE", @"备份失败")
                                 body:error.localizedDescription ?: WQML(@"LENS_UNREADABLE", @"无法读取这个目录")];
@@ -1420,6 +1492,23 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
             [self presentViewController:share animated:YES completion:nil];
         }]];
     }
+    NSDictionary<NSString *, id> *row = @{
+        WQChildNameKey: name,
+        WQChildBytesKey: @(item.bytes),
+        WQChildIsDirectoryKey: @(directory),
+    };
+    [actions addObject:[UIAction actionWithTitle:WQML(@"MOVE_TO", @"移动到…")
+                                           image:[UIImage systemImageNamed:@"arrow.forward.folder"]
+                                      identifier:nil
+                                         handler:^(__unused UIAction *action) {
+        [weakSelf startMoveCopy:WQMMoveCopyModeMove children:@[row]];
+    }]];
+    [actions addObject:[UIAction actionWithTitle:WQML(@"COPY_TO", @"复制到…")
+                                           image:[UIImage systemImageNamed:@"plus.square.on.square"]
+                                      identifier:nil
+                                         handler:^(__unused UIAction *action) {
+        [weakSelf startMoveCopy:WQMMoveCopyModeCopy children:@[row]];
+    }]];
     // Copy last, right before the destructive item: the menu reads as a task list.
     [actions addObject:[UIAction actionWithTitle:WQML(@"LENS_COPY_PATH", @"复制路径")
                                            image:[UIImage systemImageNamed:@"doc.on.doc"]
@@ -1473,7 +1562,30 @@ appsConfirmedClosed:(BOOL)appsConfirmedClosed
     }];
     delete.image = [UIImage systemImageNamed:@"trash"];
 
-    NSMutableArray<UIContextualAction *> *actions = [NSMutableArray arrayWithObject:delete];
+    UIContextualAction *moveTo = [UIContextualAction
+        contextualActionWithStyle:UIContextualActionStyleNormal
+                            title:WQML(@"MOVE_SHORT", @"移动")
+                          handler:^(__unused UIContextualAction *action,
+                                    __unused UIView *sourceView,
+                                    void (^completion)(BOOL)) {
+        completion(YES);
+        [weakSelf startMoveCopy:WQMMoveCopyModeMove children:@[child]];
+    }];
+    moveTo.image = [UIImage systemImageNamed:@"arrow.forward.folder"];
+    moveTo.backgroundColor = UIColor.systemIndigoColor;
+    UIContextualAction *copyTo = [UIContextualAction
+        contextualActionWithStyle:UIContextualActionStyleNormal
+                            title:WQML(@"COPY_SHORT", @"复制")
+                          handler:^(__unused UIContextualAction *action,
+                                    __unused UIView *sourceView,
+                                    void (^completion)(BOOL)) {
+        completion(YES);
+        [weakSelf startMoveCopy:WQMMoveCopyModeCopy children:@[child]];
+    }];
+    copyTo.image = [UIImage systemImageNamed:@"plus.square.on.square"];
+    copyTo.backgroundColor = UIColor.systemTealColor;
+
+    NSMutableArray<UIContextualAction *> *actions = [NSMutableArray arrayWithObjects:delete, moveTo, copyTo, nil];
     if (!directory) {
         UIContextualAction *share = [UIContextualAction
             contextualActionWithStyle:UIContextualActionStyleNormal

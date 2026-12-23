@@ -364,7 +364,7 @@
     unsigned long long bytes = 0;
     for (WQMAuditFile *file in selected) bytes += file.bytes;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:WQML(@"DUPLICATE_TRASH_CONFIRM_TITLE", @"移入回收站？")
-        message:[NSString stringWithFormat:WQML(@"DUPLICATE_TRASH_CONFIRM_MESSAGE", @"将把 %lu 个重复文件移入 WQManager 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 数据中还原。"),
+        message:[NSString stringWithFormat:WQML(@"DUPLICATE_TRASH_CONFIRM_MESSAGE", @"将把 %lu 个重复文件移入 {APP} 回收站，共 %@。请先关闭相关 App；之后可以在设置 → 数据中还原。"),
                  (unsigned long)selected.count, WQMFormatBytes(bytes)]
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
@@ -429,7 +429,7 @@
                                                           appName:recordAppName
                                                  bundleIdentifier:recordApp.bundleIdentifier ?: @""];
     record.scope = WQML(@"DUPLICATE_TITLE", @"重复文件");
-    record.safetyBackupPath = session;
+    record.trashSessionPaths = session.length ? @[session] : @[];
     [WQMOperationStore updateRecord:record];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -472,7 +472,7 @@
             record.bytes = movedBytes;
             record.finishedAt = NSDate.date;
             record.status = moved.count && !failures ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
-            if (!moved.count) record.safetyBackupPath = @"";
+            if (!moved.count) record.trashSessionPaths = @[];
             if (moved.count) {
                 record.message = [NSString stringWithFormat:WQML(@"DUPLICATE_HISTORY_MOVED", @"移入回收站 %lu 项"),
                                   (unsigned long)moved.count];

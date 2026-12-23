@@ -4,6 +4,7 @@
 #import <ImageIO/ImageIO.h>
 #import "WQMMigrationCardReader.h"
 #import "WQMMigrationTransfer.h"
+#import "WQMProjectLinks.h"
 #import "WQAccess.h"
 
 // The card reader is the only place a still image becomes a transfer code, so these
@@ -27,6 +28,7 @@ WQAppRunState wq_app_run_state(NSString *bundleID) { return WQAppRunStateNotRunn
 void wq_log(NSString *format, ...) { }
 BOOL wq_copy_contents_paced(NSString *source, NSString *destination, void (^consume)(void), NSString **reason) { return NO; }
 BOOL wq_copy_contents_paced_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), NSString **reason) { return NO; }
+BOOL wq_copy_contents_cancellable_excluding(NSString *source, NSString *destination, NSSet<NSString *> *excluded, void (^consume)(void), BOOL (^isCancelled)(void), NSString **reason) { return NO; }
 BOOL wq_copy_entry(NSString *source, NSString *destination, NSString **reason) { return NO; }
 BOOL wq_purge_contents(NSString *dir, unsigned long long *freed) { return NO; }
 
@@ -101,6 +103,23 @@ int main(void) { @autoreleasepool {
     NSString *code = [WQMMigrationCode codeWithDownloadURL:LocalLink() digest:kDigest transferKey:transferKey];
     Check(code.length > 0, @"the fixture link makes a transfer code");
     if (!code.length) { fprintf(stderr, "cannot continue without a code\n"); return 1; }
+
+    // Each app makes codes with its own scheme. HD Manager also reads codes made by WQManager;
+    // WQManager reads only its own. Run once without and once with HD_MANAGER defined.
+    Check([code hasPrefix:WQM_URL_SCHEME @"://receive?"] && [WQMMigrationCode hasReceivePrefix:code],
+          @"a code carries this app's own scheme");
+    NSString *fromWQ = [code stringByReplacingOccurrencesOfString:WQM_URL_SCHEME @"://" withString:@"wqmanager://"];
+    NSString *fromHD = [code stringByReplacingOccurrencesOfString:WQM_URL_SCHEME @"://" withString:@"hdmanager://"];
+#ifdef HD_MANAGER
+    Check([WQMMigrationCode parse:fromWQ] != nil && [WQMMigrationCode hasReceivePrefix:fromWQ] &&
+          [[WQMMigrationCardReader codeInImageData:PNGForText(fromWQ, 10)] isEqual:fromWQ],
+          @"HD Manager imports a code made by WQManager");
+#else
+    Check([WQMMigrationCode parse:fromHD] == nil && ![WQMMigrationCode hasReceivePrefix:fromHD] &&
+          [WQMMigrationCardReader codeInImageData:PNGForText(fromHD, 10)] == nil,
+          @"WQManager does not take a code made by HD Manager");
+#endif
+    (void)fromWQ; (void)fromHD;
 
     // A 0.7.0 code (no transfer key) is still found in a photo, so the receive screen can say
     // the sending phone needs an update instead of finding nothing.

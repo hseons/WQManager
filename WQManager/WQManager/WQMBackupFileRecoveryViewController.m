@@ -411,6 +411,13 @@ static NSString *WQMRecoverySymbol(NSString *path)
     _exportFile = file;
     _exportVersion = version;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[file] asCopy:YES];
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (documents.length && [NSFileManager.defaultManager createDirectoryAtPath:documents
+                                                    withIntermediateDirectories:YES
+                                                                     attributes:nil
+                                                                          error:NULL]) {
+        picker.directoryURL = [NSURL fileURLWithPath:documents isDirectory:YES];
+    }
     picker.delegate = self;
     [presenter presentViewController:picker animated:YES completion:nil];
 }

@@ -38,9 +38,13 @@
 #import "WQMSafetyPolicy.h"
 #import "WQMTheme.h"
 #import "WQAccess.h"
+#import "WQMAccessPresentation.h"
 #import "WQMDeviceStorage.h"
 #import "WQMSegmentBarView.h"
 #import "WQMAppRowCell.h"
+#import "WQMScanDiagnosticsReport.h"
+#import "WQMAccessDiagnostics.h"
+#import "WQLaunchServices.h"
 #import "WQMAppsSummaryView.h"
 
 static dispatch_queue_t WQMIndexSaveQueue(void)
@@ -163,6 +167,8 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     NSString *_query;
     NSString *_status;
     BOOL _statusStale;
+    // The last scan listed no app container at all: the empty state offers the diagnostics.
+    BOOL _enumerationFailed;
     WQScanCancellation *_scanCancellation;
     WQMBackupQueueViewController *_batchController;
     NSUInteger _scanGeneration;
@@ -251,9 +257,11 @@ static BOOL WQMUIHidesFixtureSpinner(void);
     [self updateListTitle];
     // The header is sized by hand in viewDidLayoutSubviews; its filter tokens
     // need rebuilding at a new text size.
-    [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
-                       withTarget:self
-                           action:@selector(contentSizeDidChange)];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class]
+                               withTarget:self
+                                   action:@selector(contentSizeDidChange)];
+    }
     [_summaryView setStorage:(WQMStorageSplit){0} fractions:@[] status:WQML(@"PREPARING_SCAN", @"准备扫描")
                     scanning:YES stale:NO];
     [self refreshDeviceStorage];
@@ -625,6 +633,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (result.cancelled) self->_apps = previousApps;
         self->_scanning = NO;
         self->_scanCancellation = nil;
+        self->_enumerationFailed = NO;
         if (result.apps.count && !result.cancelled) {
             self->_apps = result.apps;
             // Every icon ready on disk before another page needs it.
@@ -636,14 +645,21 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             dispatch_async(WQMIndexSaveQueue(), ^{ [WQMAppCache saveResult:result]; });
             [self updateRecentGrowthForApps:result.apps];
         } else if (self->_apps.count) {
-            self->_status = result.cancelled
-                ? WQML(@"APP_INDEX_UPDATE_CANCELLED", @"更新已取消，继续显示缓存索引")
-                : WQML(@"APP_INDEX_REFRESH_FAILED", @"刷新失败，继续显示上次索引");
-            self->_statusStale = YES;
+            self->_status = WQMCachedIndexStatus(result.cancelled, result.enumerationFailed, &self->_statusStale);
         } else {
             self->_apps = @[];
             self->_status = result.status;
             self->_statusStale = NO;
+            self->_enumerationFailed = result.enumerationFailed && !result.cancelled;
+#if DEBUG
+            // WQM_UI_SCAN_FAIL=copy: press Copy Diagnostics once, for screenshots and a pasteboard check.
+            const char *fail = getenv("WQM_UI_SCAN_FAIL");
+            if (self->_enumerationFailed && fail && strcmp(fail, "copy") == 0) {
+                __weak typeof(self) weakSelf = self;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{ [weakSelf copyScanDiagnostics]; });
+            }
+#endif
         }
         [self rebuildVisibleApps];
         [self updateSummary];
@@ -1097,7 +1113,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UIBarButtonItem *titleItem = [[UIBarButtonItem alloc] initWithCustomView:title];
-    titleItem.hidesSharedBackground = YES;
+    if (@available(iOS 26.0, *)) titleItem.hidesSharedBackground = YES;
     item.leftBarButtonItem = titleItem;
 
     // A clear bar over the plain page; the system's scroll edge effect keeps it
@@ -1116,10 +1132,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     _searchController.searchBar.searchTextField.accessibilityIdentifier = @"apps.search.field";
     item.searchController = _searchController;
     // Only a magnifier until it is tapped; it then opens in the bar itself.
-    item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
-    item.searchBarPlacementAllowsToolbarIntegration = NO;
-    UIBarButtonItem *search = item.searchBarPlacementBarButtonItem;
-    search.accessibilityIdentifier = @"apps.search";
+    UIBarButtonItem *search = nil;
+    if (@available(iOS 26.0, *)) {
+        item.preferredSearchBarPlacement = UINavigationItemSearchBarPlacementIntegratedButton;
+        item.searchBarPlacementAllowsToolbarIntegration = NO;
+        search = item.searchBarPlacementBarButtonItem;
+        search.accessibilityIdentifier = @"apps.search";
+    }
 
     _filterItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] menu:nil];
     _filterItem.accessibilityIdentifier = @"apps.filter";
@@ -1147,6 +1166,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         [UIAction actionWithTitle:WQML(@"APP_TOOL_SEARCH_FILES", @"搜文件") image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *action) { [weakSelf showGlobalSearch]; }],
         [UIAction actionWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") image:[UIImage systemImageNamed:@"square.stack.3d.up"] identifier:nil handler:^(UIAction *action) { [weakSelf showBackupQueue]; }],
         [UIAction actionWithTitle:WQML(@"APP_TOOL_SHARED_DATA", @"共享数据") image:[UIImage systemImageNamed:@"shippingbox"] identifier:nil handler:^(UIAction *action) { [weakSelf showContainers]; }],
+        [UIAction actionWithTitle:WQML(@"SCAN_DIAG_COPY", @"复制诊断信息") image:[UIImage systemImageNamed:@"doc.on.clipboard"] identifier:nil handler:^(UIAction *action) { [weakSelf copyScanDiagnostics]; }],
     ]];
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray new];
     if (_growthApp && _growthAmount > 0) {
@@ -1170,7 +1190,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (self && growthKey) {
             self->_seenGrowthKey = growthKey;
             [NSUserDefaults.standardUserDefaults setObject:growthKey forKey:kWQMSeenGrowthKey];
-            self->_toolsItem.badge = nil;
+            if (@available(iOS 26.0, *)) self->_toolsItem.badge = nil;
             self->_toolsItem.accessibilityValue = nil;
         }
         completion(@[]);
@@ -1186,12 +1206,14 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     // The dot comes back only for a growth not seen yet.
     if (!_seenGrowthKey) _seenGrowthKey = [NSUserDefaults.standardUserDefaults stringForKey:kWQMSeenGrowthKey] ?: @"";
     BOOL grew = growthKey && ![growthKey isEqualToString:_seenGrowthKey];
-    if (grew) {
-        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
-        dot.backgroundColor = UIColor.systemRedColor;
-        _toolsItem.badge = dot;
-    } else {
-        _toolsItem.badge = nil;
+    if (@available(iOS 26.0, *)) {
+        if (grew) {
+            UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+            dot.backgroundColor = UIColor.systemRedColor;
+            _toolsItem.badge = dot;
+        } else {
+            _toolsItem.badge = nil;
+        }
     }
     _toolsItem.accessibilityValue = grew ? WQML(@"APP_RECENT_GROWTH", @"最近变大") : nil;
 }
@@ -1276,12 +1298,14 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                                   : WQML(@"APP_FILTER_NONE", @"未筛选");
     // On: the funnel turns blue and carries a dot.
     _filterItem.tintColor = filtering ? WQMFilterTint() : nil;
-    if (filtering) {
-        UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
-        dot.backgroundColor = WQMFilterTint();
-        _filterItem.badge = dot;
-    } else {
-        _filterItem.badge = nil;
+    if (@available(iOS 26.0, *)) {
+        if (filtering) {
+            UIBarButtonItemBadge *dot = [UIBarButtonItemBadge indicatorBadge];
+            dot.backgroundColor = WQMFilterTint();
+            _filterItem.badge = dot;
+        } else {
+            _filterItem.badge = nil;
+        }
     }
 
     // Tokens for what is on, so nobody wonders why the list is short.
@@ -1337,6 +1361,104 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     _sourceFilter = WQMAppSourceFilterAll;
     WQMAppStoreSourceFilter(_sourceFilter);
     [self filtersDidChange];
+}
+
+#pragma mark - Scan diagnostics
+
+/// The redacted scan diagnostics on the pasteboard, for an issue report.
+- (void)copyScanDiagnostics
+{
+    NSDictionary *system = [WQMAccessDiagnostics environmentWithProtectedDataAvailable:
+                            UIApplication.sharedApplication.isProtectedDataAvailable];
+    NSMutableDictionary *environment = [NSMutableDictionary new];
+    for (NSString *key in @[@"OSVersion", @"OSBuild", @"Hardware", @"AppVersion", @"AppBuild",
+                            @"AppGroupEntitlementCount", @"UsableAppGroup"])
+        if (system[key]) environment[key] = system[key];
+#ifdef HD_MANAGER
+    [environment addEntriesFromDictionary:wq_display_names_diagnostics() ?: @{}];
+#endif
+#if DEBUG
+    environment[@"Configuration"] = @"Debug";
+#else
+    environment[@"Configuration"] = @"Release";
+#endif
+#ifndef HD_MANAGER
+    environment[@"AccessPatched"] = @(wq_worse_query_patched());
+#endif
+    environment[@"InstallLocation"] = [WQMScanDiagnosticsReport installLocationForBundlePath:NSBundle.mainBundle.bundlePath
+                                                                                 simulator:TARGET_OS_SIMULATOR];
+    // Step 5 from the same listing as the others, never a later read by another page.
+    NSDictionary<NSString *, id> *enumeration = wq_enumeration_report();
+    NSDictionary *databaseRead = [enumeration[@"databaseRead"] isKindOfClass:NSDictionary.class] ? enumeration[@"databaseRead"] : @{};
+    NSString *text = [WQMScanDiagnosticsReport textWithEnumeration:enumeration
+                                                   launchServices:databaseRead
+                                                      environment:environment
+                                                              now:NSDate.date
+                                                         timeZone:NSTimeZone.localTimeZone];
+    UIPasteboard.generalPasteboard.string = text;
+#if DEBUG
+    // Screenshot runs (WQM_UI_SCAN_FAIL) also print what was copied, to check it without the pasteboard.
+    if (getenv("WQM_UI_SCAN_FAIL")) fprintf(stderr, "[WQM scan diagnostics copied]\n%s", text.UTF8String ?: "");
+#endif
+    [WQMTheme notifyHaptic:UINotificationFeedbackTypeSuccess];
+    NSString *done = WQML(@"SCAN_DIAG_COPIED", @"已复制诊断信息");
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, done);
+    [self showToast:done];
+}
+
+/// A short note above the tab bar that fades away by itself.
+- (void)showToast:(NSString *)message
+{
+    UIView *host = self.tabBarController.view ?: self.navigationController.view ?: self.view;
+    [[host viewWithTag:0x57514d54] removeFromSuperview];
+    UIView *toast = [UIView new];
+    toast.tag = 0x57514d54;
+    toast.translatesAutoresizingMaskIntoConstraints = NO;
+    toast.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.95 green:0.95 blue:0.97 alpha:0.94]
+            : [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:0.92];
+    }];
+    toast.layer.cornerRadius = 20;
+    toast.layer.cornerCurve = kCACornerCurveContinuous;
+    toast.userInteractionEnabled = NO;
+    toast.isAccessibilityElement = NO;
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = message;
+    label.font = WQMScaledFont(14, UIFontWeightSemibold, UIFontTextStyleSubheadline, 20);
+    label.textColor = UIColor.systemBackgroundColor;
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentCenter;
+    [toast addSubview:label];
+    [host addSubview:toast];
+    UITabBar *tabBar = self.tabBarController.tabBar;
+    NSLayoutYAxisAnchor *bottom = tabBar && !tabBar.hidden && tabBar.window && [tabBar isDescendantOfView:host]
+        ? tabBar.topAnchor : host.safeAreaLayoutGuide.bottomAnchor;
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:18],
+        [label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-18],
+        [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:10],
+        [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-10],
+        [toast.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+        [toast.leadingAnchor constraintGreaterThanOrEqualToAnchor:host.leadingAnchor constant:32],
+        [toast.bottomAnchor constraintEqualToAnchor:bottom constant:-14],
+        [toast.heightAnchor constraintGreaterThanOrEqualToConstant:40],
+    ]];
+    toast.alpha = 0;
+    BOOL motion = !UIAccessibilityIsReduceMotionEnabled();
+    if (motion) toast.transform = CGAffineTransformMakeTranslation(0, 12);
+    [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        toast.alpha = 1;
+        toast.transform = CGAffineTransformIdentity;
+    } completion:nil];
+    __weak UIView *weakToast = toast;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *shown = weakToast;
+        if (!shown) return;
+        [UIView animateWithDuration:0.25 animations:^{ shown.alpha = 0; }
+                         completion:^(__unused BOOL finished) { [shown removeFromSuperview]; }];
+    });
 }
 
 - (void)clearFilters
@@ -1500,7 +1622,9 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             [cell configureEmptyFilteredCanClearFilters:self.hasActiveFilter];
         } else {
             cell.clearFiltersHandler = nil;
-            [cell configureEmptyScanning:_scanning status:_status];
+            __weak typeof(self) weakSelf = self;
+            cell.copyDiagnosticsHandler = ^{ [weakSelf copyScanDiagnostics]; };
+            [cell configureEmptyScanning:_scanning status:_status canCopyDiagnostics:_enumerationFailed];
         }
         return cell;
     }

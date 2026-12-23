@@ -33,6 +33,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *destinationPath;
 /// Phase and how far it is (0–1), on the main queue. Fractions only grow.
 @property (nonatomic, copy, nullable) void (^phaseHandler)(WQMBackupPhase phase, double fraction);
+/// Called on the main queue when a critical thermal wait pauses (`YES`) or resumes (`NO`) the backup.
+@property (nonatomic, copy, nullable) void (^thermalPauseHandler)(BOOL paused);
+@property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
+
+/// Cancels an in-flight backup before it is published, including while paused for thermal cooldown.
+- (void)cancel;
 
 - (void)backupApp:(WQMAppModel *)app
             scope:(NSInteger)scope

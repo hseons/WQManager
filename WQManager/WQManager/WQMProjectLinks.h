@@ -9,7 +9,17 @@
 #define WQMProjectLinks_h
 
 #define WQM_REPOSITORY_OWNER @"hseons"
+#ifdef HD_MANAGER
+/// 界面上显示的 App 名；文案里的 {APP} 由 WQMLanguageManager 换成它。
+#define WQM_APP_NAME @"HDmanager"
+#define WQM_REPOSITORY_NAME @"HDManager"
+/// 本 App 注册的 URL scheme；分享扩展回跳和迁移码都用它。
+#define WQM_URL_SCHEME @"hdmanager"
+#else
+#define WQM_APP_NAME @"WQManager"
 #define WQM_REPOSITORY_NAME @"WQManager"
+#define WQM_URL_SCHEME @"wqmanager"
+#endif
 #define WQM_REPOSITORY_SLUG WQM_REPOSITORY_OWNER @"/" WQM_REPOSITORY_NAME
 #define WQM_REPOSITORY_URL @"https://github.com/" WQM_REPOSITORY_SLUG
 #define WQM_REPOSITORY_RELEASES_URL WQM_REPOSITORY_URL @"/releases"

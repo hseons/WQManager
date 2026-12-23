@@ -1,0 +1,7 @@
+"SHARE_TITLE" = "{APP}";
+"SHARE_STARTING" = "Preparing to import into {APP}…";
+"SHARE_NO_FILE" = "No .wqbackup file found to import.";
+"SHARE_OPENING" = "Saved. Opening {APP}…";
+"SHARE_SAVED" = "Saved. If {APP} does not open, return to its Backups tab to continue importing.";
+"SHARE_MANUAL_OPENING" = "App Group is unavailable. Opening manual import…";
+"SHARE_MANUAL" = "App Group is unavailable. Open {APP} → Backups → Import to add the file manually.";

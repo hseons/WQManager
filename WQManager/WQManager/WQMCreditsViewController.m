@@ -1,3 +1,4 @@
+#import "WQMProjectLinks.h"
 #import "WQMCreditsViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMMarkdownRenderer.h"
@@ -92,7 +93,8 @@
 
 - (void)configureWithCredit:(WQMCredit *)credit
 {
-    self.avatarView.image = [UIImage imageNamed:credit.avatarName];
+    UIImage *avatar = credit.avatarName.length ? [UIImage imageNamed:credit.avatarName] : nil;
+    self.avatarView.image = avatar ?: [UIImage systemImageNamed:@"person.crop.circle.fill"];
     self.nameLabel.text = credit.name;
     self.projectLabel.text = credit.project;
     self.roleLabel.text = credit.role;
@@ -130,10 +132,12 @@
     textView.layer.borderWidth = 1;
     textView.layer.borderColor = WQMTheme.separatorColor.CGColor;
     // A CGColor is fixed when it is read: take it again when the appearance changes.
-    [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                          withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
-        view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
-    }];
+    if (@available(iOS 17.0, *)) {
+        [textView registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                  withHandler:^(UITextView *view, __unused UITraitCollection *previous) {
+                view.layer.borderColor = [WQMTheme.separatorColor resolvedColorWithTraitCollection:view.traitCollection].CGColor;
+            }];
+    }
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:textView];
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -170,12 +174,27 @@
     wqfiles.urlString = @"https://github.com/kolbicz/WQFiles";
     wqfiles.avatarName = @"AvatarKolbicz";
 
+#ifdef HD_MANAGER
+    WQMCredit *hotd0g = [WQMCredit new];
+    hotd0g.name = @"Simon Münch (lostfnm)";
+    hotd0g.project = @"hotd0g · GPL-3.0";
+    hotd0g.role = WQML(@"CREDITS_ROLE_HOTD0G", @"siriactionsd XPC 与 PhotosFileProvider 沙盒逃逸");
+    hotd0g.urlString = @"https://github.com/lostfnm/hotd0g";
+    hotd0g.avatarName = @"AvatarHotd0g";
+
+    WQMCredit *blobswap = [WQMCredit new];
+    blobswap.name = @"YangJiiii / rooootdev";
+    blobswap.project = @"blobswap · GPL-3.0";
+    blobswap.role = WQML(@"CREDITS_ROLE_BLOBSWAP", @"hotd0g 激活助手与跨 Bundle ID 的沙盒 Token 流程");
+    blobswap.urlString = @"https://github.com/YangJiiii/blobswap";
+#else
     WQMCredit *worseQuery = [WQMCredit new];
     worseQuery.name = @"Taj C (forcequit)";
     worseQuery.project = @"worse_query · GPL-3.0-or-later";
     worseQuery.role = WQML(@"CREDITS_ROLE_WORSE_QUERY", @"沙盒扩展技术，WQManager 容器访问层的基础");
     worseQuery.urlString = @"https://github.com/forcequitOS/worse_query";
     worseQuery.avatarName = @"AvatarForcequitOS";
+#endif
 
     WQMCredit *kamui = [WQMCredit new];
     kamui.name = @"murk-sus";
@@ -193,12 +212,16 @@
 
     WQMCredit *joihouse = [WQMCredit new];
     joihouse.name = @"JoiHouse";
-    joihouse.project = @"WQManager";
+    joihouse.project = WQM_REPOSITORY_NAME;
     joihouse.role = WQML(@"CREDITS_ROLE_JOIHOUSE", @"界面重做与日常维护");
     joihouse.urlString = @"https://github.com/JoiHouse";
     joihouse.avatarName = @"AvatarJoiHouse";
 
+#ifdef HD_MANAGER
+    self.sections = @[@[wqfiles, hotd0g, blobswap], @[kamui, gestaltx], @[joihouse]];
+#else
     self.sections = @[@[wqfiles, worseQuery], @[kamui, gestaltx], @[joihouse]];
+#endif
 
     _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     _tableView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -225,7 +248,7 @@
     intro.textColor = WQMTheme.textSecondaryColor;
     intro.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     intro.text = WQML(@"CREDITS_INTRO",
-                      @"WQManager 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。");
+                      @"{APP} 的容器访问层改编自以下开源项目。轻点项目卡片可打开项目主页。");
     CGFloat width = MAX(CGRectGetWidth(self.view.bounds) - 48, 0);
     CGSize fit = [intro sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
     intro.frame = CGRectMake(0, 0, width, fit.height + 24);

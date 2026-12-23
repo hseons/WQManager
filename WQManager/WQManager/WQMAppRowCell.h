@@ -17,7 +17,13 @@ FOUNDATION_EXPORT NSString *WQMAppsRowKey(WQMAppModel *app);
 
 /// `growth` is the size gained since the last comparable scan; 0 hides it.
 - (void)configureWithApp:(WQMAppModel *)app growth:(long long)growth;
+/// Runs when the user taps Copy Diagnostics in the scan-failed state.
+@property (nonatomic, copy, nullable) dispatch_block_t copyDiagnosticsHandler;
+
 - (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status;
+/// canCopyDiagnostics: the scan could not list any app; shows Copy Diagnostics
+/// and a line on what it holds (never while scanning).
+- (void)configureEmptyScanning:(BOOL)scanning status:(NSString *)status canCopyDiagnostics:(BOOL)canCopyDiagnostics;
 /// The no-match state. canClearFilters shows a Clear Filters button: only when
 /// the size or source filter is on, since clearing does not touch the search.
 - (void)configureEmptyFilteredCanClearFilters:(BOOL)canClearFilters;

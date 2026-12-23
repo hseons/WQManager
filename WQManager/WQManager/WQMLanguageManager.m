@@ -1,4 +1,5 @@
 #import "WQMLanguageManager.h"
+#import "WQMProjectLinks.h"
 
 NSNotificationName const WQMLanguageDidChangeNotification = @"WQMLanguageDidChangeNotification";
 static NSString *const kWQMLanguagePreference = @"WQManagerLanguage";
@@ -56,11 +57,18 @@ static NSString *const kWQMLanguagePreference = @"WQManagerLanguage";
     });
 }
 
+/// Text that names the app says {APP}; WQManager and HD Manager share the strings.
+static NSString *WQMWithAppName(NSString *text)
+{
+    if ([text rangeOfString:@"{APP}"].location == NSNotFound) return text;
+    return [text stringByReplacingOccurrencesOfString:@"{APP}" withString:WQM_APP_NAME];
+}
+
 - (NSString *)localizedStringForKey:(NSString *)key fallback:(NSString *)fallback
 {
-    if (!_localizationBundle) return fallback;
+    if (!_localizationBundle) return WQMWithAppName(fallback);
     NSString *value = [_localizationBundle localizedStringForKey:key value:fallback table:nil];
-    return value.length ? value : fallback;
+    return WQMWithAppName(value.length ? value : fallback);
 }
 
 /// A size is formatted for every row and on every frame of a counting figure:

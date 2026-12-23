@@ -180,9 +180,11 @@ static UIImage *WQMBubbleGrainImage(void)
         self.layer.shadowOpacity = 0.24f;
         self.layer.shadowRadius = 14.0;
         self.layer.shadowOffset = CGSizeMake(0, 8);
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withTarget:self
-                               action:@selector(updateAppearance)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                       withTarget:self
+                                           action:@selector(updateAppearance)];
+        }
     }
     return self;
 }
@@ -576,9 +578,11 @@ static UIImage *WQMBubbleGrainImage(void)
         _bubbles = [NSMutableArray new];
         self.backgroundColor = UIColor.clearColor;
         self.isAccessibilityElement = NO;
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
-                           withTarget:self
-                               action:@selector(updateBubbleTints)];
+        if (@available(iOS 17.0, *)) {
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class]
+                                       withTarget:self
+                                           action:@selector(updateBubbleTints)];
+        }
     }
     return self;
 }

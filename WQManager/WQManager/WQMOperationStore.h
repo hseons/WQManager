@@ -20,6 +20,14 @@ typedef NS_ENUM(NSInteger, WQMOperationKind) {
     WQMOperationKindCleanCache,
     WQMOperationKindDeleteFiles,
     WQMOperationKindRestoreFiles,
+    /// Space Lens "Move to…": items of one app's container into a folder of the same or another app.
+    WQMOperationKindMoveFiles,
+    /// Space Lens "Copy to…".
+    WQMOperationKindCopyFiles,
+    /// WQManager itself quit unexpectedly last time: the crash report, recorded at the
+    /// next launch (WQMCrashRecorder). Not an operation on an app. A value of its own,
+    /// apart from the operations that follow RestoreFiles (records keep the number).
+    WQMOperationKindCrash = 100,
 };
 
 typedef NS_ENUM(NSInteger, WQMOperationStatus) {
@@ -51,7 +59,14 @@ FOUNDATION_EXPORT BOOL WQMOperationWritesContainer(WQMOperationKind kind);
 @property (nonatomic, copy) NSString *errorMessage;
 @property (nonatomic, copy) NSString *backupPath;
 @property (nonatomic, copy) NSString *safetyBackupPath;
+/// Space Lens recycle bin sessions created by delete, move or copy replacements.
+/// Kept distinct from `safetyBackupPath` (pre-restore safety backups).
+@property (nonatomic, copy) NSArray<NSString *> *trashSessionPaths;
 @property (nonatomic, copy) NSString *journalPath;
+/// The other app a move or copy wrote into; empty for every other operation
+/// and when it stayed inside one app.
+@property (nonatomic, copy) NSString *targetAppName;
+@property (nonatomic, copy) NSString *targetBundleIdentifier;
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic, strong) NSDate *startedAt;
 @property (nonatomic, strong, nullable) NSDate *finishedAt;
@@ -67,6 +82,11 @@ FOUNDATION_EXPORT BOOL WQMOperationWritesContainer(WQMOperationKind kind);
                                appName:(NSString *)appName
                       bundleIdentifier:(NSString *)bundleIdentifier;
 + (void)updateRecord:(WQMOperationRecord *)record;
+/// Updates `record` and returns whether it was durably written to disk.
++ (BOOL)updateRecord:(WQMOperationRecord *)record error:(NSError * _Nullable * _Nullable)error;
+/// Persists a finished operation atomically: only added to in-memory history after disk write
+/// succeeds. For WQMOperationKindCrash, deduplicates identical crash reports already on disk.
++ (BOOL)recordCompletedOperation:(WQMOperationRecord *)record error:(NSError * _Nullable * _Nullable)error;
 + (NSArray<WQMOperationRecord *> *)allOperations;
 /// 仅删除已结束的历史记录，保留备份、回收站文件和恢复日志；写入失败时保留原记录。
 + (BOOL)removeRecordWithIdentifier:(NSString *)identifier error:(NSError * _Nullable * _Nullable)error;

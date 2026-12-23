@@ -176,7 +176,7 @@ typedef NS_ENUM(NSInteger, WQMBackupStorageSection) {
         content.secondaryTextProperties.color = WQMTheme.textSecondaryColor;
         content.text = WQML(@"BACKUP_STORAGE_LIBRARY", @"备份库");
         content.secondaryText = WQMBackupStorage.showsInFiles
-            ? WQML(@"BACKUP_STORAGE_PATH_VISIBLE", @"文件 › 我的 iPhone › WQManager › WQManager Backups")
+            ? WQML(@"BACKUP_STORAGE_PATH_VISIBLE", @"文件 › 我的 iPhone › {APP} › WQManager Backups")
             : WQML(@"BACKUP_STORAGE_PATH_HIDDEN", @"App 内部 › Backups");
         UILabel *summary = [UILabel new];
         summary.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
@@ -262,7 +262,7 @@ typedef NS_ENUM(NSInteger, WQMBackupStorageSection) {
     if (!done) {
         [toggle setOn:!on animated:YES];
         NSString *message = error.code == WQMBackupStorageErrorVisibleFolderExists
-            ? WQML(@"BACKUP_STORAGE_ERROR_EXISTS", @"“文件”App 的 WQManager 中已有名为 WQManager Backups 的文件夹，请先移走或改名。")
+            ? WQML(@"BACKUP_STORAGE_ERROR_EXISTS", @"“文件”App 的 {APP} 中已有名为 WQManager Backups 的文件夹，请先移走或改名。")
             : [NSString stringWithFormat:WQML(@"BACKUP_STORAGE_ERROR_FAILED", @"没有切换成功：%@"),
                [error.userInfo[NSUnderlyingErrorKey] localizedDescription] ?: @""];
         [WQMAlertPresenter presentAlertWithTitle:WQML(@"BACKUP_STORAGE_ERROR_TITLE", @"无法切换") message:message];
