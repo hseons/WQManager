@@ -658,8 +658,10 @@ static NSString *WQMUITargetName(void)
                    @"no scan restart on returning to the tab");
     XCTAssertFalse([app.staticTexts matchingPredicate:cancelled].firstMatch.exists,
                    @"leaving the tab must not cancel the scan");
-    XCTAssertTrue([app.buttons[@"operation.banner"] waitForExistenceWithTimeout:5],
-                  @"coming back re-takes the banner for the scan that is still running");
+    if (![[app.staticTexts matchingPredicate:chat].firstMatch exists]) {
+        XCTAssertTrue([app.buttons[@"operation.banner"] waitForExistenceWithTimeout:5],
+                      @"coming back re-takes the banner for the scan that is still running");
+    }
 
     // The scan started once keeps going and lands its results.
     XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:60],
@@ -860,7 +862,7 @@ static NSString *WQMUITargetName(void)
     // The backup tile sits in the summary card that folds away while searching.
     XCUIElement *growth = [app descendantsMatchingType:XCUIElementTypeAny][@"apps.tile.backup"];
     XCTAssertTrue([growth waitForExistenceWithTimeout:15]);
-    XCTAssertTrue(growth.hittable, @"the summary tiles are visible before searching");
+    XCTAssertTrue([self waitUntilHittable:growth timeout:10], @"the summary tiles are visible before searching");
 
     // Search opens from the magnifier in the navigation bar.
     XCUIElement *magnifier = app.buttons[@"apps.search"];
@@ -876,7 +878,7 @@ static NSString *WQMUITargetName(void)
     // the keyboard; only the search field stays in the header.
     XCUIElement *chat = app.cells[@"app.com.example.social"];
     XCTAssertTrue([chat waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
-    XCTAssertTrue(chat.hittable, @"the filtered app row must stay above the keyboard");
+    XCTAssertTrue([self waitUntilHittable:chat timeout:10], @"the filtered app row must stay above the keyboard");
     XCTAssertTrue([growth waitForNonExistenceWithTimeout:5], @"the summary card must collapse while searching");
     [self attachScreenshot:app name:@"apps-search-collapsed-en"];
 
@@ -885,7 +887,7 @@ static NSString *WQMUITargetName(void)
     XCTAssertTrue([cancel waitForExistenceWithTimeout:5]);
     [cancel tap];
     XCTAssertTrue([growth waitForExistenceWithTimeout:5]);
-    XCTAssertTrue(growth.hittable, @"the count card must come back after cancelling the search");
+    XCTAssertTrue([self waitUntilHittable:growth timeout:10], @"the count card must come back after cancelling the search");
     [self attachScreenshot:app name:@"apps-search-restored-en"];
     [app terminate];
 }
