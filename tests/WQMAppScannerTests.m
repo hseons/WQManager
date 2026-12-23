@@ -26,6 +26,7 @@ BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepr
 NSString *wq_container_label(NSString *path) { return labelsValid ? [@"com.fixture." stringByAppendingString:path.lastPathComponent] : @"com.fixture.changed"; }
 BOOL wq_display_names_loaded(void) { return YES; }
 void wq_load_display_names(void) { }
+void wq_display_names_reset_miss(void) { }
 NSString *wq_display_name(NSString *bundle) { return bundle; }
 BOOL wq_full_scan_was_declined(void) { return NO; }
 static BOOL systemPatched;
