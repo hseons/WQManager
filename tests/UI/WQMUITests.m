@@ -612,7 +612,10 @@ static NSString *WQMUITargetName(void)
 - (void)testAppsScanSurvivesTabSwitch
 {
     XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:WQMUITargetBundle()];
-    app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_SLOW_SCAN":@"25",
+    // A slow CI runner can spend 30+ seconds setting up the automation
+    // session after launch. Keep the fixture scan running well past that,
+    // otherwise it finishes before the test can switch tabs mid-scan.
+    app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_SLOW_SCAN":@"90",
                               @"WQM_UI_SCAN_TAG":@"1", @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-12-02-v2",
                             @"-WQManagerLanguage", @"zh-Hans"];
@@ -664,7 +667,7 @@ static NSString *WQMUITargetName(void)
     }
 
     // The scan started once keeps going and lands its results.
-    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:60],
+    XCTAssertTrue([[app.staticTexts matchingPredicate:chat].firstMatch waitForExistenceWithTimeout:90],
                   @"the scan started once must finish and fill the list");
     [app terminate];
 }
