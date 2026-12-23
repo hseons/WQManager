@@ -8,8 +8,8 @@
 #import <sys/stat.h>
 static NSArray<NSString *> *paths;
 static dispatch_semaphore_t deferredGate;
-static NSUInteger failures, drops, measured, borrows;
-static _Atomic NSUInteger quickMeasured;
+static NSUInteger failures;
+static _Atomic NSUInteger quickMeasured, drops, measured, borrows;
 static BOOL labelsValid = YES;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
 static BOOL Wait(BOOL (^condition)(void)) { NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5]; while (!condition() && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; return condition(); }
@@ -24,9 +24,9 @@ BOOL wq_grant_acquire(NSString *path) { borrows++; return !grantsRefused; }
 void wq_grant_release(NSString *path) { drops++; }
 BOOL wq_stat(NSString *path, struct stat *st) { return lstat(path.fileSystemRepresentation, st) == 0; }
 NSString *wq_container_label(NSString *path) { return labelsValid ? [@"com.fixture." stringByAppendingString:path.lastPathComponent] : @"com.fixture.changed"; }
-BOOL wq_display_names_loaded(void) { return YES; }
+BOOL wq_display_names_loaded(void) { return NO; }
 void wq_load_display_names(void) { }
-void wq_display_names_reset_miss(void) { }
+void wq_display_names_reset_miss(void) { Check(NO, @"ordinary scans must not clear the daily miss cache"); }
 NSString *wq_display_name(NSString *bundle) { return bundle; }
 BOOL wq_full_scan_was_declined(void) { return NO; }
 static BOOL systemPatched;

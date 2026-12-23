@@ -202,7 +202,10 @@ static NSString *wq_find_ls_store(BOOL *searched)
         // HDManager lists app containers directly and never runs the container
         // scan that remembers lsd's store, so find it among the newest object
         // ids here. The store is rewritten on every app install/update.
-        NSString *found = wq_locate_ls_store();
+        BOOL completed = NO;
+        NSString *found = wq_locate_ls_store(&completed);
+        // A candidate we could not read is not evidence of absence.
+        if (searched) *searched = completed && !found.length;
         gLSLastLocate = found.length ? found.lastPathComponent : @"none";
         if (found.length) {
             wq_ls_consider_candidate(found, &bestPath, &best, seen);
@@ -213,16 +216,7 @@ static NSString *wq_find_ls_store(BOOL *searched)
         gLSStoreSource = @"cached";
     }
 
-    // Listing the daemon containers is a full id scan (minutes, and it asks
-    // first); the database is found by the container scan among the newest
-    // ids and remembered, so names only use the remembered location.
-    if (!wq_ls_test_daemon_search) {
-        // A search that ran and found nothing counts as searched: reporting
-        // it as "not searched" repeated the whole search every 32 seconds on
-        // a device that has no readable store (iOS 15).
-        if (searched) *searched = bestPath != nil;
-        return bestPath;
-    }
+    if (!wq_ls_test_daemon_search) return bestPath;
     NSArray *daemons = wq_enumerate(@"/private/var/mobile/Containers/Data/InternalDaemon", 0, nil, nil);
     if (daemons && searched) *searched = YES;
     if (daemons) {
@@ -1233,12 +1227,13 @@ static void wq_ls_clear_snapshot_if_changed(BOOL changed)
     gLSLoaded = NO;
 }
 
-static void wq_ls_note_failure(NSTimeInterval now, NSString *reason)
+static void wq_ls_note_failure(NSString *reason)
 {
     gLSFailureCount = MIN(gLSFailureCount + 1, (NSUInteger)6);
     NSUInteger shift = gLSFailureCount > 1 ? gLSFailureCount - 1 : 0;
     NSTimeInterval delay = (NSTimeInterval)(1u << MIN(shift, (NSUInteger)5));
-    gLSNextRetryAt = now + delay;
+    // The lookup itself may take longer than the initial retry interval.
+    gLSNextRetryAt = NSDate.date.timeIntervalSinceReferenceDate + delay;
     if (reason) wq_log(@"names: %@; retrying in %.0f s", reason, delay);
 }
 
@@ -1458,12 +1453,13 @@ static void wq_load_ls_names_locked(void)
         wq_ls_clear_snapshot_if_changed(currentChanged);
         if (!hadLocation && searched) {
             // Never found, after a complete search: wait a day (or a refresh).
-            [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:kWQLSMissKey];
-            gLSNextRetryAt = now + kWQLSMissRetry;
+            NSDate *miss = NSDate.date;
+            [NSUserDefaults.standardUserDefaults setObject:miss forKey:kWQLSMissKey];
+            gLSNextRetryAt = miss.timeIntervalSinceReferenceDate + kWQLSMissRetry;
             wq_log(@"names: LaunchServices database not found; searching again in a day or on refresh");
         } else {
             // A known database that's briefly unreadable, or a scan that failed.
-            wq_ls_note_failure(now, @"LaunchServices database not found");
+            wq_ls_note_failure(@"LaunchServices database not found");
         }
         return;
     }
@@ -1473,7 +1469,7 @@ static void wq_load_ls_names_locked(void)
     if (!wq_ls_candidate_info(path, &before)) {
         gLSOutcome = @"candidate-invalid";
         wq_ls_clear_snapshot_if_changed(currentChanged);
-        wq_ls_note_failure(now, wq_ls_error(path, @"candidate is no longer valid"));
+        wq_ls_note_failure(wq_ls_error(path, @"candidate is no longer valid"));
         return;
     }
     NSDictionary *beforeSignature = wq_ls_signature(&before);
@@ -1493,7 +1489,7 @@ static void wq_load_ls_names_locked(void)
     if (!data) {
         gLSOutcome = @"read-failed";
         wq_ls_clear_snapshot_if_changed(snapshotChanged);
-        wq_ls_note_failure(now, wq_ls_error(path, error));
+        wq_ls_note_failure(wq_ls_error(path, error));
         return;
     }
 
@@ -1501,7 +1497,7 @@ static void wq_load_ls_names_locked(void)
     if (!wq_parse_ls_store(data, &display, &bundleName, &containers, &bundlePaths)) {
         gLSOutcome = @"parse-failed";
         wq_ls_clear_snapshot_if_changed(snapshotChanged);
-        wq_ls_note_failure(now, wq_ls_error(path, @"store rejected by bounded parser"));
+        wq_ls_note_failure(wq_ls_error(path, @"store rejected by bounded parser"));
         return;
     }
     wq_ls_publish_locked(path, &before, display, bundleName, containers, bundlePaths, wq_ls_all_paths(data, containers),

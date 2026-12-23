@@ -1626,13 +1626,17 @@ static NSString *wq_scan_for_ls_store(fsid_t fsid, int64_t maxInode, qos_class_t
     return found;
 }
 
-NSString *wq_locate_ls_store(void)
+NSString *wq_locate_ls_store(BOOL *completed)
 {
+    *completed = NO;
     struct statfs sfs = {0};
     if (statfs("/private/var/mobile", &sfs) != 0 && statfs("/private/var", &sfs) != 0) return nil;
     int64_t maxInode = wq_volume_max_inode(sfs.f_fsid, NULL);
     if (maxInode <= 0) return nil;
-    return wq_scan_for_ls_store(sfs.f_fsid, maxInode, QOS_CLASS_USER_INITIATED, nil, NULL, NULL);
+    BOOL timedOut = NO;
+    NSString *path = wq_scan_for_ls_store(sfs.f_fsid, maxInode, QOS_CLASS_USER_INITIATED, nil, NULL, &timedOut);
+    *completed = !timedOut;
+    return path;
 }
 
 // The LaunchServices database keeps containers of earlier installs that no

@@ -189,7 +189,8 @@ NSDictionary<NSString *, NSString *> *_Nullable wq_app_group_container_map(void)
 NSArray<NSString *> *_Nullable wq_internal_daemon_containers(void);
 /// Finds the LaunchServices database by scanning the newest volume object ids.
 /// Works where the daemon container's Caches folder cannot be listed.
-NSString *_Nullable wq_locate_ls_store(void);
+/// completed is NO when the search timed out or could not start.
+NSString *_Nullable wq_locate_ls_store(BOOL *completed);
 
 // Best-effort check through FrontBoardServices. Returns 0 when the private API
 // is unavailable, so callers must treat 0 as "unknown", not "not running".
