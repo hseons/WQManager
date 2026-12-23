@@ -3,7 +3,7 @@
 <p align="center"><img src="../images/icon.png" width="120" alt="HDmanager icon"></p>
 
 <p align="center">
-  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.2 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
+  <a href="https://github.com/hseons/HDManager/releases/latest"><img src="images/readme-badges.svg" width="760" alt="version 0.7.3 · iOS 16.0+ · Objective-C / UIKit · GPLv3"></a>
 </p>
 
 <p align="center"><strong>An open-source iOS app data manager, backup tool and per-app cache cleaner for iOS 16.0 and later, powered by hotd0g.</strong></p>

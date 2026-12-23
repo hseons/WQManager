@@ -151,6 +151,21 @@ static BOOL WQMRestoreAllowedPart(NSString *part)
     return [WQMBackupSelection isAllowedPath:part];
 }
 
+static int WQMRestoreOpenDirectory(NSString *path)
+{
+    int fd = WQOpenDirectoryNoLinks(path);
+    if (fd < 0 && (errno == EACCES || errno == EPERM) && wq_grant(path)) fd = WQOpenDirectoryNoLinks(path);
+    return fd;
+}
+
+static BOOL WQMRestoreStat(NSString *path, struct stat *info)
+{
+    if (wq_stat(path, info)) return YES;
+    if (errno != EACCES && errno != EPERM) return NO;
+    if (!wq_grant(path)) return NO;
+    return wq_stat(path, info);
+}
+
 /// Names directly under `part` the backup left out on purpose (a quick backup's
 /// Library/Caches): the app's current data is compared with the backup without them,
 /// or a quick backup would never match the app it came from.
@@ -169,18 +184,22 @@ static NSSet<NSString *> *WQMRestoreExcludedNames(NSArray<NSString *> *excludedP
 
 static BOOL WQMRestoreValidateApp(WQMAppModel *app, BOOL readOnly, NSString **reason)
 {
-    if (!WQAppsSupportBundleIDValid(app.bundleIdentifier) ||
-        !app.accessAvailable || !app.identityKnown) {
+    if (!WQAppsSupportBundleIDValid(app.bundleIdentifier)) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_TARGET_INVALID",
                                    @"目标 App 缺少有效 Bundle ID、访问权限或容器身份");
         return NO;
     }
     struct stat current = {0};
-    if (!wq_stat(app.containerPath, &current) || !S_ISDIR(current.st_mode) ||
-        current.st_dev != app.containerDevice || current.st_ino != app.containerInode) {
+    if (!WQMRestoreStat(app.containerPath, &current) || !S_ISDIR(current.st_mode) ||
+        (app.identityKnown && (current.st_dev != app.containerDevice || current.st_ino != app.containerInode))) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_CONTAINER_CHANGED",
                                    @"目标 App 容器在扫描后发生变化");
         return NO;
+    }
+    if (!app.identityKnown) {
+        app.containerDevice = current.st_dev;
+        app.containerInode = current.st_ino;
+        app.identityKnown = YES;
     }
     NSString *label = wq_container_label(app.containerPath);
     if (![label isEqualToString:app.bundleIdentifier]) {
@@ -339,8 +358,8 @@ static BOOL WQMRestoreTargetMatchesBackupMetadata(NSString *container,
         if ([backup.parts containsObject:part]) continue;
         NSString *target = [container stringByAppendingPathComponent:part];
         struct stat st = {0};
-        if (!wq_stat(target, &st)) continue;
-        NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+        if (!WQMRestoreStat(target, &st)) continue;
+        NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
         if (!children || children.count) {
             if (reason) *reason = [NSString stringWithFormat:
                 WQML(@"RESTORE_ERROR_TARGET_NEW_CONTENT_AFTER_SAFETY",
@@ -390,13 +409,16 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
         }
         NSString *target = [container stringByAppendingPathComponent:part];
         int parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
+        if (parentFD < 0 && (errno == EACCES || errno == EPERM) &&
+            wq_grant(target.stringByDeletingLastPathComponent))
+            parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
         if (parentFD < 0 && errno != ENOENT) {
             if (reason) *reason = WQML(@"RESTORE_SELECTION_LINK", @"恢复目录的父路径含链接或不可访问。");
             return NO;
         }
         if (parentFD >= 0) close(parentFD);
         struct stat current = {0};
-        if (wq_stat(target, &current) && !S_ISDIR(current.st_mode)) {
+        if (WQMRestoreStat(target, &current) && !S_ISDIR(current.st_mode)) {
             if (reason) *reason = [NSString stringWithFormat:
                                    WQML(@"RESTORE_ERROR_TARGET_NOT_DIRECTORY",
                                         @"目标 %@ 不是目录"), part];
@@ -445,7 +467,7 @@ static BOOL WQMRestoreApply(NSString *container, NSArray<NSString *> *requestedP
             struct stat st = {0};
             if (wq_stat(target, &st)) {
                 NSError *listError = nil;
-                NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:&listError];
+                NSArray *children = WQAppsSupportContentsOfDirectory(target, &listError);
                 if (!children || children.count) {
                     if (reason) *reason = [NSString stringWithFormat:
                                            WQML(@"RESTORE_ERROR_TARGET_NOT_EMPTY",
@@ -484,8 +506,8 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
             }
         } else {
             struct stat st = {0};
-            if (wq_stat(target, &st)) {
-                NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+            if (WQMRestoreStat(target, &st)) {
+                NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
                 if (!children || children.count) {
                     if (reason) *reason = [NSString stringWithFormat:
                                            WQML(@"RESTORE_ERROR_TARGET_NEW_CONTENT_AFTER_SAFETY",
@@ -893,7 +915,7 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                 if (inspection.cancelled) return;
                 WQMRestorePartImpact impact = WQMRestorePartImpactUnknown;
                 NSString *target = [app.containerPath stringByAppendingPathComponent:part];
-                int parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
+                int parentFD = WQMRestoreOpenDirectory(target.stringByDeletingLastPathComponent);
                 if (parentFD < 0 && errno != ENOENT) {
                     impacts[part] = @(impact);
                     continue;
@@ -912,10 +934,10 @@ static void WQMRestoreFinishCommittedJournals(WQMLoadController *load, void (^re
                     }
                 } else {
                     struct stat current = {0};
-                    if (lstat(target.fileSystemRepresentation, &current) != 0) {
+                    if (WQAppsSupportLstatWithGrant(target, &current) != 0) {
                         if (errno == ENOENT) impact = WQMRestorePartImpactEmpty;
                     } else if (S_ISDIR(current.st_mode)) {
-                        NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+                        NSArray *children = WQAppsSupportContentsOfDirectory(target, nil);
                         if (children) impact = children.count ? WQMRestorePartImpactClear : WQMRestorePartImpactEmpty;
                     }
                 }
@@ -1473,7 +1495,7 @@ targetConfirmedClosed:(BOOL)targetConfirmedClosed
             return;
         }
         struct stat current = {0};
-        if (!wq_stat(container, &current) || !S_ISDIR(current.st_mode) ||
+        if (!WQMRestoreStat(container, &current) || !S_ISDIR(current.st_mode) ||
             current.st_dev != [active[@"Device"] intValue] ||
             current.st_ino != [active[@"Inode"] unsignedLongLongValue]) {
             finish(NO, WQML(@"RECOVERY_ERROR_CONTAINER_CHANGED",

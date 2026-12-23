@@ -531,6 +531,15 @@ BOOL wq_grant(NSString *path)
     return wq_grant_with_diagnostics(path, NULL, NULL);
 }
 
+// Optional hook used by the shared tree helpers in WQAppsSupport.h. The
+// helpers are also compiled into the macOS fixtures, where WQAccess.m is not
+// linked; dlsym keeps that build valid without changing their signatures.
+__attribute__((used, visibility("default")))
+BOOL WQAppsSupportRequestAccess(NSString *path)
+{
+    return path.length ? wq_grant(path) : NO;
+}
+
 #ifdef HD_MANAGER
 // hotd0g is the preferred backend in the HDManager target. Every grant is one
 // bookmark resolve against siriactionsd.
