@@ -24,6 +24,8 @@
     BOOL _working;
     WQMFlowBar *_bar;
     UILabel *_line;
+    NSURL *_sourceURL;
+    BOOL _ownsSource;
 #if DEBUG
     NSString *_debugPage;
 #endif
@@ -67,6 +69,18 @@
 #endif
 }
 
+- (void)cleanupPreparedSource
+{
+    if (_ownsSource && _sourceURL) [NSFileManager.defaultManager removeItemAtURL:_sourceURL error:nil];
+    _sourceURL = nil;
+    _ownsSource = NO;
+}
+
+- (void)dealloc
+{
+    [self cleanupPreparedSource];
+}
+
 - (void)closeTapped
 {
     if (_working) return;
@@ -74,6 +88,7 @@
     void (^completion)(WQMBackupRecord *) = _completion;
     _completion = nil;
     WQMBackupRecord *imported = _imported;
+    [self cleanupPreparedSource];
     [self dismissViewControllerAnimated:YES completion:^{ if (completion) completion(imported); }];
 }
 
@@ -81,6 +96,7 @@
 {
     void (^completion)(WQMBackupRecord *) = _completion;
     _completion = nil;
+    [self cleanupPreparedSource];
     if (completion) completion(_imported);
 }
 
@@ -117,9 +133,27 @@
 {
     if (_working || !_fields.acceptable) return;
     [self setBusy:YES];
-    NSString *password = _fields.password;
-    NSURL *url = _url;
     __weak typeof(self) weakSelf = self;
+    if (!_sourceURL) {
+        [WQMBackupArchiveService prepareImportSourceAtURL:_url completion:^(NSURL *source, BOOL temporary, NSError *error) {
+            typeof(self) self = weakSelf;
+            if (!self) {
+                if (temporary && source) [NSFileManager.defaultManager removeItemAtURL:source error:nil];
+                return;
+            }
+            [self setBusy:NO];
+            if (error || !source) {
+                [self->_fields showError:[WQMSealedPackage messageForError:error]];
+                return;
+            }
+            self->_sourceURL = source;
+            self->_ownsSource = temporary;
+            [self check];
+        }];
+        return;
+    }
+    NSString *password = _fields.password;
+    NSURL *url = _sourceURL;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = [WQMBackupArchiveService checkSealedPassword:password forURL:url];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -170,7 +204,7 @@
     [self showRunning];
     __weak typeof(self) weakSelf = self;
     __block CFAbsoluteTime shown = 0;
-    [[WQMBackupArchiveService new] importSealedBackupAtURL:_url password:password deviceKey:key keyVersion:version
+    [[WQMBackupArchiveService new] importSealedBackupAtURL:(_sourceURL ?: _url) password:password deviceKey:key keyVersion:version
                                                   progress:^(double fraction) {
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         if (now - shown < 0.1 && fraction < 1) return;

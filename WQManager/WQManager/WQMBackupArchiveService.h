@@ -32,6 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// A file to import that is sealed with a password (asks for it), rather than a plain backup.
 + (BOOL)isSealedPackageAtURL:(NSURL *)url;
 
+/// A chosen backup may be a legacy backup directory or a single-file .wqbackup archive.
+/// A single-file archive is unpacked once into a temporary directory; the caller owns that
+/// directory and must delete it. A directory is returned as is (temporary NO).
++ (void)prepareImportSourceAtURL:(NSURL *)url
+                      completion:(void (^)(NSURL *_Nullable source, BOOL temporary, NSError *_Nullable error))completion;
+
 /// Whether `password` opens the package (about half a second; off the main thread): nil when it
 /// does, else a WQMSealedPackage error (WrongPassword, Invalid). Nothing is copied or kept.
 + (nullable NSError *)checkSealedPassword:(NSString *)password forURL:(NSURL *)url;

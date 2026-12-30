@@ -930,9 +930,13 @@ int main(int argc, char **argv) { @autoreleasepool {
                                completion:^(NSURL *url, NSError *error) { exportURL = url; sealedError = error; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && exportURL && [WQMBackupArchiveService isSealedPackageAtURL:exportURL],
           [NSString stringWithFormat:@"a plain backup exports sealed with a password (%@)", sealedError]);
-    NSArray *exportWraps = exportURL ? [WQMEncryptedBackup headerAtPath:exportURL.path][@"KeyWraps"] : nil;
+    NSURL *exportDir = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"ExportUnpacked.wqbackup"] isDirectory:YES];
+    BOOL unpackedExport = exportURL && [WQMMigrationArchive unpackBackupFile:exportURL toNewDirectory:exportDir
+                                                                 cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+    Check(unpackedExport, @"the sealed export is a single-file archive that unpacks");
+    NSArray *exportWraps = unpackedExport ? [WQMEncryptedBackup headerAtPath:exportDir.path][@"KeyWraps"] : nil;
     Check(exportWraps.count == 1 && [exportWraps.firstObject[@"Kind"] isEqual:@"password"] &&
-          ![NSFileManager.defaultManager fileExistsAtPath:[exportURL.path stringByAppendingPathComponent:@"manifest.plist"]],
+          ![NSFileManager.defaultManager fileExistsAtPath:[exportDir.path stringByAppendingPathComponent:@"manifest.plist"]],
           @"the package holds only the password's wrap and no plaintext manifest");
     NSMutableData *importKey = [WQMKeyStore deviceKeyCreatingIfNeeded:YES context:nil error:nil];
     NSUInteger beforeImport = WQMBackupStore.allBackups.count;
@@ -963,10 +967,13 @@ int main(int argc, char **argv) { @autoreleasepool {
                                completion:^(NSURL *url, NSError *error) { againURL = url; sealedError = error; finished = YES; }];
     Wait(^BOOL{ return finished; });
     again = againURL;
-    NSDictionary *againWrap = again ? [[WQMEncryptedBackup headerAtPath:again.path][@"KeyWraps"] firstObject] : nil;
+    NSURL *againDir = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"AgainUnpacked.wqbackup"] isDirectory:YES];
+    BOOL unpackedAgain = again && [WQMMigrationArchive unpackBackupFile:again toNewDirectory:againDir
+                                                             cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+    NSDictionary *againWrap = unpackedAgain ? [[WQMEncryptedBackup headerAtPath:againDir.path][@"KeyWraps"] firstObject] : nil;
     NSMutableData *againKey = againWrap ? [WQMPasswordKey keyFromPassword:@"second password" parameters:againWrap error:nil] : nil;
-    Check(again && [WQMSealedPackage openPackageAtPath:again.path kind:@"password" wrappingKey:againKey error:nil] &&
-          [[WQMEncryptedBackup headerAtPath:again.path][@"KeyWraps"] count] == 1,
+    Check(unpackedAgain && [WQMSealedPackage openPackageAtPath:againDir.path kind:@"password" wrappingKey:againKey error:nil] &&
+          [[WQMEncryptedBackup headerAtPath:againDir.path][@"KeyWraps"] count] == 1,
           [NSString stringWithFormat:@"an encrypted backup exports with a password in place of this device's key (%@)", sealedError]);
     Check(![WQMSealedPackage passwordParametersAtPath:[base stringByAppendingPathComponent:@"nothing-here"]], @"no parameters from nothing");
     if (imported) [WQMBackupStore removeBackupAtPath:imported.path error:NULL];
@@ -984,7 +991,9 @@ int main(int argc, char **argv) { @autoreleasepool {
             __block WQMBackupRecord *record = nil;
             __block BOOL answered = NO;
             sealedError = nil;
-            [archive importSealedBackupAtURL:[NSURL fileURLWithPath:path isDirectory:YES] password:@"export password" deviceKey:importKey
+            BOOL isDir = NO;
+            [fm fileExistsAtPath:path isDirectory:&isDir];
+            [archive importSealedBackupAtURL:[NSURL fileURLWithPath:path isDirectory:isDir] password:@"export password" deviceKey:importKey
                                   keyVersion:WQMKeyStore.keyVersion progress:nil
                                   completion:^(WQMBackupRecord *taken, NSError *error) { record = taken; sealedError = error; answered = YES; }];
             Wait(^BOOL{ return answered; });
@@ -993,7 +1002,7 @@ int main(int argc, char **argv) { @autoreleasepool {
         // The same content and password, its header naming another place; K is wrapped again for
         // that name, as whoever made the package could do.
         NSString *escaping = [base stringByAppendingPathComponent:@"Escaping.wqbackup"];
-        [fm copyItemAtPath:exportURL.path toPath:escaping error:nil];
+        [fm copyItemAtPath:exportDir.path toPath:escaping error:nil];
         NSDictionary *honestHeader = [WQMEncryptedBackup headerAtPath:escaping];
         NSDictionary *honestWrap = [honestHeader[@"KeyWraps"] firstObject];
         NSMutableData *exportKey = honestWrap ? [WQMPasswordKey keyFromPassword:@"export password" parameters:honestWrap error:nil] : nil;
@@ -1014,7 +1023,7 @@ int main(int argc, char **argv) { @autoreleasepool {
         [fm removeItemAtPath:outside error:nil];
         // Files of its own beside the container's.
         NSString *carrying = [base stringByAppendingPathComponent:@"Carrying.wqbackup"];
-        [fm copyItemAtPath:exportURL.path toPath:carrying error:nil];
+        [fm copyItemAtPath:exportDir.path toPath:carrying error:nil];
         Write([carrying stringByAppendingPathComponent:@"manifest.plist"], @"not the container's");
         WQMBackupRecord *carried = take(carrying);
         Check(!carried && sealedError.code == WQMSealedPackageErrorInvalid && [library() isEqualToArray:libraryBefore],
@@ -1023,7 +1032,7 @@ int main(int argc, char **argv) { @autoreleasepool {
         // A link where a folder of blocks should be, to that folder kept elsewhere: every byte still
         // checks out, and the link would move into the library with the rest.
         NSString *linking = [base stringByAppendingPathComponent:@"Linking.wqbackup"];
-        [fm copyItemAtPath:exportURL.path toPath:linking error:nil];
+        [fm copyItemAtPath:exportDir.path toPath:linking error:nil];
         NSString *dataFolder = [linking stringByAppendingPathComponent:@"data"];
         NSString *blocks = nil;
         for (NSString *folder in [fm contentsOfDirectoryAtPath:dataFolder error:nil] ?: @[]) {
@@ -1044,6 +1053,8 @@ int main(int argc, char **argv) { @autoreleasepool {
         if (exportKey) [exportKey resetBytesInRange:NSMakeRange(0, exportKey.length)];
         for (NSString *path in @[escaping, carrying, linking, elsewhere]) [fm removeItemAtPath:path error:nil];
     }
+    [NSFileManager.defaultManager removeItemAtURL:exportDir error:nil];
+    if (againDir) [NSFileManager.defaultManager removeItemAtURL:againDir error:nil];
     if (exportURL) [NSFileManager.defaultManager removeItemAtURL:exportURL.URLByDeletingLastPathComponent error:nil];
     if (again) [NSFileManager.defaultManager removeItemAtURL:again.URLByDeletingLastPathComponent error:nil];
     [importKey resetBytesInRange:NSMakeRange(0, importKey.length)];
