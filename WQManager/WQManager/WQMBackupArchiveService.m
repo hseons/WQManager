@@ -34,6 +34,23 @@ static BOOL WQMArchivePathInsideRoot(NSString *path, NSString *root)
     return [standardPath hasPrefix:[standardRoot stringByAppendingString:@"/"]];
 }
 
+static BOOL WQMArchiveIsDirectory(NSString *path)
+{
+    struct stat info = {0};
+    return lstat(path.fileSystemRepresentation, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+static BOOL WQMArchiveIsRegularFile(NSString *path)
+{
+    struct stat info = {0};
+    return lstat(path.fileSystemRepresentation, &info) == 0 && S_ISREG(info.st_mode);
+}
+
+static void WQMArchiveRemoveURL(NSURL *url)
+{
+    if (url) [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+}
+
 static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progress, NSString **reason)
 {
     for (NSString *part in backup.parts) {
@@ -90,15 +107,6 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
         stamp.dateFormat = @"yyyyMMdd-HHmmss";
         NSString *name = [NSString stringWithFormat:@"%@_%@.wqbackup",
                           WQMArchiveSafeName(verified.displayName), [stamp stringFromDate:verified.createdAt]];
-        unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(NSTemporaryDirectory());
-        if (freeBytes < WQM_MIN_FREE_SPACE) {
-            finish(nil, WQMArchiveError(5, [NSString stringWithFormat:
-                                            WQML(@"ARCHIVE_ERROR_NO_SPACE",
-                                                 @"可用空间不足：至少需要 %@，当前 %@。"),
-                                            WQMFormatBytes(WQM_MIN_FREE_SPACE),
-                                            WQMFormatBytes(freeBytes)]));
-            return;
-        }
         WQMOperationRecord *operation = [WQMOperationStore beginOperation:WQMOperationKindExport
                                                                   appName:verified.displayName
                                                          bundleIdentifier:verified.bundleIdentifier];
@@ -106,29 +114,48 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
         operation.bytes = verified.totalBytes;
         [WQMOperationStore updateRecord:operation];
 
-        NSURL *destination = [NSURL fileURLWithPath:
-            [NSTemporaryDirectory() stringByAppendingPathComponent:
-             [NSString stringWithFormat:@"WQMExport-%@/%@", NSUUID.UUID.UUIDString, name]]
-                                           isDirectory:YES];
+        NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                            [@"WQMExport-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        NSString *destination = [folder stringByAppendingPathComponent:name];
+        NSString *staging = [folder stringByAppendingPathComponent:@"Staging.wqbackup"];
+        unsigned long long backupBytes = WQMAppsSupportTreeSize(verified.path);
+        unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(NSTemporaryDirectory());
+        unsigned long long needed = backupBytes > (ULLONG_MAX - WQM_MIN_FREE_SPACE) / 2
+            ? ULLONG_MAX : backupBytes * 2 + WQM_MIN_FREE_SPACE;
+        if (freeBytes < needed) {
+            finish(nil, WQMArchiveError(5, [NSString stringWithFormat:
+                                            WQML(@"ARCHIVE_ERROR_NO_SPACE",
+                                                 @"可用空间不足：至少需要 %@，当前 %@。"),
+                                            WQMFormatBytes(needed), WQMFormatBytes(freeBytes)]));
+            return;
+        }
         NSError *error = nil;
-        [NSFileManager.defaultManager createDirectoryAtURL:destination.URLByDeletingLastPathComponent
-                               withIntermediateDirectories:YES
-                                                attributes:nil
-                                                     error:&error];
+        NSURL *stagingURL = [NSURL fileURLWithPath:staging isDirectory:YES];
+        NSURL *destinationURL = [NSURL fileURLWithPath:destination isDirectory:NO];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder
+                               withIntermediateDirectories:YES attributes:nil error:&error];
         if (!error) {
             [NSFileManager.defaultManager copyItemAtURL:[NSURL fileURLWithPath:verified.path]
-                                                  toURL:destination
+                                                  toURL:stagingURL
                                                   error:&error];
         }
         if (!error) {
             NSString *validationError = nil;
-            WQMBackupRecord *copy = [WQMBackupRecord recordAtPath:destination.path error:&validationError];
+            WQMBackupRecord *copy = [WQMBackupRecord recordAtPath:staging error:&validationError];
             if (!copy || !WQMArchiveVerifyPayload(copy, nil, &reason)) {
                 error = WQMArchiveError(3, validationError ?: reason
                                           ?: WQML(@"ARCHIVE_ERROR_EXPORT_VALIDATION",
                                                   @"导出的备份校验失败"));
             }
         }
+        if (!error) {
+            NSString *digest = [WQMMigrationArchive packBackupDirectory:stagingURL sealed:NO
+                                                                  toFile:destinationURL
+                                                            cancellation:[NSProgress discreteProgressWithTotalUnitCount:1]
+                                                                   error:&error];
+            if (!digest) error = error ?: WQMArchiveError(3, WQML(@"ARCHIVE_ERROR_EXPORT_VALIDATION", @"导出的备份校验失败"));
+        }
+        WQMArchiveRemoveURL(stagingURL);
         operation.status = error ? WQMOperationStatusFailure : WQMOperationStatusSuccess;
         operation.finishedAt = NSDate.date;
         operation.errorMessage = error.localizedDescription ?: @"";
@@ -137,11 +164,11 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
             : WQML(@"ARCHIVE_EXPORTED", @"备份包已生成");
         [WQMOperationStore updateRecord:operation];
         if (error) {
-            [NSFileManager.defaultManager removeItemAtURL:destination.URLByDeletingLastPathComponent error:nil];
+            [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
             finish(nil, error);
             return;
         }
-        finish(destination, nil);
+        finish(destinationURL, nil);
     });
 }
 
@@ -173,12 +200,15 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
         };
         NSError *error = nil;
         NSURL *temporary = sourceURL;
+        NSURL *archiveCopy = nil;
         if (!adopt) {
             BOOL scoped = [sourceURL startAccessingSecurityScopedResource];
+            BOOL sourceIsFile = WQMArchiveIsRegularFile(sourceURL.path);
             unsigned long long packageBytes = WQMAppsSupportTreeSize(sourceURL.path);
             unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(NSTemporaryDirectory());
-            unsigned long long requiredBytes = packageBytes > ULLONG_MAX - WQM_MIN_FREE_SPACE
-                ? ULLONG_MAX : packageBytes + WQM_MIN_FREE_SPACE;
+            unsigned long long multiplier = sourceIsFile ? 2 : 1;
+            unsigned long long requiredBytes = packageBytes > (ULLONG_MAX - WQM_MIN_FREE_SPACE) / multiplier
+                ? ULLONG_MAX : packageBytes * multiplier + WQM_MIN_FREE_SPACE;
             if (freeBytes < requiredBytes) {
                 if (scoped) [sourceURL stopAccessingSecurityScopedResource];
                 finish(nil, WQMArchiveError(6, [NSString stringWithFormat:
@@ -186,21 +216,40 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
                     WQMFormatBytes(requiredBytes), WQMFormatBytes(freeBytes)]));
                 return;
             }
-            temporary = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            archiveCopy = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
                 [NSString stringWithFormat:@"WQMImport-%@.wqbackup", NSUUID.UUID.UUIDString]]];
-            [NSFileManager.defaultManager copyItemAtURL:sourceURL toURL:temporary error:&error];
+            [NSFileManager.defaultManager copyItemAtURL:sourceURL toURL:archiveCopy error:&error];
             if (scoped) [sourceURL stopAccessingSecurityScopedResource];
             if (error) {
-                [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
+                WQMArchiveRemoveURL(archiveCopy);
                 finish(nil, error);
                 return;
+            }
+            if (sourceIsFile) {
+                NSURL *unpacked = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [NSString stringWithFormat:@"WQMImport-%@.wqbackup", NSUUID.UUID.UUIDString]] isDirectory:YES];
+                if (![WQMMigrationArchive unpackBackupFile:archiveCopy toNewDirectory:unpacked
+                                              cancellation:[NSProgress discreteProgressWithTotalUnitCount:1]
+                                                     error:&error]) {
+                    WQMArchiveRemoveURL(archiveCopy);
+                    WQMArchiveRemoveURL(unpacked);
+                    finish(nil, WQMArchiveError(4, error.localizedDescription ?:
+                        WQML(@"ARCHIVE_ERROR_IMPORT_INVALID", @"导入的备份包无效")));
+                    return;
+                }
+                WQMArchiveRemoveURL(archiveCopy);
+                archiveCopy = nil;
+                temporary = unpacked;
+            } else {
+                temporary = archiveCopy;
             }
         }
 
         NSString *reason = nil;
         WQMBackupRecord *imported = [WQMBackupRecord recordAtPath:temporary.path error:&reason];
         if (!imported || !WQMArchiveVerifyPayload(imported, nil, &reason)) {
-            [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
+            WQMArchiveRemoveURL(temporary);
+            WQMArchiveRemoveURL(archiveCopy);
             finish(nil, WQMArchiveError(4, reason ?: WQML(@"ARCHIVE_ERROR_IMPORT_INVALID",
                                                           @"导入的备份包无效")));
             return;
@@ -259,7 +308,8 @@ static BOOL WQMArchiveVerifyPayload(WQMBackupRecord *backup, NSProgress *progres
             [[NSNotificationCenter defaultCenter] postNotificationName:WQMBackupStoreDidChangeNotification object:nil];
         }
         if (error) {
-            [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
+            WQMArchiveRemoveURL(temporary);
+            WQMArchiveRemoveURL(archiveCopy);
             finish(nil, error);
             return;
         }
@@ -296,16 +346,29 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
                             [@"WQMExport-" stringByAppendingString:NSUUID.UUID.UUIDString]];
         NSString *destination = [folder stringByAppendingPathComponent:WQMArchiveExportName(backup, @"wqbackup")];
+        NSString *staging = [folder stringByAppendingPathComponent:@"Staging.wqbackup"];
         NSError *error = nil;
-        NSDictionary *parameters = [WQMPasswordKey newParametersWithError:&error];
+        BOOL folderReady = [NSFileManager.defaultManager createDirectoryAtPath:folder
+                                             withIntermediateDirectories:YES
+                                                              attributes:nil error:&error];
+        NSDictionary *parameters = folderReady ? [WQMPasswordKey newParametersWithError:&error] : nil;
         NSMutableData *passwordKey = parameters ? [WQMPasswordKey keyFromPassword:password parameters:parameters error:&error] : nil;
-        BOOL ok = passwordKey && [WQMSealedPackage sealBackup:backup to:destination kind:@"password" wrappingKey:passwordKey
+        BOOL ok = passwordKey && [WQMSealedPackage sealBackup:backup to:staging kind:@"password" wrappingKey:passwordKey
                                                       fields:parameters deviceKey:key markPlain:NO
                                                     progress:^BOOL(double fraction) {
             if (progress) progress(fraction);
             return YES;
         } error:&error];
+        if (ok) {
+            NSString *digest = [WQMMigrationArchive packBackupDirectory:[NSURL fileURLWithPath:staging isDirectory:YES]
+                                                                  sealed:YES
+                                                                  toFile:[NSURL fileURLWithPath:destination isDirectory:NO]
+                                                            cancellation:[NSProgress discreteProgressWithTotalUnitCount:1]
+                                                                   error:&error];
+            ok = digest != nil;
+        }
         if (passwordKey) [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
+        WQMArchiveRemoveURL([NSURL fileURLWithPath:staging isDirectory:YES]);
         operation.status = ok ? WQMOperationStatusSuccess : WQMOperationStatusFailure;
         operation.finishedAt = NSDate.date;
         operation.errorMessage = ok ? @"" : [WQMSealedPackage messageForError:error];
@@ -316,7 +379,7 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
             finish(nil, error ?: WQMArchiveError(3, WQML(@"ARCHIVE_ERROR_EXPORT_VALIDATION", @"导出的备份校验失败")));
             return;
         }
-        finish([NSURL fileURLWithPath:destination isDirectory:YES], nil);
+        finish([NSURL fileURLWithPath:destination isDirectory:NO], nil);
     });
 }
 
@@ -324,8 +387,47 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
 {
     BOOL scoped = [url startAccessingSecurityScopedResource];
     BOOL sealed = [WQMSealedPackage isSealedPackageAtPath:url.path];
+    if (!sealed) {
+        NSNumber *archiveSealed = [WQMMigrationArchive backupExportSealedAtFile:url];
+        sealed = archiveSealed.boolValue;
+    }
     if (scoped) [url stopAccessingSecurityScopedResource];
     return sealed;
+}
+
++ (void)prepareImportSourceAtURL:(NSURL *)url
+                      completion:(void (^)(NSURL *, BOOL, NSError *))completion
+{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        void (^finish)(NSURL *, BOOL, NSError *) = ^(NSURL *source, BOOL temporary, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(source, temporary, error); });
+        };
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        if (WQMArchiveIsDirectory(url.path)) {
+            if (scoped) [url stopAccessingSecurityScopedResource];
+            finish(url, NO, nil);
+            return;
+        }
+        if (!WQMArchiveIsRegularFile(url.path)) {
+            if (scoped) [url stopAccessingSecurityScopedResource];
+            finish(nil, NO, WQMArchiveError(4, WQML(@"ARCHIVE_ERROR_IMPORT_INVALID", @"导入的备份包无效")));
+            return;
+        }
+        NSURL *unpacked = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"WQMImport-%@.wqbackup", NSUUID.UUID.UUIDString]] isDirectory:YES];
+        NSError *error = nil;
+        BOOL ok = [WQMMigrationArchive unpackBackupFile:url toNewDirectory:unpacked
+                                           cancellation:[NSProgress discreteProgressWithTotalUnitCount:1]
+                                                  error:&error];
+        if (scoped) [url stopAccessingSecurityScopedResource];
+        if (!ok) {
+            WQMArchiveRemoveURL(unpacked);
+            finish(nil, NO, WQMArchiveError(4, error.localizedDescription ?:
+                WQML(@"ARCHIVE_ERROR_IMPORT_INVALID", @"导入的备份包无效")));
+            return;
+        }
+        finish(unpacked, YES, nil);
+    });
 }
 
 + (NSError *)checkSealedPassword:(NSString *)password forURL:(NSURL *)url
@@ -352,23 +454,70 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         void (^finish)(WQMBackupRecord *, NSError *) = ^(WQMBackupRecord *backup, NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{ completion(backup, error); });
         };
-        // The parameters first, from the source itself: a crafted file is refused before any
-        // copy or key derivation.
+        NSError *error = nil;
         BOOL scoped = [sourceURL startAccessingSecurityScopedResource];
-        NSDictionary *parameters = [WQMSealedPackage passwordParametersAtPath:sourceURL.path];
-        unsigned long long packageBytes = parameters ? WQMAppsSupportTreeSize(sourceURL.path) : 0;
-        if (!parameters) {
+        BOOL sourceIsDirectory = WQMArchiveIsDirectory(sourceURL.path);
+        BOOL sourceIsFile = !sourceIsDirectory && WQMArchiveIsRegularFile(sourceURL.path);
+        if (!sourceIsDirectory && !sourceIsFile) {
             if (scoped) [sourceURL stopAccessingSecurityScopedResource];
             finish(nil, [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorInvalid userInfo:nil]);
             return;
         }
-        NSError *error = nil;
+        NSURL *preparedURL = sourceURL;
+        NSURL *ownedArchiveCopy = nil;
+        NSURL *ownedUnpacked = nil;
+        if (sourceIsFile) {
+            unsigned long long archiveBytes = WQMAppsSupportTreeSize(sourceURL.path);
+            unsigned long long freeBytes = WQMAppsSupportVolumeAvailableBytes(NSTemporaryDirectory());
+            unsigned long long needed = archiveBytes > (ULLONG_MAX - WQM_MIN_FREE_SPACE) / 2
+                ? ULLONG_MAX : archiveBytes * 2 + WQM_MIN_FREE_SPACE;
+            if (freeBytes < needed) {
+                if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+                finish(nil, [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorSpace userInfo:nil]);
+                return;
+            }
+            ownedArchiveCopy = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSString stringWithFormat:@"WQMSealedImport-%@.wqbackup", NSUUID.UUID.UUIDString]]];
+            [NSFileManager.defaultManager copyItemAtURL:sourceURL toURL:ownedArchiveCopy error:&error];
+            if (scoped) { [sourceURL stopAccessingSecurityScopedResource]; scoped = NO; }
+            if (!error) {
+                ownedUnpacked = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [NSString stringWithFormat:@"WQMImport-%@.wqbackup", NSUUID.UUID.UUIDString]] isDirectory:YES];
+                if (![WQMMigrationArchive unpackBackupFile:ownedArchiveCopy toNewDirectory:ownedUnpacked
+                                              cancellation:[NSProgress discreteProgressWithTotalUnitCount:1]
+                                                     error:&error]) {
+                    error = WQMArchiveError(4, error.localizedDescription ?:
+                                            WQML(@"ARCHIVE_ERROR_IMPORT_INVALID", @"导入的备份包无效"));
+                } else {
+                    preparedURL = ownedUnpacked;
+                    WQMArchiveRemoveURL(ownedArchiveCopy);
+                    ownedArchiveCopy = nil;
+                }
+            }
+            if (error) {
+                WQMArchiveRemoveURL(ownedArchiveCopy);
+                WQMArchiveRemoveURL(ownedUnpacked);
+                finish(nil, error);
+                return;
+            }
+        }
+        // The parameters first, from the source itself: a crafted file is refused before any
+        // copy or key derivation.
+        NSDictionary *parameters = [WQMSealedPackage passwordParametersAtPath:preparedURL.path];
+        unsigned long long packageBytes = parameters ? WQMAppsSupportTreeSize(preparedURL.path) : 0;
+        if (!parameters) {
+            if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            WQMArchiveRemoveURL(ownedUnpacked);
+            finish(nil, [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorInvalid userInfo:nil]);
+            return;
+        }
         NSMutableData *passwordKey = [WQMPasswordKey keyFromPassword:password parameters:parameters error:&error];
-        WQMEncryptedBackup *probe = passwordKey ? [WQMSealedPackage openPackageAtPath:sourceURL.path kind:@"password"
+        WQMEncryptedBackup *probe = passwordKey ? [WQMSealedPackage openPackageAtPath:preparedURL.path kind:@"password"
                                                                            wrappingKey:passwordKey error:&error] : nil;
         if (!probe) {
             if (passwordKey) [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
             if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            WQMArchiveRemoveURL(ownedUnpacked);
             finish(nil, error);
             return;
         }
@@ -376,13 +525,14 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         if (freeBytes < packageBytes + WQM_MIN_FREE_SPACE) {
             [passwordKey resetBytesInRange:NSMakeRange(0, passwordKey.length)];
             if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            WQMArchiveRemoveURL(ownedUnpacked);
             finish(nil, [NSError errorWithDomain:WQMSealedPackageErrorDomain code:WQMSealedPackageErrorSpace userInfo:nil]);
             return;
         }
         // A copy of our own (the source may be in another app's folder, or change), opened again.
         NSString *temporary = [NSTemporaryDirectory() stringByAppendingPathComponent:
                                [NSString stringWithFormat:@"WQMImport-%@.wqbackup", NSUUID.UUID.UUIDString]];
-        BOOL copied = [NSFileManager.defaultManager copyItemAtPath:sourceURL.path toPath:temporary error:&error];
+        BOOL copied = [NSFileManager.defaultManager copyItemAtPath:preparedURL.path toPath:temporary error:&error];
         if (scoped) [sourceURL stopAccessingSecurityScopedResource];
         WQMEncryptedBackup *package = copied ? [WQMSealedPackage openPackageAtPath:temporary kind:@"password"
                                                                        wrappingKey:passwordKey error:&error] : nil;
@@ -403,6 +553,8 @@ static NSString *WQMArchiveExportName(WQMBackupRecord *backup, NSString *extensi
         operation.message = saved ? WQML(@"ARCHIVE_IMPORTED", @"备份已导入") : WQML(@"ARCHIVE_IMPORT_FAILED", @"导入失败");
         [WQMOperationStore updateRecord:operation];
         [NSFileManager.defaultManager removeItemAtPath:temporary error:nil];
+        WQMArchiveRemoveURL(ownedUnpacked);
+        WQMArchiveRemoveURL(ownedArchiveCopy);
         finish(saved, saved ? nil : error);
     });
 }

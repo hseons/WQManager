@@ -1262,7 +1262,7 @@ static NSString *WQMBackupsItemKey(WQMBackupsItem *item)
     UTType *type = [UTType typeWithIdentifier:[WQMBackupArchiveService backupContentTypeIdentifier]];
     if (!type) type = UTTypeFolder;
     UIDocumentPickerViewController *picker =
-        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type] asCopy:YES];
+        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type, UTTypeFolder] asCopy:YES];
     picker.delegate = self;
     picker.allowsMultipleSelection = NO;
     [self presentViewController:picker animated:YES completion:nil];

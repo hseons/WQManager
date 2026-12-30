@@ -280,10 +280,12 @@ as `targetConfirmedClosed` / `appsConfirmedClosed`). A container with no known
 owners counts as unknown. Backup refuses an app seen running; cache cleanup
 skips it.
 
-`.wqbackup` export is a copy of the backup directory with the manifest intact;
-import copies the package into a temporary location, re-validates the manifest
-and every part hash, then publishes it into the store. No zip layer is involved,
-so exports are transparent folders that can be inspected with normal tools.
+`.wqbackup` export is a single AppleArchive file (files, directories and symbolic
+links) with the manifest intact plus a small root marker recording whether the
+backup is sealed. Import accepts both this file and a legacy `.wqbackup` folder:
+it unpacks or copies the package into a temporary location, re-validates the
+manifest and every part hash, then publishes it into the store. The archive is
+not a transparent folder; inspect it with a tool that reads AppleArchive.
 
 ### Directory selections, notes and protection (0.4.0)
 

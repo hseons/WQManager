@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "WQMBackupArchiveService.h"
+#import "WQMMigrationArchive.h"
 #import "WQMBackupStore.h"
 #import "WQMOperationStore.h"
 #import "WQAppsSupport.h"
@@ -80,6 +81,31 @@ int main(void)
         WQMAssert(WQMWaitUntil(^BOOL { return exportURL != nil || exportError != nil; }),
                   @"export should complete");
         WQMAssert(exportURL != nil, exportError.localizedDescription ?: @"export should produce a package");
+        BOOL exportIsDirectory = YES;
+        BOOL exportExists = exportURL && [NSFileManager.defaultManager fileExistsAtPath:exportURL.path isDirectory:&exportIsDirectory];
+        WQMAssert(exportExists && !exportIsDirectory, @"plain export is a single .wqbackup file, not a folder");
+        NSNumber *plainMarker = exportURL ? [WQMMigrationArchive backupExportSealedAtFile:exportURL] : nil;
+        WQMAssert(plainMarker && !plainMarker.boolValue, @"plain export carries its plain marker");
+
+        // The archive preserves symbolic links.
+        NSString *archiveSource = [base stringByAppendingPathComponent:@"ArchiveSource"];
+        NSString *archiveTarget = [base stringByAppendingPathComponent:@"ArchiveUnpacked"];
+        NSURL *linkArchive = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"links.wqbackup"] isDirectory:NO];
+        [NSFileManager.defaultManager createDirectoryAtPath:[archiveSource stringByAppendingPathComponent:@"sub"]
+                                               withIntermediateDirectories:YES attributes:nil error:nil];
+        [@"payload" writeToFile:[archiveSource stringByAppendingPathComponent:@"sub/file.txt"] atomically:YES
+                       encoding:NSUTF8StringEncoding error:nil];
+        BOOL linked = [NSFileManager.defaultManager createSymbolicLinkAtPath:[archiveSource stringByAppendingPathComponent:@"sub/link"]
+                                                          withDestinationPath:@"file.txt" error:nil];
+        NSString *linkDigest = [WQMMigrationArchive packBackupDirectory:[NSURL fileURLWithPath:archiveSource isDirectory:YES]
+                                                                   sealed:NO toFile:linkArchive
+                                                             cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+        BOOL unpackedLinks = linkDigest && [WQMMigrationArchive unpackBackupFile:linkArchive
+                                                                   toNewDirectory:[NSURL fileURLWithPath:archiveTarget isDirectory:YES]
+                                                                     cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+        NSString *linkTarget = unpackedLinks ? [NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:
+                                                 [archiveTarget stringByAppendingPathComponent:@"sub/link"] error:nil] : nil;
+        WQMAssert(linked && unpackedLinks && [linkTarget isEqualToString:@"file.txt"], @"archive preserves symbolic links");
 
         __block WQMBackupRecord *imported = nil;
         __block NSError *importError = nil;
@@ -94,6 +120,22 @@ int main(void)
                   @"import should preserve the bundle id");
 
         WQMAssert(imported.protectedBackup && [imported.note isEqual:@"更新前"], @"export/import preserves note and protection");
+
+        // A legacy .wqbackup directory still imports.
+        NSString *legacyPath = [base stringByAppendingPathComponent:@"Legacy.wqbackup"];
+        BOOL unpackedLegacy = exportURL && [WQMMigrationArchive unpackBackupFile:exportURL
+              toNewDirectory:[NSURL fileURLWithPath:legacyPath isDirectory:YES]
+                cancellation:[NSProgress discreteProgressWithTotalUnitCount:1] error:nil];
+        __block WQMBackupRecord *legacyImported = nil;
+        __block NSError *legacyError = nil;
+        if (unpackedLegacy) {
+            [service importBackupAtURL:[NSURL fileURLWithPath:legacyPath isDirectory:YES]
+                           completion:^(WQMBackupRecord *backup, NSError *error) { legacyImported = backup; legacyError = error; }];
+        }
+        WQMAssert(unpackedLegacy && WQMWaitUntil(^BOOL { return legacyImported != nil || legacyError != nil; }) &&
+                  legacyImported != nil, legacyError.localizedDescription ?: @"legacy directory backup should import");
+        if (legacyImported) [WQMBackupStore removeBackupAtPath:legacyImported.path error:NULL];
+
         __block BOOL rejected = NO;
         [service deleteBackup:imported completion:^(BOOL success, NSError *error) { rejected = !success && error != nil; }];
         WQMAssert(WQMWaitUntil(^BOOL { return rejected; }), @"protected backup deletion rejected in service");
